@@ -23,6 +23,8 @@ The runs used more than one model. A model has the same number everywhere: `mode
 | No skill | [2026-12-30 13:08](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261230-130812) | model-5 | Medium | 82.1 | 84.8 | 18 of 18 | 23 min | $2.40 |
 | No skill | [2026-12-30 13:08](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261230-130824) | model-5 | Medium | 86.9 | 86.1 | 18 of 18 | 33 min | $2.98 |
 | No skill | [2026-12-30 13:08](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261230-130829) | model-5 | Medium | 84.6 | 96.9 | 18 of 18 | 28 min | $2.04 |
+| No skill | [2026-12-30 13:09](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261230-130917) | model-5 | Extra | 86.7 | 81.6 | 18 of 18 | 78 min | $10.76 |
+| No skill | [2026-12-30 13:09](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261230-130920) | model-5 | Extra | 89.3 | 82.9 | 18 of 18 | 39 min | $5.90 |
 | agent-skills 0.6.21 (Addy Osmani) | [2026-12-28 21:04](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/agent-skills/20261228-210455) | model-5 | Extra | 92.7 | 37.2 | 18 of 18 | 206 min | $15.10 |
 | agent-skills 0.6.21 (Addy Osmani) | [2026-12-29 17:17](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/agent-skills/20261229-171728) | model-5 | Extra | 92.0 | 32.3 | 18 of 18 | 193 min | $18.14 |
 | agent-skills 0.6.21 (Addy Osmani) | [2026-12-29 20:33](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/agent-skills/20261229-203327) | model-5 | Extra | 90.1 | 35.7 | 18 of 18 | 181 min | $18.85 |
