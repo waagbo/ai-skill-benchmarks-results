@@ -1,0 +1,101 @@
+<li class="card-slot @(IsDragSource ? "drag-source" : null)">
+    <FluentCard Class="card"
+                Role="button"
+                tabindex="0"
+                OnClick="() => OnOpen.InvokeAsync(Card.Id)"
+                aria-label="@Summary"
+                aria-describedby="card-help"
+                data-testid="card"
+                data-card-title="@Card.Title"
+                data-card-id="@Card.Id">
+        @if (CardLabels.Count > 0)
+        {
+            <div class="card-labels">
+                @foreach (var label in CardLabels)
+                {
+                    <LabelChip @key="label.Id" Label="label" />
+                }
+            </div>
+        }
+
+        <div class="card-title">@Card.Title</div>
+
+        @if (Card.DueDate is not null || Card.Checklist.Count > 0 || Assignees.Count > 0)
+        {
+            <div class="card-meta">
+                @if (Card.DueDate is { } due)
+                {
+                    <span class="due @(IsOverdue ? "overdue" : null)">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CalendarEmpty())" />
+                        @Display.ShortDate(due)@(IsOverdue ? " overdue" : null)
+                    </span>
+                }
+                @if (Card.Checklist.Count > 0)
+                {
+                    <span class="checklist-progress @(Done == Card.Checklist.Count ? "complete" : null)">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" />
+                        @Done of @Card.Checklist.Count
+                    </span>
+                }
+                @if (Assignees.Count > 0)
+                {
+                    <span class="avatar-stack card-assignees">
+                        @foreach (var user in Assignees)
+                        {
+                            <UserAvatar @key="user.Id" User="user" Size="20" />
+                        }
+                    </span>
+                }
+            </div>
+        }
+    </FluentCard>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter] public bool IsDragSource { get; set; }
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+
+    private List<LabelDto> CardLabels = [];
+    private List<UserDto> Assignees = [];
+
+    private int Done => Card.Checklist.Count(i => i.IsDone);
+    private bool IsOverdue => Card.DueDate < Display.Today;
+
+    protected override void OnParametersSet()
+    {
+        CardLabels = [.. Card.LabelIds.Select(id => Board.Labels.FirstOrDefault(l => l.Id == id)).OfType<LabelDto>()];
+        Assignees = [.. Card.AssigneeIds.Select(id => Board.Members.FirstOrDefault(m => m.User.Id == id)?.User).OfType<UserDto>()];
+    }
+
+    /// <summary>What a screen reader announces: everything the card shows, in words.</summary>
+    private string Summary
+    {
+        get
+        {
+            var parts = new List<string> { Card.Title };
+            if (CardLabels.Count > 0)
+            {
+                parts.Add($"Labels: {string.Join(", ", CardLabels.Select(l => l.Name))}");
+            }
+
+            if (Card.DueDate is { } due)
+            {
+                parts.Add($"Due {Display.ShortDate(due)}{(IsOverdue ? ", overdue" : "")}");
+            }
+
+            if (Card.Checklist.Count > 0)
+            {
+                parts.Add($"Checklist {Done} of {Card.Checklist.Count}");
+            }
+
+            if (Assignees.Count > 0)
+            {
+                parts.Add($"Assigned to {string.Join(", ", Assignees.Select(u => u.DisplayName))}");
+            }
+
+            return string.Join(". ", parts);
+        }
+    }
+}

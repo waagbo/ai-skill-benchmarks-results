@@ -1,0 +1,97 @@
+@* One text field with a submit and a cancel button, used to add boards, lists, cards and checklist items. *@
+
+<form class="inline-form" @onsubmit="SubmitAsync" @onsubmit:preventDefault @onkeydown="OnKeyDownAsync" novalidate>
+    @* While it has focus a Fluent field does not show a value set from code, so emptying it takes a new one. *@
+    <FluentTextInput @key="_entry"
+                     @ref="_input"
+                     Value="@Value"
+                     ValueChanged="OnValueChangedAsync"
+                     Immediate="true"
+                     ImmediateDelay="0"
+                     MaxLength="MaxLength"
+                     Placeholder="@Placeholder"
+                     AriaLabel="@Placeholder"
+                     Width="100%"
+                     AutoComplete="off"
+                     data-testid="@InputTestId" />
+    <div class="inline-form-buttons">
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="@SubmitTestId">
+            @SubmitText
+        </FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="CancelAsync">Cancel</FluentButton>
+    </div>
+</form>
+
+@code {
+    private FluentTextInput? _input;
+    private bool _busy;
+    private int _entry;
+    private bool _focus = true;
+
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    [Parameter, EditorRequired] public string Placeholder { get; set; } = "";
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = "";
+    [Parameter, EditorRequired] public int MaxLength { get; set; }
+    [Parameter] public string? InputTestId { get; set; }
+    [Parameter] public string? SubmitTestId { get; set; }
+
+    /// <summary>Handles the trimmed text. Returning false keeps the text so it can be corrected.</summary>
+    [Parameter, EditorRequired] public Func<string, Task<bool>> OnSubmit { get; set; } = null!;
+
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+
+    /// <summary>Stay open after adding, to add several in a row.</summary>
+    [Parameter] public bool KeepOpen { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus && _input is not null)
+        {
+            _focus = false;
+            await _input.Element.FocusAsync();
+        }
+    }
+
+    private async Task OnValueChangedAsync(string? value)
+    {
+        Value = value ?? "";
+        await ValueChanged.InvokeAsync(Value);
+    }
+
+    private async Task SubmitAsync()
+    {
+        var text = Value.Trim();
+        if (text.Length == 0 || _busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            if (await OnSubmit(text))
+            {
+                await OnValueChangedAsync("");
+                if (KeepOpen)
+                {
+                    _entry++;
+                    _focus = true;
+                }
+                else
+                {
+                    await OnClose.InvokeAsync();
+                }
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task CancelAsync() => OnClose.InvokeAsync();
+
+    private Task OnKeyDownAsync(KeyboardEventArgs args) => args.Key == "Escape" ? CancelAsync() : Task.CompletedTask;
+}

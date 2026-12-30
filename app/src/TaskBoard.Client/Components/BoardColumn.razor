@@ -1,0 +1,175 @@
+<section class="list" aria-label="@List.Name" data-testid="list" data-list-name="@List.Name" data-list-id="@List.Id">
+    <header class="list-header">
+        @if (_renaming)
+        {
+            <InlineAddForm @bind-Value="_newName"
+                           Placeholder="List name"
+                           SubmitText="Rename"
+                           MaxLength="Limits.ListName"
+                           OnSubmit="OnRename"
+                           OnClose="CloseRename" />
+        }
+        else
+        {
+            <h2>@List.Name</h2>
+            <span class="list-count" aria-label="@($"{VisibleCards.Count} cards")">@VisibleCards.Count</span>
+            @* Fluent's menu loses its trigger when its elements are moved, so after lists are reordered both are
+               made anew, with a new id so that disposing the old menu cannot detach the new one. *@
+            <FluentButton @key="@($"button-{_menuGeneration}")"
+                          @ref="_menuButton"
+                          Id="@MenuButtonId"
+                          Class="list-menu-button"
+                          Appearance="ButtonAppearance.Subtle"
+                          IconOnly="true"
+                          IconStart="@(new Icons.Regular.Size20.MoreHorizontal())"
+                          Title="@($"Actions for {List.Name}")"
+                          aria-label="@($"Actions for {List.Name}")" />
+            <FluentMenu @key="@($"menu-{_menuGeneration}")" Trigger="@MenuButtonId">
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="StartRename">Rename</FluentMenuItem>
+                    <FluentMenuItem OnClick="() => MoveAsync(-1)" Disabled="IsFirst">Move left</FluentMenuItem>
+                    <FluentMenuItem OnClick="() => MoveAsync(1)" Disabled="IsLast">Move right</FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        }
+    </header>
+
+    <ol class="cards">
+        @{
+            // The drop position counts the cards other than the one being dragged.
+            var position = 0;
+        }
+        @foreach (var card in VisibleCards)
+        {
+            var isDragSource = card.Id == DraggingCardId;
+            if (!isDragSource && position == DropIndex)
+            {
+                <li @key="@("placeholder")" class="drop-placeholder" style="height: @($"{(int)DropHeight}px")" aria-hidden="true"></li>
+            }
+
+            <CardTile @key="card.Id" Card="card" Board="Board" IsDragSource="isDragSource" OnOpen="OnOpenCard" />
+
+            if (!isDragSource)
+            {
+                position++;
+            }
+        }
+        @if (DropIndex == position)
+        {
+            <li @key="@("placeholder")" class="drop-placeholder" style="height: @($"{(int)DropHeight}px")" aria-hidden="true"></li>
+        }
+    </ol>
+
+    @if (_adding)
+    {
+        <div class="add-card-form">
+            <InlineAddForm Placeholder="Card title"
+                           SubmitText="Add card"
+                           MaxLength="Limits.CardTitle"
+                           InputTestId="card-title-input"
+                           SubmitTestId="card-add-submit"
+                           OnSubmit="OnAddCard"
+                           OnClose="CloseAddCard" />
+        </div>
+    }
+    else
+    {
+        <FluentButton @ref="_addButton"
+                      Class="add-card"
+                      Appearance="ButtonAppearance.Subtle"
+                      IconStart="@(new Icons.Regular.Size20.Add())"
+                      OnClick="() => _adding = true"
+                      data-testid="card-add">
+            Add a card
+        </FluentButton>
+    }
+</section>
+
+@code {
+    private bool _adding;
+    private bool _renaming;
+    private string _newName = "";
+    private FluentButton? _addButton;
+    private FluentButton? _menuButton;
+    private bool _focusAddButton;
+    private bool _focusMenuButton;
+    private bool _moving;
+
+    [Parameter, EditorRequired] public ListDto List { get; set; } = null!;
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<CardDto> VisibleCards { get; set; } = [];
+    /// <summary>Changes whenever the board's lists change places.</summary>
+    [Parameter, EditorRequired] public string ListOrder { get; set; } = "";
+
+    [Parameter] public bool IsFirst { get; set; }
+    [Parameter] public bool IsLast { get; set; }
+
+    [Parameter] public Guid? DraggingCardId { get; set; }
+
+    /// <summary>Where to draw the gap a dragged card would drop into, if it is over this list.</summary>
+    [Parameter] public int? DropIndex { get; set; }
+
+    [Parameter] public double DropHeight { get; set; }
+
+    [Parameter] public EventCallback<Guid> OnOpenCard { get; set; }
+    [Parameter] public Func<string, Task<bool>> OnRename { get; set; } = null!;
+    [Parameter] public EventCallback<int> OnMove { get; set; }
+    [Parameter] public Func<string, Task<bool>> OnAddCard { get; set; } = null!;
+
+    private string _seenListOrder = "";
+    private int _menuGeneration;
+
+    private string MenuButtonId => $"list-menu-{List.Id:N}-{_menuGeneration}";
+
+    protected override void OnParametersSet()
+    {
+        if (_seenListOrder != ListOrder)
+        {
+            _seenListOrder = ListOrder;
+            _menuGeneration++;
+
+            // The menu button that was used is replaced by a new one, which takes over the focus.
+            _focusMenuButton = _moving;
+            _moving = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusAddButton && _addButton is not null)
+        {
+            _focusAddButton = false;
+            await _addButton.Element.FocusAsync();
+        }
+
+        if (_focusMenuButton && _menuButton is not null)
+        {
+            _focusMenuButton = false;
+            await _menuButton.Element.FocusAsync();
+        }
+    }
+
+    private async Task MoveAsync(int offset)
+    {
+        _moving = true;
+        await OnMove.InvokeAsync(offset);
+    }
+
+    private void CloseAddCard()
+    {
+        _adding = false;
+        _focusAddButton = true;
+    }
+
+    private void CloseRename()
+    {
+        _renaming = false;
+        _focusMenuButton = true;
+    }
+
+    private void StartRename()
+    {
+        _newName = List.Name;
+        _renaming = true;
+    }
+}

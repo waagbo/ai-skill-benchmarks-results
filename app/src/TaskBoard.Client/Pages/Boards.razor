@@ -1,0 +1,123 @@
+@page "/"
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Your boards · Task board</PageTitle>
+
+<div class="page">
+    <h1>Your boards</h1>
+
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+    }
+
+    @if (_boards is null)
+    {
+        if (_error is null)
+        {
+            <p class="page-status" role="status">Loading…</p>
+        }
+    }
+    else
+    {
+        if (_boards.Count == 0)
+        {
+            <p>You are not on any board yet. Create one, or ask the owner of a board to add you.</p>
+        }
+
+        <ul class="board-grid">
+            @foreach (var board in _boards)
+            {
+                <li @key="board.Id">
+                    <FluentAnchorButton Href="@($"boards/{board.Id}")" Class="board-tile" data-testid="board-tile">
+                        <span class="board-tile-content">
+                            <span class="board-tile-name">@board.Name</span>
+                            <span class="avatar-stack">
+                                @foreach (var member in board.Members)
+                                {
+                                    <UserAvatar @key="member.Id" User="member" />
+                                }
+                            </span>
+                        </span>
+                    </FluentAnchorButton>
+                </li>
+            }
+            <li>
+                @if (_creating)
+                {
+                    <div class="board-create-form">
+                        <InlineAddForm Placeholder="Board name"
+                                       SubmitText="Create board"
+                                       MaxLength="Limits.BoardName"
+                                       InputTestId="board-name-input"
+                                       SubmitTestId="board-create-submit"
+                                       OnSubmit="CreateAsync"
+                                       OnClose="CloseCreate" />
+                    </div>
+                }
+                else
+                {
+                    <FluentButton @ref="_createButton"
+                                  Class="add-tile board-add-tile"
+                                  IconStart="@(new Icons.Regular.Size20.Add())"
+                                  OnClick="() => _creating = true"
+                                  data-testid="board-create">
+                        Create new board
+                    </FluentButton>
+                }
+            </li>
+        </ul>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<BoardSummaryDto>? _boards;
+    private string? _error;
+    private bool _creating;
+    private bool _focusCreateButton;
+    private FluentButton? _createButton;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _boards = await Api.GetAsync<List<BoardSummaryDto>>("api/boards");
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private void CloseCreate()
+    {
+        _creating = false;
+        _focusCreateButton = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusCreateButton && _createButton is not null)
+        {
+            _focusCreateButton = false;
+            await _createButton.Element.FocusAsync();
+        }
+    }
+
+    private async Task<bool> CreateAsync(string name)
+    {
+        try
+        {
+            var board = await Api.SendAsync<BoardDto>(HttpMethod.Post, "api/boards", new CreateBoardRequest(name));
+            Navigation.NavigateTo($"boards/{board.Id}");
+            return true;
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+            StateHasChanged();
+            return false;
+        }
+    }
+}

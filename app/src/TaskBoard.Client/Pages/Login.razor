@@ -1,0 +1,88 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject Session Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<div class="login-page">
+    <form class="login-card" @onsubmit="SignInAsync" @onsubmit:preventDefault novalidate>
+        <h1>Sign in</h1>
+
+        <FluentTextInput @bind-Value="_email"
+                         Label="Email"
+                         TextInputType="TextInputType.Email"
+                         Name="email"
+                         AutoComplete="username"
+                         Immediate="true"
+                         ImmediateDelay="0"
+                         Width="100%"
+                         data-testid="login-email" />
+        <FluentTextInput @bind-Value="_password"
+                         Label="Password"
+                         TextInputType="TextInputType.Password"
+                         Name="password"
+                         AutoComplete="current-password"
+                         Immediate="true"
+                         ImmediateDelay="0"
+                         Width="100%"
+                         data-testid="login-password" />
+
+        <p class="form-error" role="alert">@_error</p>
+
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="login-submit">
+            Sign in
+        </FluentButton>
+    </form>
+</div>
+
+@code {
+    private string _email = "";
+    private string _password = "";
+    private string? _error;
+    private bool _busy;
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Session.GetAuthenticationStateAsync();
+        if (Session.User is not null)
+        {
+            Navigation.NavigateTo(SafeReturnUrl(), replace: true);
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrEmpty(_password))
+        {
+            _error = "Enter your email and password.";
+            return;
+        }
+
+        _busy = true;
+        _error = await Session.SignInAsync(_email.Trim(), _password);
+        _busy = false;
+
+        if (_error is null)
+        {
+            Navigation.NavigateTo(SafeReturnUrl(), replace: true);
+        }
+    }
+
+    /// <summary>
+    /// Only addresses inside this application, so a crafted link cannot send people elsewhere. Browsers tidy an
+    /// address before following it (leading spaces, backslashes), so it is resolved first and the result judged.
+    /// </summary>
+    private string SafeReturnUrl()
+    {
+        var home = Navigation.BaseUri;
+        return Uri.TryCreate(new Uri(home), ReturnUrl ?? "", out var target)
+            && target.AbsoluteUri.StartsWith(home, StringComparison.Ordinal)
+            && !target.AbsoluteUri[home.Length..].StartsWith("login", StringComparison.OrdinalIgnoreCase)
+                ? target.AbsoluteUri
+                : home;
+    }
+}

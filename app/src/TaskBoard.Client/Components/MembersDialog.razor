@@ -1,0 +1,116 @@
+<FluentDialog @ref="_dialog" Class="members-dialog" OnStateChange="OnStateChangeAsync" aria-label="Members of the board">
+    <FluentDialogBody>
+        <TitleTemplate>Members</TitleTemplate>
+        <ChildContent>
+            <ul class="member-list">
+                @foreach (var member in Board.Members)
+                {
+                    <li @key="member.User.Id">
+                        <UserAvatar User="member.User" Size="28" />
+                        <span class="member-name">
+                            <span>@member.User.DisplayName</span>
+                            <span class="member-email">@member.User.Email</span>
+                        </span>
+                        @if (member.IsOwner)
+                        {
+                            <span class="member-role">Owner</span>
+                        }
+                        else if (IsOwner)
+                        {
+                            <FluentButton Appearance="ButtonAppearance.Subtle"
+                                          OnClick="() => RemoveAsync(member.User.Id)"
+                                          aria-label="@($"Remove {member.User.DisplayName}")">
+                                Remove
+                            </FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+
+            @if (IsOwner)
+            {
+                <form class="member-add" @onsubmit="AddAsync" @onsubmit:preventDefault novalidate>
+                    @* A new field after each addition: a focused Fluent field does not show a value set from code. *@
+                    <FluentTextInput @key="_entry"
+                                     @ref="_emailInput"
+                                     @bind-Value="_email"
+                                     Label="Add a member by email address"
+                                     TextInputType="TextInputType.Email"
+                                     Immediate="true"
+                                     ImmediateDelay="0"
+                                     Width="100%"
+                                     AutoComplete="off" />
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Add</FluentButton>
+                </form>
+            }
+            else
+            {
+                <p class="member-note">Only the owner of the board can add or remove members.</p>
+            }
+
+            <p class="form-error" role="alert">@_error</p>
+        </ChildContent>
+        <ActionTemplate>
+            <FluentButton OnClick="HideAsync">Close</FluentButton>
+        </ActionTemplate>
+    </FluentDialogBody>
+</FluentDialog>
+
+@code {
+    private FluentDialog? _dialog;
+    private FluentTextInput? _emailInput;
+    private int _entry;
+    private bool _focusEmail;
+    private string _email = "";
+    private string? _error;
+
+    [Parameter, EditorRequired] public BoardStore Store { get; set; } = null!;
+    [Parameter, EditorRequired] public Guid CurrentUserId { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private BoardDto Board => Store.Board!;
+    private bool IsOwner => Board.Members.Any(m => m.IsOwner && m.User.Id == CurrentUserId);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _dialog!.ShowAsync();
+        }
+
+        if (_focusEmail && _emailInput is not null)
+        {
+            _focusEmail = false;
+            await _emailInput.Element.FocusAsync();
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_email))
+        {
+            return;
+        }
+
+        _error = await Store.AddMemberAsync(_email.Trim());
+        if (_error is null)
+        {
+            _email = "";
+            _entry++;
+            _focusEmail = true;
+        }
+    }
+
+    private async Task RemoveAsync(Guid userId)
+    {
+        _error = await Store.RemoveMemberAsync(userId);
+
+        // The button that was pressed is gone with its row.
+        _focusEmail = _error is null;
+    }
+
+    private Task HideAsync() => _dialog!.HideAsync();
+
+    private Task OnStateChangeAsync(DialogEventArgs args) =>
+        args.State == DialogState.Closed ? OnClose.InvokeAsync() : Task.CompletedTask;
+}
