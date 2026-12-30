@@ -1,0 +1,55 @@
+@inject ApiClient Api
+
+<DialogFrame Title="Archived cards" Error="@_error">
+    @if (_cards is null)
+    {
+        <FluentSpinner />
+    }
+    else if (_cards.Count == 0)
+    {
+        <p class="hint">No cards have been removed from this board.</p>
+    }
+    else
+    {
+        <ul class="rows">
+            @foreach (var card in _cards)
+            {
+                <li @key="card.Id">
+                    <span class="row-text">
+                        <strong>@card.Title</strong>
+                        <span class="hint">
+                            From @card.ListName, removed @Display.ShortDate(DateOnly.FromDateTime(card.ArchivedAt.LocalDateTime))
+                        </span>
+                    </span>
+                    <FluentButton OnClick="() => RestoreAsync(card)" aria-label="@($"Restore {card.Title}")">Restore</FluentButton>
+                </li>
+            }
+        </ul>
+    }
+</DialogFrame>
+
+@code {
+    private List<ArchivedCardDto>? _cards;
+    private string? _error;
+
+    [Parameter, EditorRequired] public Guid BoardId { get; set; }
+
+    protected override Task OnInitializedAsync() => RunAsync(() => Task.CompletedTask);
+
+    private Task RestoreAsync(ArchivedCardDto card) => RunAsync(() => Api.RestoreCardAsync(BoardId, card.Id));
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+            _cards = await Api.GetArchivedCardsAsync(BoardId);
+            _error = null;
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+            _cards ??= [];
+        }
+    }
+}

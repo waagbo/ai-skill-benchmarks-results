@@ -1,0 +1,76 @@
+@inject ApiClient Api
+
+<DialogFrame Title="Members" Error="@_error">
+    <ul class="rows">
+        @foreach (var member in _members)
+        {
+            <li @key="member.UserId">
+                <Avatar Name="@member.Name" Large="true" />
+                <span class="row-text">
+                    <strong>@member.Name</strong>
+                    <span class="hint">@member.Email</span>
+                </span>
+                <span class="hint">@member.Role</span>
+                @if (_isOwner && member.Role != BoardRole.Owner)
+                {
+                    <FluentButton OnClick="() => RemoveAsync(member)" aria-label="@($"Remove {member.Name}")">Remove</FluentButton>
+                }
+            </li>
+        }
+    </ul>
+
+    @if (_isOwner)
+    {
+        <form class="add-row" @onsubmit="AddAsync" @onsubmit:preventDefault>
+            <FluentTextInput @bind-Value="_email" Immediate="true" ImmediateDelay="0" TextInputType="TextInputType.Email"
+                             Placeholder="Email address" AriaLabel="Email address of the new member" />
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Add member</FluentButton>
+        </form>
+        <p class="hint">The person needs to have a user already.</p>
+    }
+    else
+    {
+        <p class="hint">Only the owner can add or remove members.</p>
+    }
+</DialogFrame>
+
+@code {
+    private List<MemberDto> _members = [];
+    private bool _isOwner;
+    private string _email = "";
+    private string? _error;
+
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        _members = Board.Members;
+        _isOwner = Board.Role == BoardRole.Owner;
+    }
+
+    private async Task AddAsync()
+    {
+        if (_email.Trim().Length > 0 && await RunAsync(() => Api.AddMemberAsync(Board.Id, _email.Trim())))
+        {
+            _email = "";
+        }
+    }
+
+    private Task RemoveAsync(MemberDto member) => RunAsync(() => Api.RemoveMemberAsync(Board.Id, member.UserId));
+
+    private async Task<bool> RunAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+            _members = (await Api.GetBoardAsync(Board.Id)).Members;
+            _error = null;
+            return true;
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+            return false;
+        }
+    }
+}

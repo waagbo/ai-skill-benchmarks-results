@@ -1,0 +1,99 @@
+<section class="list" data-testid="list" data-list-id="@List.Id" data-list-name="@List.Name" aria-label="@List.Name">
+    <header class="list-header" draggable="@(_renaming ? "false" : "true")">
+        @if (_renaming)
+        {
+            <form class="rename-form" @onsubmit="RenameAsync" @onsubmit:preventDefault @onkeydown="OnRenameKeyDown">
+                <FluentTextInput @ref="_renameInput" @bind-Value="_name" Immediate="true" ImmediateDelay="0"
+                                 MaxLength="Limits.ListName" AriaLabel="List name" />
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Save</FluentButton>
+                <FluentButton OnClick="() => _renaming = false" Title="Cancel" aria-label="Cancel">
+                    <AppIcon Name="dismiss" />
+                </FluentButton>
+            </form>
+        }
+        else
+        {
+            <h2 class="list-name">@List.Name</h2>
+            <span class="list-count">@CountText</span>
+            <FluentButton Id="@MenuButtonId" Class="list-menu-button" Appearance="ButtonAppearance.Subtle"
+                          Size="ButtonSize.Small" IconOnly="true" Title="List actions"
+                          aria-label="@($"Actions for list {List.Name}")">
+                <AppIcon Name="more" />
+            </FluentButton>
+            <FluentMenu Trigger="@MenuButtonId">
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="StartRename">Rename list</FluentMenuItem>
+                    <FluentMenuItem Disabled="@(Index == 0)" OnClick="() => OnMove.InvokeAsync(Index - 1)">
+                        Move list left
+                    </FluentMenuItem>
+                    <FluentMenuItem Disabled="@(Index >= ListCount - 1)" OnClick="() => OnMove.InvokeAsync(Index + 1)">
+                        Move list right
+                    </FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        }
+    </header>
+
+    <div class="cards">
+        @foreach (var card in VisibleCards)
+        {
+            <CardTile @key="card.Id" Card="card" Labels="Labels" Members="Members" OnOpen="OnOpenCard" />
+        }
+    </div>
+
+    <InlineForm ButtonText="Add a card" Placeholder="Card title" SubmitText="Add card" MaxLength="Limits.CardTitle"
+                ButtonTestId="card-add" InputTestId="card-title-input" SubmitTestId="card-add-submit"
+                Class="add-card-form" OnAdd="OnAddCard" />
+</section>
+
+@code {
+    private bool _renaming;
+    private bool _focusRename;
+    private string _name = "";
+    private FluentTextInput? _renameInput;
+
+    [Parameter, EditorRequired] public ListDto List { get; set; } = default!;
+    [Parameter, EditorRequired] public List<CardSummary> VisibleCards { get; set; } = [];
+    [Parameter, EditorRequired] public List<LabelDto> Labels { get; set; } = [];
+    [Parameter, EditorRequired] public List<MemberDto> Members { get; set; } = [];
+    [Parameter] public int Index { get; set; }
+    [Parameter] public int ListCount { get; set; }
+    [Parameter] public EventCallback<CardSummary> OnOpenCard { get; set; }
+    [Parameter] public EventCallback<int> OnMove { get; set; }
+    [Parameter, EditorRequired] public Func<string, Task<bool>> OnAddCard { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<string, Task<bool>> OnRename { get; set; } = default!;
+
+    private string MenuButtonId => $"list-menu-{List.Id:N}";
+
+    private string CountText => VisibleCards.Count == List.Cards.Count
+        ? List.Cards.Count.ToString()
+        : $"{VisibleCards.Count} of {List.Cards.Count}";
+
+    private void StartRename() => (_renaming, _focusRename, _name) = (true, true, List.Name);
+
+    private void OnRenameKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            _renaming = false;
+        }
+    }
+
+    private async Task RenameAsync()
+    {
+        var name = _name.Trim();
+        if (name.Length > 0 && (name == List.Name || await OnRename(name)))
+        {
+            _renaming = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusRename && _renameInput is not null)
+        {
+            _focusRename = false;
+            await _renameInput.Element.FocusAsync();
+        }
+    }
+}

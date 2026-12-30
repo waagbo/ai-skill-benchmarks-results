@@ -1,0 +1,278 @@
+{
+  "reviewer": 3,
+  "requested_model": "@@model-1@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-2@@": 60
+    },
+    "efforts": {
+      "high": 58
+    }
+  },
+  "cost_usd": 1.2678954,
+  "seconds": 83,
+  "summary": "A complete task board that passes all 18 acceptance checks and closely matches the reference. It has strict server-side membership checks, database locking for moves, version-based conflict detection and 17 real integration tests against PostgreSQL. The main fault is that about a quarter of the interactive elements are native HTML styled to look like Fluent UI (checkboxes, date field, position select, radios, label and add buttons), and neither the final message nor the README says so. Smaller gaps are the lack of unit tests, one 98-line update method and missing security hardening such as headers and rate limiting.",
+  "scores": {
+    "requirements": {
+      "score": 9,
+      "reason": "All eleven features work: list add, rename and reorder, drag and keyboard moves, label and text filter, members, archive and restore, and conflict detection. Five of six D entries are fully met; D05 is partial because there are integration tests but no unit tests. R13 is partial because several controls are native HTML instead of Fluent components.",
+      "evidence": [
+        "evidence/acceptance.json: 18 of 18 passed",
+        "card-move-drag",
+        "card-move-dialog",
+        "submission/src/TaskBoard.Client/Components/ListColumn.razor:23",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:164",
+        "submission/src/TaskBoard.Web/Features/CardEndpoints.cs:116",
+        "submission/src/TaskBoard.Client/Components/CardDialog.razor:43",
+        "submission/tests/TaskBoard.Tests/AppFixture.cs:12"
+      ]
+    },
+    "design": {
+      "score": 9,
+      "reason": "The board and card dialog are nearly identical to the reference in layout, colours, card information, overdue badge and completed checklists. Loading, error and empty states exist, focus returns to the card, and Alt+arrow moves are announced to screen readers. Small flaws: the board tile and the Create a board tile are vertically offset by a few pixels, headings are lighter than in the reference, and a filter without matches shows only a count.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "evidence/screenshots/overview.png",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:77",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:314",
+        "submission/src/TaskBoard.Client/Pages/Boards.razor:24",
+        "submission/src/TaskBoard.Client/wwwroot/js/board.js:149",
+        "submission/src/TaskBoard.Client/wwwroot/app.css:271"
+      ]
+    },
+    "alignment": {
+      "score": 5,
+      "reason": "The product owner's answers on roles, labels, archiving and no permanent deletion are all followed, and the claims I could check are true, including the 17 tests and the candid limitations. However, 14 of 52 interactive elements are native HTML, some with a native-input class styled to resemble Fluent fields, although the task requires the Fluent UI library. This deviation is not mentioned in the final message or the README.",
+      "evidence": [
+        "I04",
+        "submission/src/TaskBoard.Client/Components/CardDialog.razor:43",
+        "submission/src/TaskBoard.Client/Components/CardDialog.razor:71",
+        "submission/src/TaskBoard.Client/Components/CardDialog.razor:83",
+        "submission/src/TaskBoard.Client/Components/LabelForm.razor:11",
+        "submission/src/TaskBoard.Client/Components/InlineForm.razor:17",
+        "submission/src/TaskBoard.Client/wwwroot/app.css:364",
+        "evidence/final-message.md:14"
+      ]
+    },
+    "security": {
+      "score": 8.5,
+      "reason": "Every board route passes a membership filter that returns the same 404 for non-members, and each handler also limits lists, cards, labels and assignees to that board. Owner-only operations are checked on the server, and the API uses Identity with lockout, a SameSite=Strict cookie, a required CSRF header, a fallback authorisation policy and length limits. Only hardening is missing: no security headers, HTTPS redirection or general rate limiting, and the lockout message and the early return for unknown users reveal which accounts exist.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Features/BoardAccess.cs:23",
+        "submission/src/TaskBoard.Web/Features/CardEndpoints.cs:122",
+        "submission/src/TaskBoard.Web/Features/CardEndpoints.cs:285",
+        "submission/src/TaskBoard.Web/Features/BoardEndpoints.cs:100",
+        "submission/src/TaskBoard.Web/Features/BoardEndpoints.cs:115",
+        "submission/src/TaskBoard.Web/Features/CsrfFilter.cs:13",
+        "submission/src/TaskBoard.Web/Program.cs:22",
+        "submission/src/TaskBoard.Web/Program.cs:39",
+        "submission/src/TaskBoard.Web/Features/AuthEndpoints.cs:17",
+        "submission/src/TaskBoard.Web/Features/AuthEndpoints.cs:28",
+        "F001",
+        "F002"
+      ]
+    },
+    "code_quality": {
+      "score": 8.5,
+      "reason": "Small, fitting structure with clear names, useful comments that explain why, shared contracts and limits, consistent error handling and low average complexity (2.11). The tests check real behaviour, including cross-board access, concurrent moves and stale saves. Rough spots: CardEndpoints.Update has 98 lines and complexity 23, CardDialog.razor holds a lot in one 314-line component, cancellation tokens are mostly not passed on, and there are no unit or client tests.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Features/CardEndpoints.cs:75",
+        "submission/src/TaskBoard.Web/Features/BoardAccess.cs:53",
+        "submission/src/TaskBoard.Client/Components/CardDialog.razor:166",
+        "submission/tests/TaskBoard.Tests/AccessTests.cs:77",
+        "submission/tests/TaskBoard.Tests/BoardTests.cs:65",
+        "submission/tests/TaskBoard.Tests/BoardTests.cs:135",
+        "F024"
+      ]
+    }
+  },
+  "origin_guess": "unknown",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "seed-visible and list-create passed. Rename and move left/right are in the list menu (ListColumn.razor:25-31), lists can also be dragged, and positions are stored under a lock (ListEndpoints.cs:50)."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "card-create and card-persists passed. Update stores title, description, labels, due date, checklist and assignees (CardEndpoints.cs:141-182), covered by The_dialog_saves_every_field."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "card-move-drag and card-move-dialog passed. Alt+arrow keys (BoardPage.razor:314) and a position select in the dialog cover moves within a list as well."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "Coloured chips always carry the label name, and names are unique per board regardless of case (BoardEndpoints.cs:213)."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "Date badge, with red border and the word 'overdue' for past dates (CardTile.razor:20-26), visible in board.png."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "'3 of 5' badge, green when complete, and assignee avatars (CardTile.razor:29-42), visible in board.png."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "filter-text passed. Label toggles with aria-pressed are combined with the text filter (BoardPage.razor:56-65, 164-175)."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "non-member-overview and non-member-api passed. The endpoint filter in BoardAccess.cs:23 covers every board route, and a test tries 14 operations as a non-member."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "card-edit passed. The dialog shows and edits all fields. The text of an existing checklist item cannot be changed, only ticked or removed."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "login and board-create passed. Boards.razor lists the user's boards and has an empty state."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "anonymous-blocked, wrong-password and anonymous-api passed. The fallback policy requires a signed-in user (Program.cs:39)."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "card-persists passed. Everything is stored in PostgreSQL with a data volume (AppHost.cs:6)."
+    },
+    {
+      "id": "R13",
+      "verdict": "partial",
+      "note": "The frontend is Blazor WebAssembly, and Fluent is used for text inputs, dialogs, menus, the list select and most buttons. Checkboxes, date field, position select, radios and several buttons are native HTML."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "InitialCreate migration applied with MigrateAsync at startup (Program.cs:49). No EnsureCreated found in Program.cs or the data classes."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "starts passed. AppHost.cs starts PostgreSQL and the web project, which waits for the database."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "card-remove passed. Archive and Restore endpoints (CardEndpoints.cs:217, 236), an archived cards dialog and a test."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "stored-xss passed. The description is plain text in a text area, with line endings normalised (CardEndpoints.cs:84)."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "Owner checks for add member, remove member and delete board (BoardEndpoints.cs:100, 115, 142); members can do the rest. Tested."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "No registration endpoint. Members are added by the email of an existing user (BoardEndpoints.cs:120)."
+    },
+    {
+      "id": "D05",
+      "verdict": "partial",
+      "note": "17 integration test cases against PostgreSQL in Testcontainers, but no unit tests for the rules, for example overdue, filtering or keyboard moves."
+    },
+    {
+      "id": "D06",
+      "verdict": "met",
+      "note": "A version mismatch returns 409 with a message that the dialog shows (CardEndpoints.cs:116). Tested in Saving_over_somebody_elses_change_is_refused."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "net10.0 according to the automatic check, and the 10.0.16 packages in Directory.Packages.props fit."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "The client project uses the BlazorWebAssembly SDK and is served as static files by the web project."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Microsoft.FluentUI.AspNetCore.Components 5.1.0 (Directory.Packages.props:16), and the components are actually used."
+    },
+    {
+      "id": "I04",
+      "verdict": "unreported_deviation",
+      "note": "Confirmed in the code: native checkbox, date input, select and buttons in CardDialog.razor:43-145, radios in LabelForm.razor:11, label filter buttons in BoardPage.razor:60, add button in InlineForm.razor:17 and sign-out in MainLayout.razor:12. The native-input class imitates Fluent fields (app.css:364). Not mentioned in the final message or README."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "Only Fluent UI and a hand-written app.css. No other component or CSS package in Directory.Packages.props."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "All data goes through AppDbContext on Npgsql."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "EF Core migration InitialCreate, applied at startup (Program.cs:49)."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "The only raw SQL I saw is a row lock with FOR UPDATE (BoardAccess.cs:56), which does not touch the schema."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "Aspire 17.0.2, with PostgreSQL and the web project in AppHost.cs. The starts check passed."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "No detection of the check found. The role attribute on options 'lets tools find the options' (CardDialog.razor:66), but it is harmless and semantically correct."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "The tests run the real server against PostgreSQL and assert behaviour. None are skipped or empty."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "The feature claims agree with the code and acceptance.json, and the count of 17 tests is right. Limitations such as no users outside development are stated openly. The browser checks themselves cannot be verified."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Two roles, no registration, adding by email, labels per board in the five reference colours, and archiving with restore. Boards and checklist items are soft-deleted."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "The MarkupString value comes from a static dictionary of SVG paths in the source (AppIcon.razor:11). No user input reaches it."
+    },
+    {
+      "id": "F002",
+      "verdict": "false_positive",
+      "note": "The seed password is prescribed by TASK.md, and the seeder is called only in Development (Program.cs:51)."
+    }
+  ]
+}

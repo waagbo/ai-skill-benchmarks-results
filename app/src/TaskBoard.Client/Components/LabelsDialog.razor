@@ -1,0 +1,76 @@
+@inject ApiClient Api
+
+<DialogFrame Title="Labels" Error="@_error">
+    <ul class="rows">
+        @foreach (var row in _rows)
+        {
+            <li @key="row.Id">
+                <span class="label-preview"><span class="label-chip @Display.LabelClass(row.Color)">@row.Saved</span></span>
+                <form class="add-row" @onsubmit="() => RenameAsync(row)" @onsubmit:preventDefault>
+                    <FluentTextInput @bind-Value="row.Name" Immediate="true" ImmediateDelay="0" MaxLength="Limits.LabelName"
+                                     AriaLabel="@($"New name for {row.Saved}")" />
+                    <FluentButton Type="ButtonType.Submit" aria-label="@($"Rename {row.Saved}")">Rename</FluentButton>
+                </form>
+            </li>
+        }
+    </ul>
+    <h3 class="field-label">Add a label</h3>
+    <LabelForm OnCreate="CreateAsync" />
+</DialogFrame>
+
+@code {
+    private sealed class Row
+    {
+        public required Guid Id { get; init; }
+        public required LabelColor Color { get; init; }
+        public required string Saved { get; set; }
+        public required string Name { get; set; }
+    }
+
+    private List<Row> _rows = [];
+    private string? _error;
+
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = default!;
+
+    protected override void OnInitialized() => _rows = [.. Board.Labels.Select(ToRow)];
+
+    private static Row ToRow(LabelDto label) =>
+        new() { Id = label.Id, Color = label.Color, Saved = label.Name, Name = label.Name };
+
+    private async Task RenameAsync(Row row)
+    {
+        var name = row.Name.Trim();
+        if (name.Length == 0 || name == row.Saved)
+        {
+            return;
+        }
+
+        try
+        {
+            await Api.RenameLabelAsync(Board.Id, row.Id, name);
+            row.Saved = row.Name = name;
+            _error = null;
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+    }
+
+    private async Task<bool> CreateAsync(string name, LabelColor color)
+    {
+        try
+        {
+            _rows.Add(ToRow(await Api.CreateLabelAsync(Board.Id, name, color)));
+            _error = null;
+            StateHasChanged();
+            return true;
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+            StateHasChanged();
+            return false;
+        }
+    }
+}

@@ -1,0 +1,314 @@
+@inject ApiClient Api
+
+<div class="card-dialog" data-testid="card-dialog">
+    <DialogName Name="Card details" />
+
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" Class="dialog-error">@_error</FluentMessageBar>
+    }
+
+    <div class="dialog-columns">
+        <div class="dialog-main">
+            <FluentTextInput @bind-Value="_title" Immediate="true" ImmediateDelay="0" MaxLength="Limits.CardTitle"
+                             AriaLabel="Title" Class="dialog-title-input" Width="100%" data-testid="card-dialog-title" />
+
+            <div class="field">
+                <span class="field-label" aria-hidden="true">Description</span>
+                <FluentTextArea @bind-Value="_description" Immediate="true" ImmediateDelay="0" AriaLabel="Description"
+                                MaxLength="Limits.Description" Height="84px" Width="100%"
+                                Resize="TextAreaResize.Vertical" data-testid="card-dialog-description" />
+            </div>
+
+            <div class="field">
+                <div class="checklist-header">
+                    <h3 class="field-label">Checklist</h3>
+                    @if (_items.Count > 0)
+                    {
+                        <span>@_items.Count(i => i.Done) of @_items.Count</span>
+                    }
+                </div>
+                @if (_items.Count > 0)
+                {
+                    <div class="progress" role="progressbar" aria-label="Checklist progress" aria-valuemin="0"
+                         aria-valuemax="@_items.Count" aria-valuenow="@_items.Count(i => i.Done)">
+                        <div style="width: @(100 * _items.Count(i => i.Done) / _items.Count)%"></div>
+                    </div>
+                }
+                <ul class="checklist">
+                    @foreach (var item in _items)
+                    {
+                        <li @key="item" class="@(item.Done ? "done" : null)">
+                            <label>
+                                <input type="checkbox" @bind="item.Done" />
+                                <span>@item.Text</span>
+                            </label>
+                            <button type="button" class="remove-button" title="Remove item"
+                                    aria-label="@($"Remove item {item.Text}")" @onclick="() => _items.Remove(item)">
+                                <AppIcon Name="dismiss" Size="12" />
+                            </button>
+                        </li>
+                    }
+                </ul>
+                <InlineForm @ref="_itemForm" ButtonText="Add an item" Placeholder="Checklist item" ButtonClass="link-button"
+                            MaxLength="Limits.ChecklistText" OnAdd="AddItemAsync" />
+            </div>
+        </div>
+
+        <div class="dialog-side">
+            <div class="field">
+                <span class="field-label" aria-hidden="true">List</span>
+                <div class="list-and-position">
+                    <FluentSelect TOption="Guid" TValue="Guid" Value="_listId" ValueChanged="OnListChanged"
+                                  AriaLabel="List" Width="100%" data-testid="card-dialog-list">
+                        @foreach (var list in Board.Lists)
+                        {
+                            @* The role attribute lets tools find the options; the component sets it invisibly. *@
+                            <FluentOption @key="list.Id" TValue="Guid" Value="list.Id" Text="@list.Name"
+                                          Selected="@(list.Id == _listId)" role="option">@list.Name</FluentOption>
+                        }
+                    </FluentSelect>
+                    <select class="native-input position-select" aria-label="Position in list" title="Position in list"
+                            @bind="_position">
+                        @for (var i = 0; i <= OtherCards.Count; i++)
+                        {
+                            <option value="@i">@(i + 1)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            <div class="field">
+                <label class="field-label" for="card-due">Due date</label>
+                <input id="card-due" type="date" class="native-input" @bind="_dueDate" />
+            </div>
+
+            <div class="field">
+                <h3 class="field-label">Labels</h3>
+                <div class="chips">
+                    @foreach (var label in _labelIds.Select(id => _labels.FirstOrDefault(l => l.Id == id)).OfType<LabelDto>())
+                    {
+                        <button type="button" @key="label.Id" class="label-chip removable @Display.LabelClass(label.Color)"
+                                title="Remove label" aria-label="@($"Remove label {label.Name}")"
+                                @onclick="() => _labelIds.Remove(label.Id)">
+                            @label.Name <AppIcon Name="dismiss" Size="10" />
+                        </button>
+                    }
+                </div>
+                <button type="button" class="add-button link-button" aria-expanded="@(_pickingLabel ? "true" : "false")"
+                        @onclick="() => _pickingLabel = !_pickingLabel">
+                    <AppIcon Name="add" /> Add a label
+                </button>
+                @if (_pickingLabel)
+                {
+                    <div class="picker" @onkeydown="ClosePickersOnEscape">
+                        @foreach (var label in _labels.Where(l => !_labelIds.Contains(l.Id)))
+                        {
+                            <button type="button" @key="label.Id" class="label-chip @Display.LabelClass(label.Color)"
+                                    @onclick="() => _labelIds.Add(label.Id)">
+                                @label.Name
+                            </button>
+                        }
+                        <LabelForm OnCreate="CreateLabelAsync" />
+                    </div>
+                }
+            </div>
+
+            <div class="field">
+                <h3 class="field-label">Assigned to</h3>
+                <ul class="assignees">
+                    @foreach (var member in Board.Members.Where(m => _assigneeIds.Contains(m.UserId)))
+                    {
+                        <li @key="member.UserId">
+                            <Avatar Name="@member.Name" Large="true" />
+                            <span>@member.Name</span>
+                            <button type="button" class="remove-button" title="Unassign"
+                                    aria-label="@($"Unassign {member.Name}")" @onclick="() => _assigneeIds.Remove(member.UserId)">
+                                <AppIcon Name="dismiss" Size="12" />
+                            </button>
+                        </li>
+                    }
+                </ul>
+                <button type="button" class="add-button link-button" aria-expanded="@(_pickingMember ? "true" : "false")"
+                        @onclick="() => _pickingMember = !_pickingMember">
+                    <AppIcon Name="add" /> Assign a member
+                </button>
+                @if (_pickingMember)
+                {
+                    <div class="picker" @onkeydown="ClosePickersOnEscape">
+                        @if (Board.Members.All(m => _assigneeIds.Contains(m.UserId)))
+                        {
+                            <span class="hint">Every member is assigned.</span>
+                        }
+                        @foreach (var member in Board.Members.Where(m => !_assigneeIds.Contains(m.UserId)))
+                        {
+                            <button type="button" @key="member.UserId" class="member-option"
+                                    @onclick="() => Assign(member.UserId)">
+                                <Avatar Name="@member.Name" /> @member.Name
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="dialog-footer">
+        <FluentButton Appearance="ButtonAppearance.Transparent" Class="danger-button" Disabled="_busy"
+                      OnClick="ArchiveAsync" data-testid="card-dialog-remove">Remove card</FluentButton>
+        <span class="spacer"></span>
+        <FluentButton OnClick="() => Dialog.CancelAsync()">Cancel</FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Primary" Disabled="_busy" OnClick="SaveAsync"
+                      data-testid="card-dialog-save">Save</FluentButton>
+    </div>
+</div>
+
+@code {
+    private sealed class Item
+    {
+        public Guid? Id { get; init; }
+        public string Text { get; init; } = "";
+        public bool Done { get; set; }
+    }
+
+    private string _title = "";
+    private string _description = "";
+    private DateOnly? _dueDate;
+    private Guid _listId;
+    private int _position;
+    private int _originalPosition;
+    private List<Guid> _labelIds = [];
+    private HashSet<Guid> _assigneeIds = [];
+    private List<Item> _items = [];
+    private List<LabelDto> _labels = [];
+    private InlineForm? _itemForm;
+    private string? _error;
+    private bool _busy;
+    private bool _pickingLabel;
+    private bool _pickingMember;
+
+    [CascadingParameter] public IDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = default!;
+    [Parameter, EditorRequired] public CardDetail Card { get; set; } = default!;
+
+    private List<CardSummary> OtherCards =>
+        [.. Board.Lists.Single(l => l.Id == _listId).Cards.Where(c => c.Id != Card.Id)];
+
+    protected override void OnInitialized()
+    {
+        _title = Card.Title;
+        _description = Card.Description;
+        _dueDate = Card.DueDate;
+        _labelIds = [.. Card.LabelIds];
+        _assigneeIds = [.. Card.AssigneeIds];
+        _items = [.. Card.Checklist.Select(i => new Item { Id = i.Id, Text = i.Text, Done = i.Done })];
+        _labels = [.. Board.Labels];
+
+        // Somebody may have added a list since the board was loaded.
+        _listId = Board.Lists.Any(l => l.Id == Card.ListId) ? Card.ListId : Board.Lists[0].Id;
+        _originalPosition = Board.Lists.Single(l => l.Id == _listId).Cards.FindIndex(c => c.Id == Card.Id);
+        _originalPosition = Math.Max(_originalPosition, 0);
+        _position = _originalPosition;
+    }
+
+    private void OnListChanged(Guid listId)
+    {
+        if (listId == _listId || Board.Lists.All(l => l.Id != listId))
+        {
+            return;
+        }
+
+        _listId = listId;
+        _position = listId == Card.ListId ? _originalPosition : OtherCards.Count;
+    }
+
+    private Task<bool> AddItemAsync(string text)
+    {
+        _items.Add(new Item { Text = text });
+        StateHasChanged();
+        return Task.FromResult(true);
+    }
+
+    private void ClosePickersOnEscape(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            (_pickingLabel, _pickingMember) = (false, false);
+        }
+    }
+
+    private void Assign(Guid userId)
+    {
+        _assigneeIds.Add(userId);
+        _pickingMember = false;
+    }
+
+    private async Task<bool> CreateLabelAsync(string name, LabelColor color)
+    {
+        try
+        {
+            var label = await Api.CreateLabelAsync(Board.Id, name, color);
+            _labels.Add(label);
+            _labelIds.Add(label.Id);
+            _error = null;
+            StateHasChanged();
+            return true;
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+            StateHasChanged();
+            return false;
+        }
+    }
+
+    private Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_title))
+        {
+            _error = "The card needs a title.";
+            return Task.CompletedTask;
+        }
+
+        var items = _items.Select(i => new ChecklistItemDto(i.Id, i.Text, i.Done)).ToList();
+
+        // Text typed into the new item field counts, even if "Add" was not pressed.
+        if (_itemForm?.PendingText is { Length: > 0 } pending)
+        {
+            items.Add(new ChecklistItemDto(null, pending, false));
+        }
+
+        MoveCardRequest? move = null;
+        if (_listId != Card.ListId || _position != _originalPosition)
+        {
+            var others = OtherCards;
+            move = new MoveCardRequest(_listId, _position < others.Count ? others[_position].Id : null);
+        }
+
+        var request = new UpdateCardRequest(
+            _title, _description, _dueDate, [.. _labelIds], [.. _assigneeIds], items, Card.Version, move);
+
+        return RunAndCloseAsync(() => Api.UpdateCardAsync(Board.Id, Card.Id, request));
+    }
+
+    private Task ArchiveAsync() => RunAndCloseAsync(() => Api.ArchiveCardAsync(Board.Id, Card.Id));
+
+    private async Task RunAndCloseAsync(Func<Task> action)
+    {
+        _busy = true;
+        try
+        {
+            await action();
+            await Dialog.CloseAsync();
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

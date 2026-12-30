@@ -1,0 +1,67 @@
+@page "/login"
+@layout BareLayout
+@inject ApiClient Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<form class="sign-in" @onsubmit="SignInAsync" @onsubmit:preventDefault>
+    <h1>Sign in</h1>
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>
+    }
+    <FluentTextInput @bind-Value="_email" Label="Email address" TextInputType="TextInputType.Email" AutoComplete="username"
+                     Immediate="true" ImmediateDelay="0" Width="100%" data-testid="login-email" />
+    <FluentTextInput @bind-Value="_password" Label="Password" TextInputType="TextInputType.Password"
+                     AutoComplete="current-password" Immediate="true" ImmediateDelay="0" Width="100%"
+                     data-testid="login-password" />
+    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy"
+                  data-testid="login-submit">Sign in</FluentButton>
+</form>
+
+@code {
+    private string _email = "";
+    private string _password = "";
+    private string? _error;
+    private bool _busy;
+
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if ((await Auth.GetAuthenticationStateAsync()).User.Identity is { IsAuthenticated: true })
+        {
+            Navigation.NavigateTo(Target, replace: true);
+        }
+    }
+
+    // Only addresses within this application, never another site: resolve first, then compare.
+    private string Target =>
+        Uri.TryCreate(new Uri(Navigation.BaseUri), ReturnUrl ?? "", out var target)
+        && target.AbsoluteUri.StartsWith(Navigation.BaseUri, StringComparison.Ordinal)
+            ? target.AbsoluteUri
+            : Navigation.BaseUri;
+
+    private async Task SignInAsync()
+    {
+        if (_email.Trim().Length == 0 || _password.Length == 0)
+        {
+            _error = "Enter your email address and password.";
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            Auth.SignedIn(await Api.LoginAsync(_email.Trim(), _password));
+            Navigation.NavigateTo(Target, replace: true);
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+            _busy = false;
+        }
+    }
+}

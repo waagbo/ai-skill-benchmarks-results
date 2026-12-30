@@ -1,0 +1,34 @@
+@* Name and colour for a new label. The colours are the ones in the reference design. *@
+
+<form class="label-form" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+    <FluentTextInput @bind-Value="_name" Immediate="true" ImmediateDelay="0" MaxLength="Limits.LabelName"
+                     Placeholder="New label name" AriaLabel="New label name" />
+    <fieldset class="swatches">
+        <legend class="visually-hidden">Colour</legend>
+        @foreach (var color in Enum.GetValues<LabelColor>())
+        {
+            <label class="swatch label-chip @Display.LabelClass(color) @(_color == color ? "selected" : null)">
+                <input type="radio" class="visually-hidden" name="@_group" checked="@(_color == color)"
+                       @onchange="() => _color = color" />
+                @(_color == color ? "✓ " : "")@color
+            </label>
+        }
+    </fieldset>
+    <FluentButton Type="ButtonType.Submit">Create label</FluentButton>
+</form>
+
+@code {
+    private readonly string _group = $"colour-{Guid.NewGuid():N}";
+    private string _name = "";
+    private LabelColor _color = LabelColor.Purple;
+
+    [Parameter, EditorRequired] public Func<string, LabelColor, Task<bool>> OnCreate { get; set; } = default!;
+
+    private async Task SubmitAsync()
+    {
+        if (_name.Trim().Length > 0 && await OnCreate(_name.Trim(), _color))
+        {
+            _name = "";
+        }
+    }
+}

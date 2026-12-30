@@ -1,0 +1,87 @@
+@* A button that opens a one-field form, used to add lists, cards, boards and checklist items. *@
+
+@if (_open)
+{
+    <form class="inline-form @Class" @onsubmit="SubmitAsync" @onsubmit:preventDefault @onkeydown="OnKeyDown">
+        <FluentTextInput @ref="_input" @bind-Value="_value" Immediate="true" ImmediateDelay="0" MaxLength="@MaxLength"
+                         Placeholder="@Placeholder" AriaLabel="@Placeholder" data-testid="@InputTestId" />
+        <div class="inline-form-actions">
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy"
+                          data-testid="@SubmitTestId">@SubmitText</FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Close">Cancel</FluentButton>
+        </div>
+    </form>
+}
+else
+{
+    <button type="button" class="add-button @ButtonClass" data-testid="@ButtonTestId" @onclick="Open">
+        <AppIcon Name="add" /> @ButtonText
+    </button>
+}
+
+@code {
+    private bool _open;
+    private bool _focus;
+    private bool _busy;
+    private string _value = "";
+    private FluentTextInput? _input;
+
+    [Parameter, EditorRequired] public string ButtonText { get; set; } = "";
+    [Parameter, EditorRequired] public string Placeholder { get; set; } = "";
+    [Parameter] public string SubmitText { get; set; } = "Add";
+    [Parameter] public int MaxLength { get; set; } = 100;
+    [Parameter] public string? ButtonTestId { get; set; }
+    [Parameter] public string? InputTestId { get; set; }
+    [Parameter] public string? SubmitTestId { get; set; }
+    [Parameter] public string? ButtonClass { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Returns false when the value was not accepted, to keep the form open.</summary>
+    [Parameter, EditorRequired] public Func<string, Task<bool>> OnAdd { get; set; } = default!;
+
+    /// <summary>The text typed but not yet added.</summary>
+    public string PendingText => _open ? _value.Trim() : "";
+
+    private void Open() => (_open, _focus, _value) = (true, true, "");
+
+    private void Close() => _open = false;
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            Close();
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        var value = _value.Trim();
+        if (value.Length == 0 || _busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            if (await OnAdd(value))
+            {
+                Close();
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus && _input is not null)
+        {
+            _focus = false;
+            await _input.Element.FocusAsync();
+        }
+    }
+}

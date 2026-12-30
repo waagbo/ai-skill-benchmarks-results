@@ -1,0 +1,55 @@
+@* One card on the board. Dragging and the Alt+arrow keys are handled in js/board.js. *@
+
+<div class="card" role="button" tabindex="0" draggable="true" data-testid="card" data-card-id="@Card.Id"
+     data-card-title="@Card.Title" aria-describedby="card-help" @onclick="() => OnOpen.InvokeAsync(Card)">
+    @if (CardLabels.Any())
+    {
+        <div class="chips">
+            @foreach (var label in CardLabels)
+            {
+                <LabelChip @key="label.Id" Label="label" />
+            }
+        </div>
+    }
+
+    <div class="card-title">@Card.Title</div>
+
+    @if (Card.DueDate is not null || Card.ChecklistTotal > 0 || Card.AssigneeIds.Count > 0)
+    {
+        <div class="card-footer">
+            @if (Card.DueDate is { } due)
+            {
+                var overdue = Display.IsOverdue(due);
+                <span class="badge @(overdue ? "overdue" : null)">
+                    <AppIcon Name="calendar" Size="14" />
+                    <span class="visually-hidden">Due </span>@Display.ShortDate(due)@(overdue ? " overdue" : "")
+                </span>
+            }
+
+            @if (Card.ChecklistTotal > 0)
+            {
+                <span class="badge @(Card.ChecklistDone == Card.ChecklistTotal ? "complete" : null)">
+                    <AppIcon Name="checklist" Size="14" />
+                    <span class="visually-hidden">Checklist </span>@Card.ChecklistDone of @Card.ChecklistTotal
+                </span>
+            }
+
+            <span class="avatar-stack">
+                @foreach (var member in Members.Where(m => Card.AssigneeIds.Contains(m.UserId)))
+                {
+                    <Avatar @key="member.UserId" Name="@member.Name" />
+                }
+            </span>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CardSummary Card { get; set; } = default!;
+    [Parameter, EditorRequired] public List<LabelDto> Labels { get; set; } = [];
+    [Parameter, EditorRequired] public List<MemberDto> Members { get; set; } = [];
+    [Parameter] public EventCallback<CardSummary> OnOpen { get; set; }
+
+    private IEnumerable<LabelDto> CardLabels =>
+        Card.LabelIds.Select(id => Labels.FirstOrDefault(l => l.Id == id)).OfType<LabelDto>();
+}
