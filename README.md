@@ -10,8 +10,8 @@ One run of the test case [csharp-task-board-follow-up](https://github.com/waagbo
 
 | | |
 | --- | --- |
-| Quality | 90.2 of 100 |
-| Efficiency | 38.4 of 100 |
+| Quality | 90.4 of 100 |
+| Efficiency | 39.3 of 100 |
 | Checks passed | 34 of 34 |
 | Effort level | Extra |
 | Agent time | 162 minutes |
