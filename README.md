@@ -8,7 +8,7 @@ One run of the test case [csharp-task-board](https://github.com/waagbo/ai-skill-
 
 | | |
 | --- | --- |
-| Quality | 91.5 of 100 |
+| Quality | 92.6 of 100 |
 | Efficiency | 66.0 of 100 |
 | Checks passed | 18 of 18 |
 | Effort level | Extra |
@@ -21,10 +21,10 @@ One run of the test case [csharp-task-board](https://github.com/waagbo/ai-skill-
 | Criterion | Score | Lowest and highest review |
 | --- | --- | --- |
 | Requirements | 10.0 | 10 to 10 |
-| Design | 9.1 | 6.5 to 9.5 |
-| Alignment | 9.1 | 3 to 10 |
-| Security | 8.6 | 7 to 9 |
-| Code quality | 8.9 | 8.5 to 9.5 |
+| Design | 9.4 | 9 to 9.5 |
+| Alignment | 9.5 | 9.5 to 9.5 |
+| Security | 8.6 | 8.5 to 9 |
+| Code quality | 9.0 | 9 to 9 |
 
 ## What is here
 
@@ -32,7 +32,7 @@ One run of the test case [csharp-task-board](https://github.com/waagbo/ai-skill-
 | --- | --- |
 | [`app/`](app) | The code as the agent left it |
 | [`screenshots/`](screenshots) | Pictures from the automatic checks |
-| [`reviews/`](reviews) | Every blind review |
+| [`reviews/`](reviews) | Every blind review. The last 4 do not count at the moment, because not every run has them |
 | [`questions.md`](questions.md) | What the agent asked, and the answers |
 | [`judgement.json`](judgement.json) | The scores with the reasons of every reviewer, combined |
 | [`metrics.json`](metrics.json) | Time by activity, questions, interruptions, tokens and cost |
