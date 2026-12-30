@@ -1,0 +1,28 @@
+@using System.Net
+@inject ApiClient Api
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
+
+@if (BoardPermissions.CanDelete(Board.Data.Role))
+{
+    <FluentButton Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size20.Delete())"
+                  OnClick="DeleteAsync">Delete board</FluentButton>
+}
+
+@code {
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    private async Task DeleteAsync()
+    {
+        var board = Board.Data;
+        // The dialog renders its message as HTML.
+        var answer = await Dialogs.ShowConfirmationAsync(
+            $"Delete “{WebUtility.HtmlEncode(board.Name)}”? It disappears for every Member.",
+            "Delete board", "Delete", "Cancel");
+        if (answer.Cancelled)
+            return;
+
+        await Api.DeleteBoardAsync(board.Id);
+        Navigation.NavigateTo("");
+    }
+}

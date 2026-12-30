@@ -1,0 +1,81 @@
+@* A button that turns into a form for the name of something new: a Board, a List or a Card. The form closes once that
+   is added, or on Cancel. The component around it styles the button and the form, each by its class. *@
+
+@if (!open)
+{
+    <FluentButton Class="@OpenClass" Appearance="OpenAppearance" IconStart="@(new Icons.Regular.Size20.Add())"
+                  OnClick="@(() => open = true)" data-testid="@OpenTestId">@OpenText</FluentButton>
+}
+else
+{
+    <form class="name-form @FormClass" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+        <FluentTextInput Label="@Label" AriaLabel="@AriaLabel" Placeholder="@Placeholder" @bind-Value="name"
+                         MaxLength="MaxLength" Autofocus="true" data-testid="@InputTestId" />
+        @if (missing)
+        {
+            <p class="name-form-error" role="alert">@MissingText</p>
+        }
+        <div class="name-form-actions">
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="busy"
+                          data-testid="@SubmitTestId">@SubmitText</FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Close">Cancel</FluentButton>
+        </div>
+    </form>
+}
+
+@code {
+    private bool open;
+    private bool busy;
+    private bool missing;
+    private string name = "";
+
+    [Parameter, EditorRequired] public string OpenText { get; set; } = "";
+
+    [Parameter, EditorRequired] public string OpenClass { get; set; } = "";
+
+    [Parameter] public ButtonAppearance? OpenAppearance { get; set; }
+
+    [Parameter, EditorRequired] public string OpenTestId { get; set; } = "";
+
+    [Parameter, EditorRequired] public string FormClass { get; set; } = "";
+
+    /// <summary>A label shown above the field. Without one, give <see cref="AriaLabel"/>.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    [Parameter] public string? AriaLabel { get; set; }
+
+    [Parameter] public string? Placeholder { get; set; }
+
+    [Parameter, EditorRequired] public int MaxLength { get; set; }
+
+    [Parameter, EditorRequired] public string InputTestId { get; set; } = "";
+
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = "";
+
+    [Parameter, EditorRequired] public string SubmitTestId { get; set; } = "";
+
+    /// <summary>Said when the form is sent without a name.</summary>
+    [Parameter, EditorRequired] public string MissingText { get; set; } = "";
+
+    /// <summary>Adds what was named.</summary>
+    [Parameter, EditorRequired] public EventCallback<string> OnAdd { get; set; }
+
+    private void Close()
+    {
+        open = false;
+        missing = false;
+        name = "";
+    }
+
+    private async Task SubmitAsync()
+    {
+        missing = string.IsNullOrWhiteSpace(name);
+        if (missing || busy)
+            return;
+
+        busy = true;
+        await OnAdd.InvokeAsync(name);
+        busy = false;
+        Close();
+    }
+}

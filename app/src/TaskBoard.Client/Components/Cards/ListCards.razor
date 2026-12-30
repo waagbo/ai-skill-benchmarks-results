@@ -1,0 +1,35 @@
+@* The Cards of one List, from top to bottom. Each can be dragged, and dropped on: a zone holds the Card and, while
+   another is dragged over it, the landing place. *@
+<div class="list-cards">
+    @foreach (var card in Board.CardsIn(List.Id))
+    {
+        var spot = new CardSpot(List.Id, card.Id);
+        <FluentDropZone @key="card.Id" TItem="CardSpot" Item="spot" Draggable="true" Droppable="true"
+                        StopPropagation="true" Class="@SlotClass(card.Id)">
+            @if (Drag.LandsAbove(spot))
+            {
+                <div class="card-landing card-landing-above"></div>
+            }
+            <CardTile Card="card" />
+            @if (Drag.LandsBelow(spot))
+            {
+                <div class="card-landing card-landing-below"></div>
+            }
+        </FluentDropZone>
+    }
+    @if (Drag.LandsAtBottomOf(List.Id))
+    {
+        <div class="card-landing card-landing-above"></div>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [CascadingParameter] private CardDrag Drag { get; set; } = null!;
+
+    [Parameter, EditorRequired] public BoardListDto List { get; set; } = null!;
+
+    private string SlotClass(Guid cardId) =>
+        Drag.IsHome(cardId) ? "card-slot card-home" : Drag.IsAway(cardId) ? "card-slot card-away" : "card-slot";
+}

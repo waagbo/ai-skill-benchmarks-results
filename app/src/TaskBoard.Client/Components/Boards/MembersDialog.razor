@@ -1,0 +1,93 @@
+@* Who is on the Board. The Owner also adds and removes Members here. *@
+@inherits FluentDialogInstance
+@inject ApiClient Api
+
+<FluentDialogBody>
+    <ChildContent>
+        <ul class="members">
+            @foreach (var member in Board.Data.Members)
+            {
+                <li class="member" @key="member.UserId">
+                    <UserAvatar Name="@member.Name" />
+                    <span class="member-who">
+                        <span>@member.Name</span>
+                        <span class="member-email">@member.Email</span>
+                    </span>
+                    @if (member.Role == BoardRole.Owner)
+                    {
+                        <FluentBadge Appearance="BadgeAppearance.Tint">Owner</FluentBadge>
+                    }
+                    @if (MayManage && BoardPermissions.CanBeRemoved(member.Role))
+                    {
+                        <FluentButton Appearance="ButtonAppearance.Subtle" Disabled="busy"
+                                      OnClick="@(() => RemoveAsync(member))"
+                                      aria-label="@($"Remove {member.Name}")">Remove</FluentButton>
+                    }
+                </li>
+            }
+        </ul>
+        @if (MayManage)
+        {
+            <form class="member-add" @onsubmit="AddAsync" @onsubmit:preventDefault>
+                <div class="member-add-email">
+                    <FluentTextInput Label="Add a member by email" @bind-Value="email" Autofocus="true" />
+                </div>
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="busy">Add</FluentButton>
+            </form>
+            @if (refusal is not null)
+            {
+                <p class="member-refusal" role="alert">@refusal</p>
+            }
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <div class="members-actions">
+            <FluentButton OnClick="@(() => DialogInstance.CloseAsync())">Close</FluentButton>
+        </div>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private string email = "";
+    private string? refusal;
+    private bool busy;
+
+    [Parameter, EditorRequired] public OpenBoard Board { get; set; } = null!;
+
+    private bool MayManage => BoardPermissions.CanManageMembers(Board.Data.Role);
+
+    private async Task AddAsync()
+    {
+        if (busy)
+            return;
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            refusal = "Enter the email of a user.";
+            return;
+        }
+
+        busy = true;
+        refusal = await Api.AddMemberAsync(Board.Data.Id, email);
+        if (refusal is null)
+        {
+            email = "";
+            await Board.ReloadAsync();
+        }
+        busy = false;
+    }
+
+    private async Task RemoveAsync(MemberDto member)
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        refusal = null;
+        await Api.RemoveMemberAsync(Board.Data.Id, member.UserId);
+        await Board.ReloadAsync();
+        busy = false;
+    }
+
+    // There are no primary and secondary actions: the dialog only closes.
+    protected override Task OnActionClickedAsync(bool primary) => Task.CompletedTask;
+}
