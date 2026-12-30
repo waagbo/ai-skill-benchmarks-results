@@ -1,0 +1,45 @@
+@inherits LayoutComponentBase
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<header class="app-header">
+    <FluentLink Href="/" Class="app-name" Appearance="LinkAppearance.Subtle">
+        <FluentIcon Value="@(new Icons.Regular.Size20.ColumnTriple())" Color="Color.Custom" CustomColor="currentColor" />
+        <span>Task board</span>
+    </FluentLink>
+    <AuthorizeView>
+        <Authorized>
+            <div class="app-user">
+                @if (_signOutFailed)
+                {
+                    <span role="alert">Sign out failed. Try again.</span>
+                }
+                <FluentAvatar Name="@Auth.User?.Name" Size="AvatarSize.Size32" title="@Auth.User?.Name" />
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="sign-out"
+                              data-testid="logout" OnClick="SignOutAsync">Sign out</FluentButton>
+            </div>
+        </Authorized>
+    </AuthorizeView>
+</header>
+<main class="app-main">
+    @Body
+</main>
+<FluentProviders />
+
+@code {
+    private bool _signOutFailed;
+
+    private async Task SignOutAsync()
+    {
+        try
+        {
+            await Auth.SignOutAsync();
+            Navigation.NavigateTo("login", forceLoad: true);
+        }
+        catch (HttpRequestException)
+        {
+            // Still signed in: say so, rather than pretend.
+            _signOutFailed = true;
+        }
+    }
+}

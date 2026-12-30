@@ -1,0 +1,218 @@
+@page "/boards/{BoardId:guid}"
+@inject BoardApi Api
+@inject TimeProvider Time
+@inject IJSRuntime JS
+
+<PageTitle>@(_board?.Name ?? "Board") – Task board</PageTitle>
+
+@if (_board is not null)
+{
+    <div class="board">
+        <div class="board-header">
+            <h1 data-testid="board-title">@_board.Name</h1>
+            <span class="board-people">
+                @foreach (var member in _board.Members)
+                {
+                    <PersonAvatar @key="member.UserId" Name="@member.Name" Size="AvatarSize.Size32" />
+                }
+            </span>
+            <FluentButton Id="members-button" IconStart="@(new Icons.Regular.Size16.Person())"
+                          OnClick="@(() => _showMembers = true)">Members</FluentButton>
+            <FluentMenu>
+                <FluentMenuButton Id="board-menu" aria-label="Board menu">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.MoreHorizontal())" Color="Color.Custom"
+                                CustomColor="currentColor" />
+                </FluentMenuButton>
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="@(() => _showArchived = true)">Archived cards</FluentMenuItem>
+                    @if (_board.Role == BoardRole.Owner)
+                    {
+                        <FluentMenuItem OnClick="@(() => _confirmDelete = true)">Delete board</FluentMenuItem>
+                    }
+                </FluentMenuList>
+            </FluentMenu>
+            <BoardFilter Labels="_board.Labels" Selected="_filterLabels" @bind-Text="_filterText"
+                         SelectionChanged="StateHasChanged" />
+        </div>
+        @if (_notice is not null)
+        {
+            <div class="board-notice">
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">
+                    @_notice
+                    <FluentButton Size="ButtonSize.Small" OnClick="ReloadAsync">Reload</FluentButton>
+                </FluentMessageBar>
+            </div>
+        }
+        <div class="lists">
+            @foreach (var list in _board.Lists)
+            {
+                <ListColumn @key="list.Id" Board="_board" List="Shown(list)" Today="Today" OnChanged="LoadAsync"
+                            OnOpenCard="@(card => _openCard = card)" Drag="_drag" OnDragChanged="StateHasChanged"
+                            HidesNewCard="@(title => CardFilter.HidesNewCard(title, _filterText, _filterLabels))"
+                            OnDrop="DropAsync" />
+            }
+            <div class="new-list">
+                <AddForm ButtonText="Add a list" Label="List name" SubmitText="Add list" MaxLength="Limits.ListName"
+                         ButtonTestId="list-add" InputTestId="list-name-input" SubmitTestId="list-add-submit"
+                         OnSubmit="AddListAsync" />
+            </div>
+        </div>
+    </div>
+    @if (_confirmDelete)
+    {
+        <DeleteBoardDialog Board="_board" OnClosed="CloseDeleteAsync" />
+    }
+    @if (_showArchived)
+    {
+        <ArchivedCardsDialog Board="_board" OnChanged="LoadAsync" OnClosed="CloseArchivedAsync" />
+    }
+    @if (_showMembers)
+    {
+        <MembersDialog Board="_board" OnChanged="LoadAsync" OnClosed="@(() => _showMembers = false)" />
+    }
+    @if (_openCard is not null)
+    {
+        <CardDialog @key="_openCard.Id" Board="_board" Card="_openCard" Reload="ReloadOpenCardAsync"
+                    OnBoardChanged="LoadAsync" OnClosed="CloseCardAsync" />
+    }
+}
+else if (_error is not null)
+{
+    <div class="overview">
+        <h1>@_error</h1>
+        <p><FluentLink Href="/">Back to your boards</FluentLink></p>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid BoardId { get; set; }
+
+    private BoardDetail? _board;
+    private CardDto? _openCard;
+    private Guid? _focusCard;
+    private readonly CardDrag _drag = new();
+    private string? _notice;
+    private string? _filterText;
+    private bool _showMembers;
+    private bool _showArchived;
+    private bool _confirmDelete;
+    private readonly HashSet<Guid> _filterLabels = [];
+    private string? _error;
+
+    // TimeProvider in the browser is in the browser's time zone.
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    // Hidden cards are not rendered at all, so counts and drag and drop see only what is shown.
+    private ListDto Shown(ListDto list) =>
+        list with { Cards = [.. list.Cards.Where(c => CardFilter.Matches(c, _filterText, _filterLabels))] };
+
+    private async Task CloseDeleteAsync()
+    {
+        _confirmDelete = false;
+        await JS.FocusByIdAsync("board-menu");
+    }
+
+    private async Task CloseArchivedAsync()
+    {
+        _showArchived = false;
+        await JS.FocusByIdAsync("board-menu");
+    }
+
+    private async Task DropAsync()
+    {
+        var (card, target) = (_drag.Card, _drag.Target);
+        _drag.End();
+        if (card is null || target is not var (listId, before))
+        {
+            return;
+        }
+
+        var result = await Api.MoveCardAsync(card.Id, new MoveCardRequest(listId, before, card.Version));
+        if (result.Ok)
+        {
+            await LoadAsync();
+        }
+        else
+        {
+            // The board is left as it was until the user reloads it.
+            _notice = result.Error;
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _notice = null;
+        await LoadAsync();
+    }
+
+    private async Task<(bool Loaded, CardDto? Card)> ReloadOpenCardAsync()
+    {
+        var cardId = _openCard?.Id;
+        var loaded = await LoadAsync();
+        // The dialog calls this as a plain function, so the page has to redraw itself and it.
+        StateHasChanged();
+        return (loaded, _board?.Lists.SelectMany(l => l.Cards).FirstOrDefault(c => c.Id == cardId));
+    }
+
+    private async Task CloseCardAsync()
+    {
+        var cardId = _openCard?.Id;
+        _openCard = null;
+        await LoadAsync();
+        // Only now: the renders during the reload would still find the card's old element.
+        _focusCard = cardId;
+        StateHasChanged();
+    }
+
+    // The card may have moved, which gives it a new element: put focus back on it.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusCard is { } cardId)
+        {
+            _focusCard = null;
+            await JS.FocusByIdAsync($"card-{cardId}");
+        }
+    }
+
+    private async Task<ApiResult> AddListAsync(string name)
+    {
+        var result = await Api.AddListAsync(BoardId, name);
+        if (result.Ok)
+        {
+            await LoadAsync();
+            StateHasChanged();
+        }
+
+        return result;
+    }
+
+    /// <returns>False when the server could not be asked.</returns>
+    private async Task<bool> LoadAsync()
+    {
+        try
+        {
+            _board = await Api.GetBoardAsync(BoardId);
+            _error = _board is null ? "Board not found" : null;
+            return true;
+        }
+        catch (HttpRequestException)
+        {
+            // Keep what is on screen: replacing it would also throw away an open dialog.
+            if (_board?.Id == BoardId)
+            {
+                _notice = "The board could not be read again. What you see may be out of date.";
+            }
+            else
+            {
+                _board = null;
+                _error = "The board could not be loaded";
+            }
+
+            return false;
+        }
+    }
+}

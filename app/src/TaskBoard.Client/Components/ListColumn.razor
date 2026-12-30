@@ -1,0 +1,189 @@
+@inject BoardApi Api
+@inject IJSRuntime JS
+
+@* The whole column accepts a drop (at the end); each card and the placeholder take precedence. *@
+<FluentDragContainer TItem="CardDto" Group="Drag.Group" Class="list-drag">
+<FluentDropZone TItem="CardDto" Droppable="true" OnDragOver="@(_ => OverList())" OnDropEnd="@(_ => DropAsync())">
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+    @if (_renaming)
+    {
+        <NameForm Label="List name" SubmitText="Rename" InitialValue="@List.Name" MaxLength="Limits.ListName"
+                  OnSubmit="RenameAsync" OnClose="CloseRename" />
+    }
+    else
+    {
+        <div class="list-header">
+            <h2>@List.Name <span class="list-count">@List.Cards.Count</span></h2>
+            <FluentMenu>
+                <FluentMenuButton Id="@MenuId" Appearance="ButtonAppearance.Transparent" Class="list-menu"
+                                  aria-label="@($"Actions for list {List.Name}")">
+                    <FluentIcon Value="@(new Icons.Regular.Size20.MoreHorizontal())" Color="Color.Custom"
+                                CustomColor="currentColor" />
+                </FluentMenuButton>
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="@(() => _renaming = true)">Rename</FluentMenuItem>
+                    <FluentMenuItem Disabled="IsFirst" OnClick="@(() => MoveAsync(-1))">Move left</FluentMenuItem>
+                    <FluentMenuItem Disabled="IsLast" OnClick="@(() => MoveAsync(1))">Move right</FluentMenuItem>
+                    <FluentMenuItem OnClick="RemoveAsync">Remove list</FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        </div>
+    }
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">
+            @_error
+            <FluentButton Size="ButtonSize.Small" OnClick="@(() => _error = null)">Dismiss</FluentButton>
+        </FluentMessageBar>
+    }
+    <div class="list-cards">
+        @foreach (var card in List.Cards)
+        {
+            @if (PlaceholderBefore(card.Id))
+            {
+                @Placeholder
+            }
+            <FluentDropZone @key="card.Id" TItem="CardDto" Item="card" Draggable="true" Droppable="true"
+                            StopPropagation="true" OnDragStart="@(_ => Drag.Start(card))"
+                            OnDragEnd="@(_ => EndDrag())" OnDragOver="@(_ => OverCard(card.Id))"
+                            OnDropEnd="@(_ => DropAsync())">
+                <div class="card-slot @SourceClass(card.Id)">
+                    <CardFront Card="card" Board="Board" Today="Today" OnOpen="OnOpenCard" />
+                </div>
+            </FluentDropZone>
+        }
+        @if (PlaceholderBefore(null))
+        {
+            @Placeholder
+        }
+    </div>
+    @if (_addedTitle is not null && HidesNewCard(_addedTitle))
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Info" AllowDismiss="false" role="status">
+            “@_addedTitle” was added. The filter hides it.
+            <FluentButton Size="ButtonSize.Small" OnClick="@(() => _addedTitle = null)">Dismiss</FluentButton>
+        </FluentMessageBar>
+    }
+    <AddForm ButtonText="Add a card" Label="Card title" SubmitText="Add card" MaxLength="Limits.CardTitle"
+             ButtonTestId="card-add" InputTestId="card-title-input" SubmitTestId="card-add-submit"
+             OnSubmit="AddCardAsync" />
+</section>
+</FluentDropZone>
+</FluentDragContainer>
+
+@code {
+    [Parameter, EditorRequired] public required BoardDetail Board { get; set; }
+    [Parameter, EditorRequired] public required ListDto List { get; set; }
+    [Parameter, EditorRequired] public required DateOnly Today { get; set; }
+    [Parameter, EditorRequired] public required CardDrag Drag { get; set; }
+
+    /// <summary>Whether the current filter would hide a new card with the given title.</summary>
+    [Parameter, EditorRequired] public required Func<string, bool> HidesNewCard { get; set; }
+
+    /// <summary>Raised when the drag state changes, so that every column can redraw.</summary>
+    [Parameter] public EventCallback OnDragChanged { get; set; }
+
+    /// <summary>Raised when the card is dropped; the board sends the move.</summary>
+    [Parameter] public EventCallback OnDrop { get; set; }
+
+    /// <summary>Raised after a change on the server, so that the board is read again.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    [Parameter] public EventCallback<CardDto> OnOpenCard { get; set; }
+
+    private bool _renaming;
+    private string? _addedTitle;
+    private bool _focusMenu;
+    private string? _error;
+
+    private bool PlaceholderBefore(Guid? cardId) => Drag.Target is { } target
+        && target.ListId == List.Id && target.Before == cardId;
+
+    // The dragged card stays in the page, or the browser would end the drag; only its look changes.
+    private string? SourceClass(Guid cardId) =>
+        Drag.Card?.Id != cardId ? null : Drag.Target is null ? "drag-source" : "drag-source moved-away";
+
+    private Task OverList() => Aim(() => Drag.OverList(List));
+
+    private Task OverCard(Guid cardId) => Aim(() => Drag.OverCard(List, cardId));
+
+    // Drag-over fires continuously; redraw only when the landing place changes.
+    private async Task Aim(Action aim)
+    {
+        var before = Drag.Target;
+        aim();
+        if (Drag.Target != before)
+        {
+            await OnDragChanged.InvokeAsync();
+        }
+    }
+
+    private Task DropAsync() => OnDrop.InvokeAsync();
+
+    private Task EndDrag()
+    {
+        Drag.End();
+        return OnDragChanged.InvokeAsync();
+    }
+
+    private RenderFragment Placeholder => @<FluentDropZone TItem="CardDto" Droppable="true" StopPropagation="true"
+        OnDropEnd="@(_ => DropAsync())"><div class="drop-placeholder" data-testid="drop-placeholder"></div></FluentDropZone>;
+
+    private string MenuId => $"list-menu-{List.Id}";
+    private bool IsFirst => Board.Lists[0].Id == List.Id;
+    private bool IsLast => Board.Lists[^1].Id == List.Id;
+
+    private async Task<ApiResult> RenameAsync(string name)
+    {
+        var result = await Api.RenameListAsync(List.Id, name);
+        if (result.Ok)
+        {
+            await OnChanged.InvokeAsync();
+        }
+
+        return result;
+    }
+
+    private async Task<ApiResult> AddCardAsync(string title)
+    {
+        var result = await Api.AddCardAsync(List.Id, title);
+        if (result.Ok)
+        {
+            _addedTitle = title.Trim();
+            await OnChanged.InvokeAsync();
+        }
+
+        return result;
+    }
+
+    private void CloseRename()
+    {
+        _renaming = false;
+        _focusMenu = true;
+    }
+
+    private Task MoveAsync(int offset) => RunAsync(() => Api.MoveListAsync(List.Id, offset));
+
+    private Task RemoveAsync() => RunAsync(() => Api.RemoveListAsync(List.Id));
+
+    private async Task RunAsync(Func<Task<ApiResult>> action)
+    {
+        var result = await action();
+        _error = result.Error;
+        if (result.Ok)
+        {
+            _focusMenu = true;
+            await OnChanged.InvokeAsync();
+        }
+    }
+
+    // Moving a list moves its element, which drops focus; put it back on the menu.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusMenu)
+        {
+            _focusMenu = false;
+            await JS.FocusByIdAsync(MenuId);
+        }
+    }
+}

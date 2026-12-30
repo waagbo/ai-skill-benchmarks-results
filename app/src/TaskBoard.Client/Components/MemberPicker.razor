@@ -1,0 +1,55 @@
+@inject IJSRuntime JS
+
+<FluentButton Id="@ButtonId" Appearance="ButtonAppearance.Transparent" Class="link-button"
+              IconStart="@(new Icons.Regular.Size16.Add())" role="button" aria-expanded="@(_open ? "true" : "false")"
+              OnClick="@(() => _open = !_open)">Assign a member</FluentButton>
+<FluentPopover AnchorId="@ButtonId" @bind-Opened="_open">
+    @if (_open)
+    {
+        <div class="picker" role="group" aria-label="Members of this board" data-escape-local
+             @onkeydown="OnKeyDownAsync" @onkeydown:stopPropagation>
+            <ul>
+                @foreach (var member in Members)
+                {
+                    <li @key="member.UserId">
+                        <FluentCheckbox Value="Selected.Contains(member.UserId)" Label="@member.Name"
+                                        ValueChanged="@((bool on) => Set(member.UserId, on))" />
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+</FluentPopover>
+
+@code {
+    private const string ButtonId = "assign-member";
+
+    [Parameter, EditorRequired] public required IReadOnlyList<MemberDto> Members { get; set; }
+
+    /// <summary>The people on the dialog's copy of the card, in the order they were added.</summary>
+    [Parameter, EditorRequired] public required List<Guid> Selected { get; set; }
+
+    [Parameter] public EventCallback OnSelectionChanged { get; set; }
+
+    private bool _open;
+
+    private Task Set(Guid userId, bool on)
+    {
+        Selected.Remove(userId);
+        if (on)
+        {
+            Selected.Add(userId);
+        }
+
+        return OnSelectionChanged.InvokeAsync();
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            _open = false;
+            await JS.FocusByIdAsync(ButtonId);
+        }
+    }
+}

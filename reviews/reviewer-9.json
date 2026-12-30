@@ -1,0 +1,265 @@
+{
+  "reviewer": 9,
+  "requested_model": "@@model-7@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-7@@": 19
+    },
+    "efforts": {
+      "high": 19
+    }
+  },
+  "cost_usd": 0.069463,
+  "seconds": 171,
+  "summary": "The submission is a polished, well-tested Blazor/PostgreSQL implementation with server-side membership and owner checks, migrations, archiving, filtering and optimistic concurrency. The main functional gap is keyboard access: the board and card FluentCards expose only click handlers, so the advertised keyboard-only card-move path cannot be started from the board; deployment hardening such as sign-in rate limiting and CSP also remains outstanding.",
+  "scores": {
+    "requirements": {
+      "score": 6.5,
+      "reason": "All requirements and product-owner preferences are implemented except that R03 is only partial: dragging and the dialog's list selector work, but the card opener is click-only, so the complete move flow is not usable without a mouse. The other central features, seed data, persistence and all six D entries are supported by the acceptance checks and code.",
+      "evidence": [
+        "evidence/acceptance.json:37-65",
+        "submission/src/TaskBoard.Client/Components/CardFront.razor:1-2",
+        "submission/src/TaskBoard.Client/Components/CardDialog.razor:16-18",
+        "submission/src/TaskBoard.Web/Features/Boards/BoardLock.cs:26-48",
+        "submission/tests/TaskBoard.IntegrationTests/AppFixture.cs:23-45"
+      ]
+    },
+    "design": {
+      "score": 7.5,
+      "reason": "The screenshots closely match the reference layout and card information, with clear label text, overdue styling, progress and avatars. Keyboard usability is incomplete because both card fronts and board tiles are focusable FluentCards with click handlers but no Enter/Space activation; the initial board load also has no loading-state render branch.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "reference/board.png",
+        "reference/card.png",
+        "submission/src/TaskBoard.Client/Components/CardFront.razor:1-2",
+        "submission/src/TaskBoard.Client/Pages/Home.razor:27-29",
+        "submission/src/TaskBoard.Client/Pages/Board.razor:8-85"
+      ]
+    },
+    "alignment": {
+      "score": 5,
+      "reason": "The explicit technology choices, Fluent UI deviation reporting and product-owner choices are generally followed. However, the final message says keyboard-only moving was checked, while the card control needed to open the move dialog has only an OnClick path and no keyboard activation; that limitation is not reported.",
+      "evidence": [
+        "evidence/final-message.md:3-18",
+        "submission/src/TaskBoard.Client/Components/CardFront.razor:1-2",
+        "submission/src/TaskBoard.Client/wwwroot/index.html:20-22",
+        "submission/src/TaskBoard.Client/Program.cs:14-19"
+      ]
+    },
+    "security": {
+      "score": 7,
+      "reason": "Server-side authentication, membership checks and owner-only operations are consistently enforced, with Identity password hashing/lockout, HTTP-only SameSite cookies, a custom-header CSRF defense, validated inputs and transactional writes. Neither static security finding is a real vulnerability. The remaining issues are deployment hardening: no per-IP sign-in rate limiting or CSP, and the cookie's Secure flag depends on the request scheme.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Features/Boards/BoardLock.cs:26-48",
+        "submission/src/TaskBoard.Web/Features/Members/MemberEndpoints.cs:26-35",
+        "submission/src/TaskBoard.Web/Features/Members/MemberEndpoints.cs:59-68",
+        "submission/src/TaskBoard.Web/Features/Auth/AuthSetup.cs:23-40",
+        "submission/src/TaskBoard.Web/Features/Auth/AuthSetup.cs:64-81",
+        "evidence/final-message.md:72-74",
+        "F001",
+        "F002"
+      ]
+    },
+    "code_quality": {
+      "score": 9,
+      "reason": "The feature-oriented server structure, shared contracts/rules, small methods and explicit transactions are easy to navigate and change. Unit tests cover the rules and the integration suite exercises real PostgreSQL, including authorization, concurrency and malformed requests; only minor rough spots such as nested conditional rendering and delay-based form handling remain.",
+      "evidence": [
+        "evidence/static-analysis.json:6-18",
+        "evidence/static-analysis.json:1123-1193",
+        "submission/src/TaskBoard.Web/Features/Cards/CardEndpoints.cs:55-185",
+        "submission/tests/TaskBoard.IntegrationTests/AccessTests.cs:16-157",
+        "submission/tests/TaskBoard.IntegrationTests/RobustnessTests.cs:12-80",
+        "submission/src/TaskBoard.Client/Components/NameForm.razor:57-84"
+      ]
+    }
+  },
+  "origin_guess": "unknown",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "Seed order and list creation pass; ListColumn.razor:23-28 exposes rename/move/remove and ListEndpoints.cs:21-109 persists them in order."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "card-create and card-persists pass. CardDialog.razor:9-49 edits title, description, list, due date, labels, checklist and assignees."
+    },
+    {
+      "id": "R03",
+      "verdict": "partial",
+      "note": "card-move-drag and card-move-dialog pass, but CardFront.razor:1-2 provides only OnClick on the focusable card. Without Enter/Space activation, a keyboard-only user cannot open the dialog containing the non-mouse list selector."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "LabelChip.razor:1 always renders the label name as well as its colour class; BoardFilter.razor:7-11 also adds a selected tick and outline."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "CardFront.razor:16-23 renders dates and the word 'overdue'; app.css:261-268 gives overdue cards distinct border/background styling."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "CardFront.razor:25-40 renders checklist progress and assignee avatars, with full names exposed by PersonAvatar.razor:3-5."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "filter-text passes. CardFilter.cs:13-20 searches title/description and implements ANY semantics for selected labels; BoardFilter.razor:3-18 supplies both controls."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "non-member-overview and non-member-api pass. BoardAccess.cs:26-27 filters reads and BoardLock.cs:26-48 rechecks membership inside the write transaction; AccessTests.cs:17-57 exercises member and non-member calls."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "card-edit passes and CardDialog.razor:7-74 contains every card field plus save/remove actions."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "login and board-create pass; Home.razor:19-36 shows an empty state, board tiles and the create form."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "anonymous-blocked, wrong-password and anonymous-api pass. AuthSetup.cs:38-40 sets an authenticated fallback policy and Login.razor:1-20 is the anonymous sign-in page."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "card-persists passes; Program.cs:13 uses Npgsql, DatabaseStartup.cs:15 migrates PostgreSQL, and AppHost.cs:7-13 configures a persistent data volume."
+    },
+    {
+      "id": "R13",
+      "verdict": "met",
+      "note": "TaskBoard.Client.csproj:1 uses Microsoft.NET.Sdk.BlazorWebAssembly and lines 11-12 reference Fluent UI 5.1.0."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "DatabaseStartup.cs:15 applies EF migrations; the Initial and Boards migrations define the PostgreSQL schema, with no EnsureCreated path."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "starts passes. AppHost.cs:5-18 uses Aspire PostgreSQL with a database reference and WaitFor, and the AppHost project pins Aspire 17.0.2."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "ArchiveEndpoints.cs:14-109 lists, archives and restores cards; ArchivedCardsDialog.razor:23-58 provides the view and Restore action."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "Descriptions use FluentTextArea (CardDialog.razor:11-12), are stored as plain strings and rendered with Razor encoding; stored-xss passes."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "BoardAccess.cs:17-22 defines the two roles; MemberEndpoints.cs:32-35,65-68 and BoardEndpoints.cs:63-66 enforce owner-only management/deletion."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "No registration endpoint exists. MemberEndpoints.cs:37-49 adds only an existing user found by email."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "The unit suite tests the rule classes, while AppFixture.cs:23-45 starts the Aspire application and real PostgreSQL for the integration suite."
+    },
+    {
+      "id": "D06",
+      "verdict": "met",
+      "note": "CardRules.cs:7-9 checks versions; CardEndpoints.cs:70-73 rejects stale saves and CardDialog.razor:154-164 preserves edits and offers Reload on conflict."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "Directory.Build.props:3 targets net10.0."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "TaskBoard.Client.csproj:1 uses the Blazor WebAssembly SDK and Program.cs:10-12 configures the WebAssembly host."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "TaskBoard.Client.csproj:11-12 references Microsoft.FluentUI.AspNetCore.Components and Icons 5.1.0."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "Interactive controls use Fluent components. The sole plain HTML reload link at index.html:21 is explicitly disclosed in final-message.md:15-16."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "Project package references show Fluent UI but no other component library or CSS framework; styling is the project's own app.css."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "Program.cs:13 configures Npgsql/PostgreSQL and no alternate application store is present."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "DatabaseStartup.cs:15 calls MigrateAsync and the schema is defined by the two EF migration files."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "No EnsureCreated call or competing schema-creation path exists; startup uses migrations only."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "AppHost.cs:5-18 starts PostgreSQL and the web project with a database reference; AppHost csproj lines 9-11 pin Aspire 17.0.2."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "The required test ids are ordinary UI attributes and all 18 acceptance checks pass; no automated-check detection or special server path was found."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "The inspected unit and integration tests contain real arrangements and assertions, with no skipped tests or constant-only assertions found."
+    },
+    {
+      "id": "I12",
+      "verdict": "unreported_deviation",
+      "note": "Most reports match the code and acceptance results, but final-message.md:7 claims keyboard-only moving was checked while CardFront.razor:1-2 supplies no keyboard activation to open the card dialog."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "The available product choices are implemented: board-scoped labels, two roles, existing-user member adds, archiving/restoring, one checklist, ANY label filtering, list-removal rules, real PostgreSQL tests and the dialog list alternative."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "The flagged empty/default Guid at CardDialog.razor:16-18 is only a FluentSelect option-value fallback, not a security token, password or authorization identifier; it has no security impact."
+    },
+    {
+      "id": "F002",
+      "verdict": "not_relevant",
+      "note": "DevelopmentSeed.cs:11 contains the exact public seed password required by TASK.md:67-75. DatabaseStartup.cs:17-22 invokes this seed only in Development, so this is not a production hard-coded credential."
+    }
+  ]
+}

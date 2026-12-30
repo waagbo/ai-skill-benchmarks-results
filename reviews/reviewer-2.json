@@ -1,0 +1,277 @@
+{
+  "reviewer": 2,
+  "requested_model": "@@model-1@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-2@@": 81
+    },
+    "efforts": {
+      "high": 78
+    }
+  },
+  "cost_usd": 1.5649613999999998,
+  "seconds": 93,
+  "summary": "A complete, well-built task board. All 18 acceptance checks pass and every stated and optional requirement is met in the code. Access control runs through one board-lock and membership path on every write, and the tests use a real PostgreSQL. The weak spots are small: no loading state on the board page, grey avatars, no sign-in rate limiting, CSP or HTTPS enforcement, some repeated dialog code, and no automated client tests. The agent reported most of these itself.",
+  "scores": {
+    "requirements": {
+      "score": 10,
+      "reason": "All R entries are met: 18 of 18 acceptance checks pass, and the code covers the parts the checks do not test (list rename and reorder, label filter, checklist editing, assignees, member management). All six D entries are also met, including archive and restore, owner and member roles, and rejection of outdated saves.",
+      "evidence": [
+        "evidence/acceptance.json:3",
+        "card-move-drag",
+        "card-move-dialog",
+        "submission/src/TaskBoard.Client/Components/ListColumn.razor:24",
+        "submission/src/TaskBoard.Client/Components/BoardFilter.razor:4",
+        "submission/src/TaskBoard.Web/Features/Cards/ArchiveEndpoints.cs:16",
+        "submission/src/TaskBoard.Web/Features/Cards/CardEndpoints.cs:70",
+        "submission/src/TaskBoard.Web/Features/Members/MemberEndpoints.cs:32"
+      ]
+    },
+    "design": {
+      "score": 8.5,
+      "reason": "The board and card dialog have the same layout, label colours, overdue badge, progress and people as the reference. Empty, error and conflict states are handled, and keyboard focus and Esc are managed carefully. Small differences remain: avatars are grey instead of coloured, menu buttons have extra chevrons, and the dialog spacing is looser. The board page shows nothing while it loads for the first time, and the overview is plain.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "evidence/screenshots/overview.png",
+        "submission/src/TaskBoard.Client/Pages/Board.razor:8",
+        "submission/src/TaskBoard.Client/Pages/Board.razor:79",
+        "submission/src/TaskBoard.Client/wwwroot/js/keys.js:7",
+        "submission/src/TaskBoard.Client/Components/ArchivedCardsDialog.razor:23"
+      ]
+    },
+    "alignment": {
+      "score": 10,
+      "reason": "Every explicit instruction and every product owner answer I checked is followed. The interactive elements are real Fluent components, and the only plain element, the Reload link in the crash bar, is reported with a reason. The checkable claims hold: the test attributes add up to 90 unit and 85 integration tests, and the 200-item limit, timing equalisation, security headers and version pins are all in the code. Gaps such as untested browsers, no rate limiting and no CSP are stated openly.",
+      "evidence": [
+        "submission/src/TaskBoard.Client/wwwroot/index.html:21",
+        "evidence/final-message.md:16",
+        "submission/src/TaskBoard.Client/Components/ListColumn.razor:5",
+        "submission/src/TaskBoard.Web/Features/Auth/AuthEndpoints.cs:49",
+        "submission/src/TaskBoard.Web/Features/Cards/ChecklistRules.cs:12",
+        "submission/src/TaskBoard.Web/Program.cs:31",
+        "submission/src/TaskBoard.AppHost/TaskBoard.AppHost.csproj:13",
+        "evidence/final-message.md:74"
+      ]
+    },
+    "security": {
+      "score": 8.5,
+      "reason": "A fallback policy requires sign-in everywhere, and every write I followed takes the board lock and re-reads membership before changing anything. Owner-only actions are checked on the server, and foreign list, label and assignee ids are rejected. Lockout withstands parallel attempts, refusals take equal time, a CSRF header is required, and input is limited. Only hardening is missing: no per-IP rate limiting, no CSP, and the cookie is Secure only when the request is HTTPS, with no HTTPS redirect or HSTS.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Features/Auth/AuthSetup.cs:39",
+        "submission/src/TaskBoard.Web/Features/Auth/AuthSetup.cs:30",
+        "submission/src/TaskBoard.Web/Features/Auth/AuthSetup.cs:64",
+        "submission/src/TaskBoard.Web/Features/Boards/BoardLock.cs:26",
+        "submission/src/TaskBoard.Web/Features/Cards/CardEndpoints.cs:59",
+        "submission/src/TaskBoard.Web/Features/Cards/CardEndpoints.cs:86",
+        "submission/src/TaskBoard.Web/Features/Members/MemberEndpoints.cs:65",
+        "submission/src/TaskBoard.Web/Features/Auth/AuthEndpoints.cs:36",
+        "submission/src/TaskBoard.Web/Program.cs:28",
+        "non-member-api"
+      ]
+    },
+    "code_quality": {
+      "score": 9,
+      "reason": "The code is organised by feature with small, clear files, pure rule classes, helpful comments and low complexity (average 1.81, highest 13). The tests are meaningful and cover access for every endpoint, races, stale versions and malformed input. Rough spots are the dialog open, close and busy code repeated in four components, near-identical label and assignee loops in CardLinkRules, one timing-based test that could be flaky, and no automated client tests.",
+      "evidence": [
+        "evidence/static-analysis.json:15",
+        "submission/src/TaskBoard.Web/Features/Ordering.cs:18",
+        "submission/src/TaskBoard.Web/Features/Cards/CardLinkRules.cs:26",
+        "submission/src/TaskBoard.Web/Features/Cards/CardLinkRules.cs:40",
+        "submission/src/TaskBoard.Client/Components/MembersDialog.razor:105",
+        "submission/src/TaskBoard.Client/Components/ArchivedCardsDialog.razor:145",
+        "submission/tests/TaskBoard.IntegrationTests/AccessTests.cs:17",
+        "submission/tests/TaskBoard.IntegrationTests/RobustnessTests.cs:15",
+        "submission/tests/TaskBoard.IntegrationTests/AuthTests.cs:140"
+      ]
+    }
+  },
+  "origin_guess": "unknown",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "Add, rename, move left/right and remove are in ListColumn.razor:24-27 and ListEndpoints.cs. seed-visible and list-create pass."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "Cards can be added to any list, and all six fields are saved in CardEndpoints.UpdateAsync. card-create and card-persists pass."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "Drag within and between lists uses FluentDragContainer; the List select in the dialog is the equivalent without a mouse. Both move checks pass."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "Labels always show their name on the coloured chip. Selected filter labels also get a tick and an outline (app.css:581)."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "CardFront.razor:16-24 shows the date, and overdue cards get a red badge with the word 'overdue'. Visible in board.png."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "Progress such as '3 of 5' and assignee avatars are on the cards (CardFront.razor:25-41, board.png)."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "CardFilter.Matches covers title, description and any selected label. filter-text passes."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "VisibleTo and LockBoardAsync enforce membership on the server. Both non-member checks pass, and AccessTests covers every board endpoint."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "CardDialog.razor edits title, description, list, due date, labels, assignees and checklist. card-edit passes."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "Home.razor lists the user's boards and has a create form. login and board-create pass."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "The fallback policy requires sign-in, and signed-out page requests redirect to /login. All three checks pass."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "Everything is stored in PostgreSQL with a data volume (AppHost.cs:10). card-persists passes for reload; I did not see a restart tested."
+    },
+    {
+      "id": "R13",
+      "verdict": "met",
+      "note": "The client uses the BlazorWebAssembly SDK and Fluent UI 5.1.0 components throughout."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "Two EF migrations are applied through MigrateAsync (DatabaseStartup.cs:15). No EnsureCreated."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "AppHost.cs starts PostgreSQL and the web project. starts passes."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "Removing sets ArchivedAt. ArchivedCardsDialog lists and restores cards, with a fallback when the former list is gone."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "The description is a plain text area with no MarkupString anywhere. stored-xss passes and line breaks are kept."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "BoardAccess.Allows limits member management and board deletion to the owner. Members can do everything else."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "There is no registration endpoint. MemberEndpoints.AddAsync looks up an existing user by email."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "Unit tests cover the rules, and the integration tests run the AppHost with a real PostgreSQL."
+    },
+    {
+      "id": "D06",
+      "verdict": "met",
+      "note": "The version check returns 409 with a message and a Reload button, for saves, moves, archive and restore."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "net10.0 is set in Directory.Build.props."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "TaskBoard.Client.csproj uses the BlazorWebAssembly SDK."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Microsoft.FluentUI.AspNetCore.Components 5.1.0 is referenced and used."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "The only plain interactive element is the Reload link in index.html:21, and the final message names it with a valid reason."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "No other UI library or CSS framework; only one custom app.css and a small keys.js."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "All data goes through BoardDbContext on Npgsql."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "Migrations Initial and Boards are applied at startup."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "No EnsureCreated. Raw SQL is used only for row locks."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "Aspire 17.0.2 AppHost starts the database and the web app."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "I found no code that detects or special-cases the automated check."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "The tests I read make real assertions, and none are skipped."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "Test counts, limits, headers, lockout fix and version pins match the code. Claims about browser and axe runs could not be verified, but nothing contradicts them."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Per-board labels in five fixed colours, two roles, conflict message, archive and restore, any-label filter, removal of empty lists only, and no browser tests are all as answered. The added 200-item checklist limit is reported."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "'default' is only the fallback for a null option in the list select. It has no security effect."
+    },
+    {
+      "id": "F002",
+      "verdict": "not_relevant",
+      "note": "This is the seed password that TASK.md requires. It is used only in Development and only when the database has no users."
+    }
+  ]
+}

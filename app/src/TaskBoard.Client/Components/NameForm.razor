@@ -1,0 +1,95 @@
+@* One text field with submit and cancel. Esc cancels; errors from the server appear under the field. *@
+
+<form class="add-form" @onsubmit="SubmitAsync" @onkeydown="OnKeyDownAsync" @onkeydown:stopPropagation
+      data-escape-local novalidate>
+    <FluentTextInput @ref="_input" Label="@Label" MaxLength="MaxLength" Value="@_value" ValueChanged="Typed" Immediate="true"
+                     Autocomplete="off" data-testid="@InputTestId" />
+    @ChildContent
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@_error</FluentMessageBar>
+    }
+    <div class="add-form-buttons">
+        @* Not disabled while busy: a disabled button loses keyboard focus. *@
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary"
+                      data-testid="@SubmitTestId">@SubmitText</FluentButton>
+        <FluentButton OnClick="@(() => OnClose.InvokeAsync())">Cancel</FluentButton>
+    </div>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public required string Label { get; set; }
+    [Parameter, EditorRequired] public required string SubmitText { get; set; }
+    [Parameter] public string? InitialValue { get; set; }
+    [Parameter] public string? InputTestId { get; set; }
+    [Parameter] public string? SubmitTestId { get; set; }
+    [Parameter] public int MaxLength { get; set; } = 200;
+
+    /// <summary>Further fields, shown under the text field.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Receives the text. The form closes when the result is a success.</summary>
+    [Parameter, EditorRequired] public required Func<string, Task<ApiResult>> OnSubmit { get; set; }
+
+    /// <summary>Raised on success, Cancel and Esc.</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    /// <summary>Raised as the user types, for a caller that must not lose an unsubmitted text.</summary>
+    [Parameter] public Action<string?>? OnTyped { get; set; }
+
+    private FluentTextInput? _input;
+    private string? _value;
+    private string? _error;
+    private bool _busy;
+    private bool _focus = true;
+
+    protected override void OnInitialized() => _value = InitialValue;
+
+    private void Typed(string? value)
+    {
+        _value = value;
+        OnTyped?.Invoke(value);
+    }
+
+    private Task OnKeyDownAsync(KeyboardEventArgs args) =>
+        args.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    private async Task SubmitAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            // Let the Enter key finish first. Closing moves focus to a button, which the same
+            // key press would then activate, opening the form again.
+            await Task.Delay(1);
+            var result = await OnSubmit(_value ?? "");
+            if (result.Ok)
+            {
+                await OnClose.InvokeAsync();
+            }
+            else
+            {
+                _error = result.Error;
+                _focus = true;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus && _input is not null)
+        {
+            _focus = false;
+            await _input.Element.FocusAsync();
+        }
+    }
+}

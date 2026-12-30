@@ -1,0 +1,232 @@
+@inject BoardApi Api
+
+<FluentDialog @ref="_dialog" Modal="true" Class="card-dialog-host" OnStateChange="OnStateChangeAsync"
+              aria-label="@($"Card: {Card.Title}")">
+    <FluentDialogBody>
+        <ChildContent>
+            <div class="card-dialog" data-testid="card-dialog">
+                <div class="card-dialog-main">
+                    <FluentTextInput AriaLabel="Title" Size="TextInputSize.Large" MaxLength="Limits.CardTitle"
+                                     @bind-Value="_title" Immediate="true" data-testid="card-dialog-title" />
+                    <FluentTextArea Label="Description" MaxLength="Limits.CardDescription"
+                                    @bind-Value="_description" Immediate="true" data-testid="card-dialog-description" />
+                    <ChecklistEditor @ref="_checklistEditor" Items="_checklist" />
+                </div>
+                <div class="card-dialog-side">
+                    <FluentSelect TOption="ListDto" TValue="Guid" Label="List" Items="Board.Lists"
+                                  OptionText="@(list => list?.Name)" OptionValue="@(list => list?.Id ?? default)"
+                                  @bind-Value="_listId" data-testid="card-dialog-list" />
+                    <FluentDatePicker TValue="DateOnly?" Label="Due date" RenderStyle="DatePickerRenderStyle.Native"
+                                      @bind-Value="_due" />
+                    <section class="side-section" aria-label="Labels">
+                        <h3>Labels</h3>
+                        @if (_labelIds.Count > 0)
+                        {
+                            <div class="card-labels">
+                                @foreach (var label in _labelIds.Select(id => Board.Labels.FirstOrDefault(l => l.Id == id)).OfType<LabelDto>())
+                                {
+                                    <LabelChip @key="label.Id" Label="label" />
+                                }
+                            </div>
+                        }
+                        <LabelPicker Board="Board" Selected="_labelIds" OnSelectionChanged="StateHasChanged"
+                                     OnBoardChanged="OnBoardChanged" />
+                    </section>
+                    <section class="side-section" aria-label="Assigned to">
+                        <h3>Assigned to</h3>
+                        @if (_assigneeIds.Count > 0)
+                        {
+                            <ul class="assignees">
+                                @foreach (var person in _assigneeIds.Select(id => Board.Members.FirstOrDefault(m => m.UserId == id)).OfType<MemberDto>())
+                                {
+                                    <li @key="person.UserId">
+                                        <PersonAvatar Name="@person.Name" Size="AvatarSize.Size28" />
+                                        <span aria-hidden="true">@person.Name</span>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        <MemberPicker Members="Board.Members" Selected="_assigneeIds" OnSelectionChanged="StateHasChanged" />
+                    </section>
+                </div>
+            </div>
+        </ChildContent>
+        <ActionTemplate>
+            <div class="card-dialog-actions">
+                @* Beside the buttons, which stay in view however far the fields are scrolled. *@
+                @if (_error is not null)
+                {
+                    <div class="card-dialog-message">
+                        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">
+                            @_error
+                            @if (_offerReload)
+                            {
+                                <FluentButton Size="ButtonSize.Small" OnClick="ReloadAsync">Reload</FluentButton>
+                            }
+                        </FluentMessageBar>
+                    </div>
+                }
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="remove-card" OnClick="RemoveAsync"
+                              data-testid="card-dialog-remove">Remove card</FluentButton>
+                <FluentButton OnClick="CloseAsync">Cancel</FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SaveAsync"
+                              data-testid="card-dialog-save">Save</FluentButton>
+            </div>
+        </ActionTemplate>
+    </FluentDialogBody>
+</FluentDialog>
+
+@code {
+    [Parameter, EditorRequired] public required BoardDetail Board { get; set; }
+
+    /// <summary>The card as it was when opened. Edits are held here until Save.</summary>
+    [Parameter, EditorRequired] public required CardDto Card { get; set; }
+
+    /// <summary>Reads the board again and returns this card as it is now, or null when it has left the board.</summary>
+    [Parameter, EditorRequired] public required Func<Task<(bool Loaded, CardDto? Card)>> Reload { get; set; }
+
+    /// <summary>
+    /// Raised when the board is to be read again: after a label was added or renamed, which is saved at
+    /// once, and after a refused save.
+    /// </summary>
+    [Parameter] public EventCallback OnBoardChanged { get; set; }
+
+    [Parameter] public EventCallback OnClosed { get; set; }
+
+    private FluentDialog? _dialog;
+    private ChecklistEditor? _checklistEditor;
+    private int _version;
+    private string _title = "";
+    private string _description = "";
+    private Guid _listId;
+    private Guid _cardListId;
+    private DateOnly? _due;
+    private List<ChecklistDraft> _checklist = [];
+    private List<Guid> _labelIds = [];
+    private List<Guid> _assigneeIds = [];
+    private string? _error;
+    private bool _offerReload;
+    private bool _busy;
+
+    protected override void OnInitialized() => Load(Card);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _dialog is not null)
+        {
+            await _dialog.ShowAsync();
+        }
+    }
+
+    private void Load(CardDto card)
+    {
+        _version = card.Version;
+        _title = card.Title;
+        _description = card.Description;
+        _listId = _cardListId = card.ListId;
+        _due = card.DueDate;
+        _checklist = [.. card.Checklist.Select(i => new ChecklistDraft { Id = i.Id, Text = i.Text, Done = i.Done })];
+        _labelIds = [.. card.LabelIds];
+        _assigneeIds = [.. card.AssigneeIds];
+        _error = null;
+        _offerReload = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _checklistEditor?.CommitPending();
+            var checklist = _checklist.Select(i => new ChecklistItemInput(i.Id, i.Text, i.Done)).ToList();
+            var result = await Api.UpdateCardAsync(
+                Card.Id, new UpdateCardRequest(
+                    _version, _title, _description, _listId, _due, checklist, _labelIds, _assigneeIds));
+            if (result.Ok)
+            {
+                await CloseAsync();
+            }
+            else
+            {
+                // The typed text stays where it is until the user chooses to reload.
+                _error = result.Error;
+                _offerReload = result.IsConflict;
+                if (!result.IsConflict)
+                {
+                    await RefreshListsAsync();
+                }
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // The list chosen here may have been removed meanwhile. Reading the board again brings the
+    // choices up to date and leaves what was typed as it is.
+    private async Task RefreshListsAsync()
+    {
+        await OnBoardChanged.InvokeAsync();
+        if (Board.Lists.All(l => l.Id != _listId))
+        {
+            _listId = _cardListId;
+        }
+    }
+
+    // At once and without asking: the card can be restored, and unsaved edits are dropped.
+    private async Task RemoveAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var result = await Api.ArchiveCardAsync(Card.Id, _version);
+            if (result.Ok)
+            {
+                await CloseAsync();
+            }
+            else
+            {
+                _error = result.Error;
+                _offerReload = result.IsConflict;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        var (loaded, latest) = await Reload();
+        if (!loaded)
+        {
+            _error = "Could not reload. What you typed is still here; try again.";
+        }
+        else if (latest is not null)
+        {
+            Load(latest);
+        }
+        else
+        {
+            await CloseAsync();
+        }
+    }
+
+    private Task CloseAsync() => _dialog!.HideAsync();
+
+    // Also reached through Esc. Components inside the dialog raise toggle events of their own.
+    private Task OnStateChangeAsync(DialogEventArgs args) =>
+        args.Id == _dialog?.Id && args.State == DialogState.Closed ? OnClosed.InvokeAsync() : Task.CompletedTask;
+}

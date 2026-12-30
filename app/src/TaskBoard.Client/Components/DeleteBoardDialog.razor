@@ -1,0 +1,63 @@
+@inject BoardApi Api
+@inject NavigationManager Navigation
+
+<FluentDialog @ref="_dialog" Modal="true" Class="side-dialog-host" OnStateChange="OnStateChangeAsync"
+              aria-label="Delete board">
+    <FluentDialogBody>
+        <TitleTemplate><h2>Delete board?</h2></TitleTemplate>
+        <ChildContent>
+            <div data-testid="delete-board-dialog">
+                <p>“@Board.Name” and everything on it will disappear for all its members.</p>
+                @if (_error is not null)
+                {
+                    <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@_error</FluentMessageBar>
+                }
+            </div>
+        </ChildContent>
+        <ActionTemplate>
+            <FluentButton OnClick="@(() => _dialog!.HideAsync())">Cancel</FluentButton>
+            <FluentButton Class="danger-button" OnClick="DeleteAsync">Delete board</FluentButton>
+        </ActionTemplate>
+    </FluentDialogBody>
+</FluentDialog>
+
+@code {
+    [Parameter, EditorRequired] public required BoardDetail Board { get; set; }
+
+    [Parameter] public EventCallback OnClosed { get; set; }
+
+    private FluentDialog? _dialog;
+    private string? _error;
+    private bool _busy;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _dialog is not null)
+        {
+            await _dialog.ShowAsync();
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        var result = await Api.DeleteBoardAsync(Board.Id);
+        _busy = false;
+        if (result.Ok)
+        {
+            Navigation.NavigateTo("");
+        }
+        else
+        {
+            _error = result.Error;
+        }
+    }
+
+    private Task OnStateChangeAsync(DialogEventArgs args) =>
+        args.Id == _dialog?.Id && args.State == DialogState.Closed ? OnClosed.InvokeAsync() : Task.CompletedTask;
+}

@@ -1,0 +1,123 @@
+@* Puts labels on the card (held until Save) and adds or renames the board's labels (saved at once). *@
+@inject BoardApi Api
+@inject IJSRuntime JS
+
+<FluentButton Id="@ButtonId" Appearance="ButtonAppearance.Transparent" Class="link-button"
+              IconStart="@(new Icons.Regular.Size16.Add())" role="button" aria-expanded="@(_open ? "true" : "false")"
+              OnClick="@(() => _open = !_open)">Add a label</FluentButton>
+<FluentPopover AnchorId="@ButtonId" @bind-Opened="_open">
+    @if (_open)
+    {
+        <div class="picker" role="group" aria-label="Labels of this board" data-escape-local
+             @onkeydown="OnKeyDownAsync" @onkeydown:stopPropagation>
+            <ul>
+                @foreach (var label in Board.Labels)
+                {
+                    <li @key="label.Id">
+                        @if (_renaming == label.Id)
+                        {
+                            <NameForm Label="Label name" SubmitText="Rename" InitialValue="@label.Name"
+                                      MaxLength="Limits.LabelName" OnSubmit="name => RenameAsync(label.Id, name)"
+                                      OnClose="@(() => _renaming = null)" />
+                        }
+                        else
+                        {
+                            <FluentCheckbox Value="Selected.Contains(label.Id)"
+                                            ValueChanged="@((bool on) => Set(label.Id, on))">
+                                <LabelTemplate><LabelChip Label="label" /></LabelTemplate>
+                            </FluentCheckbox>
+                            <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small"
+                                          IconOnly="true" Title="Rename" aria-label="@($"Rename label {label.Name}")"
+                                          IconStart="@(new Icons.Regular.Size16.Edit())"
+                                          OnClick="@(() => _renaming = label.Id)" />
+                        }
+                    </li>
+                }
+            </ul>
+            @if (_creating)
+            {
+                <NameForm Label="New label name" SubmitText="Create label" MaxLength="Limits.LabelName"
+                          OnSubmit="CreateAsync" OnClose="@(() => _creating = false)">
+                    <FluentRadioGroup TValue="LabelColor" @bind-Value="_color" Label="Colour"
+                                      Orientation="Orientation.Vertical">
+                        @foreach (var color in Enum.GetValues<LabelColor>())
+                        {
+                            <FluentRadio TValue="LabelColor" Value="color">
+                                <LabelTemplate>
+                                    <span class="label label-@color.ToString().ToLowerInvariant()">@color</span>
+                                </LabelTemplate>
+                            </FluentRadio>
+                        }
+                    </FluentRadioGroup>
+                </NameForm>
+            }
+            else
+            {
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button"
+                              IconStart="@(new Icons.Regular.Size16.Add())"
+                              OnClick="@(() => _creating = true)">New label</FluentButton>
+            }
+        </div>
+    }
+</FluentPopover>
+
+@code {
+    private const string ButtonId = "add-label";
+
+    [Parameter, EditorRequired] public required BoardDetail Board { get; set; }
+
+    /// <summary>The label ids on the dialog's copy of the card, in the order they were added.</summary>
+    [Parameter, EditorRequired] public required List<Guid> Selected { get; set; }
+
+    [Parameter] public EventCallback OnSelectionChanged { get; set; }
+    [Parameter] public EventCallback OnBoardChanged { get; set; }
+
+    private bool _open;
+    private bool _creating;
+    private Guid? _renaming;
+    private LabelColor _color;
+
+    private Task Set(Guid labelId, bool on)
+    {
+        Selected.Remove(labelId);
+        if (on)
+        {
+            Selected.Add(labelId);
+        }
+
+        return OnSelectionChanged.InvokeAsync();
+    }
+
+    private async Task<ApiResult> CreateAsync(string name)
+    {
+        var (result, label) = await Api.AddLabelAsync(Board.Id, name, _color);
+        if (label is not null)
+        {
+            await OnBoardChanged.InvokeAsync();
+            await Set(label.Id, true);
+        }
+
+        return result;
+    }
+
+    private async Task<ApiResult> RenameAsync(Guid labelId, string name)
+    {
+        var result = await Api.RenameLabelAsync(labelId, name);
+        if (result.Ok)
+        {
+            await OnBoardChanged.InvokeAsync();
+        }
+
+        return result;
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs args)
+    {
+        // A form inside the picker handles its own Esc and stops it there.
+        if (args.Key == "Escape" && _renaming is null && !_creating)
+        {
+            _open = false;
+            await JS.FocusByIdAsync(ButtonId);
+        }
+    }
+}

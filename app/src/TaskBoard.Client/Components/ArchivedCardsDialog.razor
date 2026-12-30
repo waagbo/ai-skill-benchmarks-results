@@ -1,0 +1,147 @@
+@inject BoardApi Api
+
+<FluentDialog @ref="_dialog" Modal="true" Class="side-dialog-host" OnStateChange="OnStateChangeAsync"
+              aria-label="Archived cards">
+    <FluentDialogBody>
+        <TitleTemplate><h2>Archived cards</h2></TitleTemplate>
+        <ChildContent>
+            <div class="archived" data-testid="archived-dialog">
+                @if (_error is not null)
+                {
+                    <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">
+                        @_error
+                        @if (_offerReload)
+                        {
+                            <FluentButton Size="ButtonSize.Small" OnClick="ReloadAsync">Reload</FluentButton>
+                        }
+                    </FluentMessageBar>
+                }
+                @if (_restored is not null)
+                {
+                    <FluentMessageBar Intent="MessageBarIntent.Info" AllowDismiss="false" role="status">@_restored</FluentMessageBar>
+                }
+                @if (_cards is null)
+                {
+                    <p>Loading…</p>
+                }
+                else if (_cards.Count == 0)
+                {
+                    <p>There are no archived cards.</p>
+                }
+                else
+                {
+                    <ul>
+                        @foreach (var card in _cards)
+                        {
+                            <li @key="card.Id">
+                                <div class="archived-card">
+                                    <span class="card-labels">
+                                        @foreach (var label in card.LabelIds.Select(id => Board.Labels.FirstOrDefault(l => l.Id == id)).OfType<LabelDto>())
+                                        {
+                                            <LabelChip Label="label" />
+                                        }
+                                    </span>
+                                    <span>@card.Title</span>
+                                    <span class="archived-from">From @card.ListName</span>
+                                </div>
+                                <FluentButton Size="ButtonSize.Small" aria-label="@($"Restore {card.Title}")"
+                                              OnClick="@(() => RestoreAsync(card))">Restore</FluentButton>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </ChildContent>
+        <ActionTemplate>
+            <FluentButton OnClick="@(() => _dialog!.HideAsync())">Close</FluentButton>
+        </ActionTemplate>
+    </FluentDialogBody>
+</FluentDialog>
+
+@code {
+    [Parameter, EditorRequired] public required BoardDetail Board { get; set; }
+
+    /// <summary>Raised after a card is restored, so that the board is read again.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    [Parameter] public EventCallback OnClosed { get; set; }
+
+    private FluentDialog? _dialog;
+    private List<ArchivedCardDto>? _cards;
+    private string? _error;
+    private string? _restored;
+    private bool _offerReload;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _dialog is not null)
+        {
+            await _dialog.ShowAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        _offerReload = false;
+        try
+        {
+            _cards = await Api.GetArchivedCardsAsync(Board.Id);
+        }
+        catch (HttpRequestException)
+        {
+            _cards = [];
+            _error = "The archived cards could not be loaded.";
+            _offerReload = true;
+        }
+    }
+
+    // What made this list out of date may have changed the board as well.
+    private async Task ReloadAsync()
+    {
+        await LoadAsync();
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task RestoreAsync(ArchivedCardDto card)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var (result, outcome) = await Api.RestoreCardAsync(card.Id, card.Version);
+            _restored = outcome switch
+            {
+                null => null,
+                { FormerListRemoved: true } =>
+                    $"“{card.Title}” was restored to {outcome.ListName}, because {card.ListName} has been removed.",
+                _ => $"“{card.Title}” was restored to {outcome.ListName}.",
+            };
+
+            if (result.Ok)
+            {
+                await LoadAsync();
+                await OnChanged.InvokeAsync();
+            }
+            else
+            {
+                _error = result.Error;
+                _offerReload = result.IsConflict;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task OnStateChangeAsync(DialogEventArgs args) =>
+        args.Id == _dialog?.Id && args.State == DialogState.Closed ? OnClosed.InvokeAsync() : Task.CompletedTask;
+}

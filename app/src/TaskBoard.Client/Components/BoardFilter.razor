@@ -1,0 +1,37 @@
+@* The state lives in the board page and is not saved. *@
+
+<div class="board-filter" role="group" aria-label="Filter cards">
+    @foreach (var label in Labels)
+    {
+        var selected = Selected.Contains(label.Id);
+        <FluentToggleButton @key="label.Id" Pressed="selected" OnClick="@(() => Toggle(label.Id))"
+                            Class="@($"filter-label label label-{label.Color.ToString().ToLowerInvariant()}")"
+                            IconStart="@(selected ? new Icons.Regular.Size16.Checkmark() : null)">
+            @label.Name
+        </FluentToggleButton>
+    }
+    <FluentTextInput Value="@Text" ValueChanged="@(value => TextChanged.InvokeAsync(value))" Immediate="true"
+                     Placeholder="Filter cards" AriaLabel="Filter cards by text" Autocomplete="off" data-testid="filter-text">
+        <StartTemplate>
+            <FluentIcon Value="@(new Icons.Regular.Size16.Search())" slot="start" />
+        </StartTemplate>
+    </FluentTextInput>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public required IReadOnlyList<LabelDto> Labels { get; set; }
+    [Parameter, EditorRequired] public required HashSet<Guid> Selected { get; set; }
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public EventCallback<string?> TextChanged { get; set; }
+    [Parameter] public EventCallback SelectionChanged { get; set; }
+
+    private Task Toggle(Guid labelId)
+    {
+        if (!Selected.Remove(labelId))
+        {
+            Selected.Add(labelId);
+        }
+
+        return SelectionChanged.InvokeAsync();
+    }
+}

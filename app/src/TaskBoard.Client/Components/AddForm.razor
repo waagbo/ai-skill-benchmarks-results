@@ -1,0 +1,54 @@
+@* A button that turns into a one-field form. Used for new boards, lists and cards. *@
+
+@if (_open)
+{
+    <NameForm Label="@Label" SubmitText="@SubmitText" MaxLength="MaxLength" InputTestId="@InputTestId"
+              SubmitTestId="@SubmitTestId" OnSubmit="OnSubmit" OnClose="Close" OnTyped="OnTyped" />
+}
+else
+{
+    <FluentButton @ref="_button" Appearance="ButtonAppearance.Transparent" Class="@($"add-button {ButtonClass}")"
+                  IconStart="@(new Icons.Regular.Size16.Add())" data-testid="@ButtonTestId"
+                  OnClick="@(() => _open = true)">@ButtonText</FluentButton>
+}
+
+@code {
+    [Parameter, EditorRequired] public required string ButtonText { get; set; }
+    [Parameter, EditorRequired] public required string Label { get; set; }
+    [Parameter] public string SubmitText { get; set; } = "Add";
+    [Parameter] public string? ButtonTestId { get; set; }
+    [Parameter] public string? InputTestId { get; set; }
+    [Parameter] public string? SubmitTestId { get; set; }
+    [Parameter] public string? ButtonClass { get; set; }
+    [Parameter] public int MaxLength { get; set; } = 200;
+    [Parameter, EditorRequired] public required Func<string, Task<ApiResult>> OnSubmit { get; set; }
+
+    [Parameter] public Action<string?>? OnTyped { get; set; }
+
+    private FluentButton? _button;
+    private bool _open;
+    private bool _focusButton;
+
+    /// <summary>Closes the form and forgets what was typed, without moving focus.</summary>
+    public void Reset()
+    {
+        _open = false;
+        OnTyped?.Invoke(null);
+    }
+
+    private void Close()
+    {
+        Reset();
+        _focusButton = true;
+    }
+
+    // Keyboard users stay where they were.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusButton && _button is not null)
+        {
+            _focusButton = false;
+            await _button.Element.FocusAsync();
+        }
+    }
+}

@@ -1,0 +1,121 @@
+@* Edits the dialog's copy of the checklist; nothing reaches the server before Save. *@
+
+<section class="checklist" aria-label="Checklist">
+    <div class="checklist-header">
+        <h3>Checklist</h3>
+        @if (Items.Count > 0)
+        {
+            <span>@Done of @Items.Count</span>
+        }
+    </div>
+    @if (Items.Count > 0)
+    {
+        <FluentProgressBar Value="Done" Max="Items.Count" aria-label="Checklist progress" />
+        <ul>
+            @foreach (var item in Items)
+            {
+                <li @key="item.Key" class="@(item.Done ? "done" : null)">
+                    @if (_renaming == item)
+                    {
+                        <div class="checklist-rename" data-escape-local @onkeydown="OnRenameKey" @onkeydown:stopPropagation>
+                            <FluentTextInput @ref="_renameInput" AriaLabel="Item text" MaxLength="Limits.ChecklistItem"
+                                             @bind-Value="item.Text" Immediate="true" />
+                            <FluentButton OnClick="FinishRename">OK</FluentButton>
+                        </div>
+                    }
+                    else
+                    {
+                        <FluentCheckbox @bind-Value="item.Done" Label="@item.Text" />
+                        <span class="checklist-actions">
+                            <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small"
+                                          IconOnly="true" aria-label="@($"Rename item {item.Text}")" Title="Rename"
+                                          IconStart="@(new Icons.Regular.Size16.Edit())"
+                                          OnClick="@(() => StartRename(item))" />
+                            <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small"
+                                          IconOnly="true" aria-label="@($"Remove item {item.Text}")" Title="Remove"
+                                          IconStart="@(new Icons.Regular.Size16.Delete())"
+                                          OnClick="@(() => Items.Remove(item))" />
+                        </span>
+                    }
+                </li>
+            }
+        </ul>
+    }
+    <div @onkeydown:stopPropagation>
+        <AddForm @ref="_addForm" ButtonText="Add an item" Label="Item text" MaxLength="Limits.ChecklistItem"
+                 ButtonClass="link-button" OnSubmit="AddAsync" OnTyped="@(text => _pending = text)" />
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public required List<ChecklistDraft> Items { get; set; }
+
+    private ChecklistDraft? _renaming;
+    private FluentTextInput? _renameInput;
+    private string _textBeforeRename = "";
+    private bool _focusRename;
+
+    private AddForm? _addForm;
+    private string? _pending;
+
+    private int Done => Items.Count(i => i.Done);
+
+    /// <summary>Called on Save: an item typed but not yet added counts as added.</summary>
+    public void CommitPending()
+    {
+        if (TextRules.Clean(_pending, Limits.ChecklistItem) is { } text)
+        {
+            Items.Add(new ChecklistDraft { Text = text });
+            _addForm?.Reset();
+            StateHasChanged();
+        }
+    }
+
+    private Task<ApiResult> AddAsync(string text)
+    {
+        if (TextRules.Clean(text, Limits.ChecklistItem) is not { } cleaned)
+        {
+            return Task.FromResult(new ApiResult($"An item has 1 to {Limits.ChecklistItem} characters."));
+        }
+
+        if (Items.Count >= Limits.ItemsPerChecklist)
+        {
+            return Task.FromResult(new ApiResult($"A checklist has at most {Limits.ItemsPerChecklist} items."));
+        }
+
+        Items.Add(new ChecklistDraft { Text = cleaned });
+        StateHasChanged();
+        return Task.FromResult(ApiResult.Success);
+    }
+
+    private void StartRename(ChecklistDraft item)
+    {
+        _renaming = item;
+        _textBeforeRename = item.Text;
+        _focusRename = true;
+    }
+
+    private void FinishRename() => _renaming = null;
+
+    private void OnRenameKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape" && _renaming is not null)
+        {
+            _renaming.Text = _textBeforeRename;
+            _renaming = null;
+        }
+        else if (args.Key == "Enter")
+        {
+            FinishRename();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusRename && _renameInput is not null)
+        {
+            _focusRename = false;
+            await _renameInput.Element.FocusAsync();
+        }
+    }
+}

@@ -1,0 +1,60 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in – Task board</PageTitle>
+
+<div class="login">
+    <h1>Sign in</h1>
+    <form @onsubmit="SignInAsync" novalidate>
+        <FluentTextInput Label="Email" TextInputType="TextInputType.Email" AutoComplete="username"
+                         @bind-Value="_email" Immediate="true" data-testid="login-email" />
+        <FluentTextInput Label="Password" TextInputType="TextInputType.Password" AutoComplete="current-password"
+                         @bind-Value="_password" Immediate="true" data-testid="login-password" />
+        @if (_message is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@_message</FluentMessageBar>
+        }
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary"
+                      data-testid="login-submit">Sign in</FluentButton>
+    </form>
+</div>
+
+@code {
+    private string? _email;
+    private string? _password;
+    private string? _message;
+    private bool _busy;
+
+    private async Task SignInAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _message = null;
+        try
+        {
+            if (await Auth.SignInAsync(_email?.Trim() ?? "", _password ?? ""))
+            {
+                Navigation.NavigateTo("");
+                return;
+            }
+
+            // The same words for every refusal, so they do not reveal which accounts exist.
+            _message = "Sign-in failed. Check your email and password. "
+                + "After five failed attempts an account is locked for five minutes.";
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The server could not be reached. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

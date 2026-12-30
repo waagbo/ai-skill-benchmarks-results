@@ -1,0 +1,70 @@
+@page "/"
+@inject BoardApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>Boards – Task board</PageTitle>
+
+<div class="overview">
+    <h1>Boards</h1>
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@_error</FluentMessageBar>
+    }
+    else if (_boards is null)
+    {
+        <p>Loading…</p>
+    }
+    else
+    {
+        @if (_boards.Count == 0)
+        {
+            <p>You are not on any board yet.</p>
+        }
+        <ul class="tiles">
+            @foreach (var board in _boards)
+            {
+                <li @key="board.Id">
+                    <FluentCard Class="tile" tabindex="0" Role="button" data-testid="board-tile"
+                                OnClick="@(() => Navigation.NavigateTo($"boards/{board.Id}"))">
+                        @board.Name
+                    </FluentCard>
+                </li>
+            }
+        </ul>
+        <AddForm ButtonText="New board" Label="Board name" SubmitText="Create board" MaxLength="Limits.BoardName"
+                 ButtonTestId="board-create" InputTestId="board-name-input" SubmitTestId="board-create-submit"
+                 OnSubmit="CreateAsync" />
+    }
+</div>
+
+@code {
+    private List<BoardSummary>? _boards;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _boards = await Api.GetBoardsAsync();
+            _error = null;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "The boards could not be loaded. Reload the page to try again.";
+        }
+    }
+
+    private async Task<ApiResult> CreateAsync(string name)
+    {
+        var result = await Api.CreateBoardAsync(name);
+        if (result.Ok)
+        {
+            await LoadAsync();
+            StateHasChanged();
+        }
+
+        return result;
+    }
+}
