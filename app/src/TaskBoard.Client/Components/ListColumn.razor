@@ -1,0 +1,90 @@
+
+<FluentDropZone TItem="DragItem" Item="@(new DragItem(List.Id, null))" Droppable="true" Class="list-zone">
+    <section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+        <div class="list-head">
+            @if (_renaming)
+            {
+                <form class="add-form" @onsubmit="Rename" @onkeydown="@(e => { if (e.Key == "Escape" && !_saving) _renaming = false; })">
+                    <FluentTextInput @bind-Value="_name" Immediate="true" ImmediateDelay="0" AriaLabel="List name" Autofocus="true"
+                                     MaxLength="Limits.Name" Disabled="_saving" />
+                    @if (_error is not null)
+                    {
+                        <p class="error" role="alert">@_error</p>
+                    }
+                    <div class="actions">
+                        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_saving">Save</FluentButton>
+                        <FluentButton Appearance="ButtonAppearance.Subtle" Disabled="_saving" OnClick="@(() => _renaming = false)">Cancel</FluentButton>
+                    </div>
+                </form>
+            }
+            else
+            {
+                <h2>@List.Name <span class="count">@Cards.Count</span></h2>
+                <span @key="Index">
+                <FluentButton Id="@MenuId" Appearance="ButtonAppearance.Transparent" IconOnly="true" aria-label="@($"Actions for list {List.Name}")" title="@($"Actions for list {List.Name}")"
+                              IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" />
+                <FluentMenu Trigger="@MenuId">
+                    <FluentMenuList>
+                        <FluentMenuItem OnClick="StartRename">Rename list</FluentMenuItem>
+                        <FluentMenuItem Disabled="@(Index == 0 || Busy)" OnClick="@(() => MoveList(Index - 1))">Move list left</FluentMenuItem>
+                        <FluentMenuItem Disabled="@(Index == Board.Lists.Count - 1 || Busy)" OnClick="@(() => MoveList(Index + 1))">Move list right</FluentMenuItem>
+                    </FluentMenuList>
+                </FluentMenu>
+                </span>
+            }
+        </div>
+        <div class="cards">
+            @foreach (var card in Cards)
+            {
+                <CardTile @key="card.Id" Board="Board" Card="card" ListId="List.Id" ListIndex="Index" Cards="Cards" AllCards="List.Cards"
+                          Busy="Busy" Focus="@(FocusCard == card.Id)" Open="Open" Move="Move" />
+            }
+        </div>
+        <AddForm ButtonText="Add a card" FieldLabel="Card title" MaxLength="Limits.CardTitle" OpenTestId="card-add"
+                 InputTestId="card-title-input" SubmitTestId="card-add-submit" Save="AddCard" />
+    </section>
+</FluentDropZone>
+
+@code {
+    [Parameter, EditorRequired] public required BoardDto Board { get; set; }
+    [Parameter, EditorRequired] public required ListDto List { get; set; }
+    [Parameter] public int Index { get; set; }
+    /// <summary>The cards that pass the filter.</summary>
+    [Parameter, EditorRequired] public required IReadOnlyList<CardDto> Cards { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public Guid? FocusCard { get; set; }
+    [Parameter, EditorRequired] public required Func<Func<ApiClient, string, Task<string?>>, Task<string?>> Change { get; set; }
+    [Parameter] public EventCallback<(CardDto, Guid)> Open { get; set; }
+    [Parameter] public EventCallback<(CardDto, Guid, int)> Move { get; set; }
+
+    private bool _renaming;
+    private bool _saving;
+    private string _name = "";
+    private string? _error;
+
+    private string MenuId => $"list-menu-{List.Id}";
+
+    private void StartRename()
+    {
+        (_name, _error, _renaming) = (List.Name, null, true);
+    }
+
+    private async Task Rename()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = await Change(async (api, url) => (await api.Put($"{url}/lists/{List.Id}", new NameRequest(_name))).Error);
+        _saving = false;
+        _renaming = _error is not null;
+    }
+
+    private Task MoveList(int index) =>
+        Change(async (api, url) => (await api.Post($"{url}/lists/{List.Id}/move", new MoveListRequest(index))).Error);
+
+    private Task<string?> AddCard(string title) =>
+        Change(async (api, url) => (await api.Post($"{url}/lists/{List.Id}/cards", new CardTitleRequest(title))).Error);
+}

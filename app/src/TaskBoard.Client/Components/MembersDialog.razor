@@ -1,0 +1,140 @@
+@inject Session Session
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<FluentDialog @ref="_dialog" Modal="true" PreventDismissOnEscape="true" Class="members-modal" aria-label="Members">
+    <FluentDialogBody>
+        <ChildContent>
+            <div class="members-dialog">
+                <h2>Members</h2>
+                <ul class="people">
+                    @foreach (var member in Board.Members)
+                    {
+                        <li @key="member.Id">
+                            <UserAvatar User="member" />
+                            <span class="grow">@member.Name<br /><small>@member.Email · @(member.Id == Board.OwnerId ? "Owner" : "Member")</small></span>
+                            @if (IsOwner && member.Id != Board.OwnerId)
+                            {
+                                if (_removing == member.Id)
+                                {
+                                    <FluentButton Disabled="_busy" Appearance="ButtonAppearance.Primary" OnClick="@(() => Remove(member.Id))">Confirm removal</FluentButton>
+                                    <FluentButton Disabled="_busy" OnClick="@(() => _removing = null)">Keep</FluentButton>
+                                }
+                                else
+                                {
+                                    <FluentButton Disabled="_busy" aria-label="@($"Remove {member.Name}")" OnClick="@(() => _removing = member.Id)">Remove</FluentButton>
+                                }
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (IsOwner)
+                {
+                    <form class="row" @onsubmit="Add">
+                        <FluentTextInput Class="grow" @bind-Value="_email" Immediate="true" ImmediateDelay="0" Label="Add a member by email"
+                                         TextInputType="TextInputType.Email" Disabled="_busy" />
+                        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="@(_busy || string.IsNullOrWhiteSpace(_email))">Add</FluentButton>
+                    </form>
+                }
+                else
+                {
+                    <p>Only the owner can add and remove members.</p>
+                }
+                @if (_error is not null)
+                {
+                    <p class="error" role="alert">@_error</p>
+                }
+                <div class="dialog-actions">
+                    @if (IsOwner)
+                    {
+                        if (_deleting)
+                        {
+                            <span role="alert">Delete this board with all its cards? This cannot be undone.</span>
+                            <FluentButton Disabled="_busy" Class="danger" OnClick="DeleteBoard">Delete for good</FluentButton>
+                            <FluentButton Disabled="_busy" OnClick="@(() => _deleting = false)">Keep board</FluentButton>
+                        }
+                        else
+                        {
+                            <FluentButton Appearance="ButtonAppearance.Transparent" Class="danger" Disabled="_busy" OnClick="@(() => _deleting = true)">Delete board</FluentButton>
+                        }
+                    }
+                    <span class="spacer"></span>
+                    <FluentButton data-close Disabled="_busy" OnClick="Close">Close</FluentButton>
+                </div>
+            </div>
+        </ChildContent>
+    </FluentDialogBody>
+</FluentDialog>
+
+@code {
+    [Parameter, EditorRequired] public required BoardDto Board { get; set; }
+    [Parameter, EditorRequired] public required Func<Func<ApiClient, string, Task<string?>>, Task<string?>> Change { get; set; }
+    [Parameter] public EventCallback Closed { get; set; }
+
+    private FluentDialog? _dialog;
+    private string _email = "";
+    private string? _error;
+    private bool _busy, _deleting;
+    private Guid? _removing;
+
+    private bool IsOwner => Session.User?.Id == Board.OwnerId;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _dialog!.ShowAsync();
+        }
+    }
+
+    private async Task Run(Func<ApiClient, string, Task<string?>> send)
+    {
+        _busy = true;
+        _error = await Change(send);
+        _busy = false;
+    }
+
+    private async Task Add()
+    {
+        if (_busy || string.IsNullOrWhiteSpace(_email))
+        {
+            return;
+        }
+
+        await Run(async (api, url) => (await api.Post($"{url}/members", new AddMemberRequest(_email))).Error);
+        if (_error is null)
+        {
+            _email = "";
+        }
+    }
+
+    private async Task Remove(Guid userId)
+    {
+        await Run(async (api, url) => (await api.Delete($"{url}/members/{userId}")).Error);
+        _removing = null;
+    }
+
+    private async Task DeleteBoard()
+    {
+        _busy = true;
+        var result = await Api.Delete($"api/boards/{Board.Id}");
+        _busy = false;
+        _error = result.Error;
+        if (result.Ok)
+        {
+            await _dialog!.HideAsync();
+            Navigation.NavigateTo("");
+        }
+    }
+
+    private async Task Close()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        await _dialog!.HideAsync();
+        await Closed.InvokeAsync();
+    }
+}

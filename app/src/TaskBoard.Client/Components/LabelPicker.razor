@@ -1,0 +1,100 @@
+@inject ApiClient Api
+
+@* Choosing a label is part of the card and saved with it. Adding and renaming change the board at once. *@
+<div class="picker">
+    @foreach (var label in Board.Labels)
+    {
+        <div class="row" @key="label.Id">
+            <FluentCheckbox AriaLabel="@label.Name" Disabled="@(Disabled || _busy)" Value="Selected.Contains(label.Id)"
+                            ValueChanged="@(on => Toggle(label.Id, on))" />
+            <span class="grow"><LabelChip Label="label" /></span>
+            <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small" IconOnly="true" Disabled="@(Disabled || _busy)"
+                          aria-label="@($"Rename label {label.Name}")" title="@($"Rename label {label.Name}")" IconStart="@(new Icons.Regular.Size16.Edit())" OnClick="@(() => Edit(label))" />
+        </div>
+    }
+    <form class="label-form" @onsubmit="SaveLabel">
+        <FluentTextInput @bind-Value="_name" Immediate="true" ImmediateDelay="0" AriaLabel="Label name" Placeholder="@(_editing is null ? "New label" : "Label name")"
+                         MaxLength="Limits.LabelName" Disabled="@(Disabled || _busy)" />
+        <FluentSelect TOption="LabelColour" TValue="LabelColour" AriaLabel="Label colour" Items="@(Enum.GetValues<LabelColour>())" @bind-Value="_colour"
+                      OptionValue="@(c => c)" OptionText="@(c => c.ToString())" Disabled="@(Disabled || _busy)" />
+        <div class="actions">
+            <FluentButton Type="ButtonType.Submit" Disabled="@(Disabled || _busy || string.IsNullOrWhiteSpace(_name))">@(_editing is null ? "Create label" : "Save label")</FluentButton>
+            @if (_editing is not null)
+            {
+                <FluentButton Appearance="ButtonAppearance.Subtle" Disabled="_busy" OnClick="Reset">Cancel</FluentButton>
+            }
+        </div>
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+    </form>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public required BoardDto Board { get; set; }
+    [Parameter, EditorRequired] public required HashSet<Guid> Selected { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter, EditorRequired] public required Func<Task> Reload { get; set; }
+    /// <summary>Tells the dialog to draw again after the selection changed.</summary>
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private Guid? _editing;
+    private string _name = "";
+    private LabelColour _colour = LabelColour.Purple;
+    private bool _busy;
+    private string? _error;
+
+    private Task Toggle(Guid id, bool on)
+    {
+        if (on)
+        {
+            Selected.Add(id);
+        }
+        else
+        {
+            Selected.Remove(id);
+        }
+
+        return Changed.InvokeAsync();
+    }
+
+    private void Edit(LabelDto label) => (_editing, _name, _colour, _error) = (label.Id, label.Name, label.Colour, null);
+
+    private void Reset() => (_editing, _name, _error) = (null, "", null);
+
+    private async Task SaveLabel()
+    {
+        if (_busy || string.IsNullOrWhiteSpace(_name))
+        {
+            return;
+        }
+
+        _busy = true;
+        var url = $"api/boards/{Board.Id}/labels";
+        var request = new LabelRequest(_name, _colour);
+        string? error;
+        if (_editing is { } id)
+        {
+            error = (await Api.Put($"{url}/{id}", request)).Error;
+        }
+        else
+        {
+            var result = await Api.Post<CreatedDto>(url, request);
+            error = result.Error;
+            if (result.Value is { } created)
+            {
+                Selected.Add(created.Id);
+            }
+        }
+
+        await Reload();
+        _busy = false;
+        if (error is null)
+        {
+            Reset();
+        }
+        _error = error;
+        await Changed.InvokeAsync();
+    }
+}

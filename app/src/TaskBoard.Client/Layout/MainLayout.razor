@@ -1,0 +1,41 @@
+@inherits LayoutComponentBase
+@inject Session Session
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<header class="app-bar">
+    <FluentLink Class="brand" Href="/">
+        <FluentIcon Value="@(new Icons.Regular.Size20.PanelLeftText())" Color="Color.Custom" CustomColor="white" />
+        Task board
+    </FluentLink>
+    <AuthorizeView>
+        <span class="account">
+            @if (Session.User is { } user)
+            {
+                <UserAvatar User="user" />
+            }
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="sign-out" data-testid="logout" OnClick="SignOut">Sign out</FluentButton>
+        </span>
+    </AuthorizeView>
+</header>
+@if (_error is not null)
+{
+    <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+}
+<main>@Body</main>
+<FluentProviders />
+
+@code {
+    private string? _error;
+
+    private async Task SignOut()
+    {
+        var result = await Api.Post("api/auth/logout");
+        _error = result.Ok ? null : "You are still signed in. " + result.Error;
+        if (result.Ok)
+        {
+            Session.Set(null);
+            Navigation.NavigateTo("login");
+        }
+    }
+}

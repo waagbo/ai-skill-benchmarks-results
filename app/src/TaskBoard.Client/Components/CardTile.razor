@@ -1,0 +1,100 @@
+@inject IJSRuntime JS
+
+<FluentDropZone TItem="DragItem" Item="@(new DragItem(ListId, Card.Id))" Draggable="!Busy" Droppable="true" StopPropagation="true" Class="card-zone">
+    <div class="card" data-testid="card" data-card-title="@Card.Title" @onclick="OpenCard">
+        @if (Card.LabelIds.Count > 0)
+        {
+            <div class="chips">
+                @foreach (var id in Card.LabelIds)
+                {
+                    if (Board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+                    {
+                        <LabelChip Label="label" />
+                    }
+                }
+            </div>
+        }
+        @* A click on this button, also from the keyboard, reaches the card and opens it. *@
+        <FluentButton Appearance="ButtonAppearance.Transparent" Class="card-title">@Card.Title</FluentButton>
+        @if (Card.DueDate is not null || Card.Checklist.Count > 0 || Card.AssigneeIds.Count > 0)
+        {
+            <div class="meta">
+                @if (Card.DueDate is { } due)
+                {
+                    var overdue = Rules.IsOverdue(due, DateOnly.FromDateTime(DateTime.Now));
+                    <span class="@(overdue ? "due overdue" : "due")">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CalendarLtr())" Color="Color.Custom" CustomColor="currentColor" />
+                        @due.ToString("d MMM", CultureInfo.InvariantCulture)@(overdue ? " overdue" : "")
+                    </span>
+                }
+                @if (Card.Checklist.Count > 0)
+                {
+                    var done = Card.Checklist.Count(i => i.Done);
+                    <span class="@(done == Card.Checklist.Count ? "progress complete" : "progress")" title="Checklist">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+                        @done of @Card.Checklist.Count
+                    </span>
+                }
+                <span class="avatars assignees">
+                    @foreach (var member in Board.Members.Where(m => Card.AssigneeIds.Contains(m.Id)))
+                    {
+                        <UserAvatar @key="member.Id" User="member" />
+                    }
+                </span>
+            </div>
+        }
+        @* A menu stops opening when the browser moves it, so a new place gets a new menu. *@
+        <span class="card-menu" @key="(ListIndex, Place)" @onclick:stopPropagation="true">
+            <FluentButton Id="@MenuId" Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" IconOnly="true" aria-label="@($"Move {Card.Title}")" title="@($"Move {Card.Title}")"
+                          IconStart="@(new Icons.Regular.Size20.ArrowMove())" />
+            <FluentMenu Trigger="@MenuId">
+                <FluentMenuList>
+                    <FluentMenuItem Disabled="@(Busy || Place == 0)" OnClick="@(() => MoveNextTo(Place - 1))">Move up</FluentMenuItem>
+                    <FluentMenuItem Disabled="@(Busy || Place == Cards.Count - 1)" OnClick="@(() => MoveNextTo(Place + 1))">Move down</FluentMenuItem>
+                    @foreach (var list in Board.Lists.Where(l => l.Id != ListId))
+                    {
+                        <FluentMenuItem @key="list.Id" Disabled="Busy" OnClick="@(() => Move.InvokeAsync((Card, list.Id, list.Cards.Count)))">Move to @list.Name</FluentMenuItem>
+                    }
+                </FluentMenuList>
+            </FluentMenu>
+        </span>
+    </div>
+</FluentDropZone>
+
+@code {
+    [Parameter, EditorRequired] public required BoardDto Board { get; set; }
+    [Parameter, EditorRequired] public required CardDto Card { get; set; }
+    [Parameter] public Guid ListId { get; set; }
+    [Parameter] public int ListIndex { get; set; }
+    /// <summary>The shown cards of the list, and all of them: "up" means past the card the user sees above.</summary>
+    [Parameter, EditorRequired] public required IReadOnlyList<CardDto> Cards { get; set; }
+    [Parameter, EditorRequired] public required IReadOnlyList<CardDto> AllCards { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool Focus { get; set; }
+    [Parameter] public EventCallback<(CardDto, Guid)> Open { get; set; }
+    [Parameter] public EventCallback<(CardDto, Guid, int)> Move { get; set; }
+
+    private bool _focused;
+
+    private string MenuId => $"card-menu-{Card.Id}";
+    private int Place => Cards.TakeWhile(c => c.Id != Card.Id).Count();
+
+    private Task OpenCard() => Open.InvokeAsync((Card, ListId));
+
+    private Task MoveNextTo(int shownIndex) =>
+        Move.InvokeAsync((Card, ListId, AllCards.TakeWhile(c => c.Id != Cards[shownIndex].Id).Count()));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // After a move by keyboard the focus follows the card.
+        if (Focus && !_focused && !Busy)
+        {
+            _focused = true;
+            await JS.InvokeVoidAsync("taskBoard.focus", MenuId);
+        }
+        else if (!Focus)
+        {
+            _focused = false;
+        }
+    }
+}

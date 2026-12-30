@@ -1,0 +1,53 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject ApiClient Api
+@inject Session Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in - Task board</PageTitle>
+
+<form class="panel" @onsubmit="SignIn">
+    <h1>Sign in</h1>
+    <FluentTextInput @bind-Value="_email" Immediate="true" ImmediateDelay="0" Label="Email" TextInputType="TextInputType.Email"
+                     AutoComplete="username" Autofocus="true" Disabled="_busy" data-testid="login-email" />
+    <FluentTextInput @bind-Value="_password" Immediate="true" ImmediateDelay="0" Label="Password" TextInputType="TextInputType.Password"
+                     AutoComplete="current-password" Disabled="_busy" data-testid="login-password" />
+    @if (_error is not null)
+    {
+        <p class="error" role="alert">@_error</p>
+    }
+    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="login-submit">Sign in</FluentButton>
+</form>
+
+@code {
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
+    private string _email = "";
+    private string _password = "";
+    private string? _error;
+    private bool _busy;
+
+    private async Task SignIn()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        var result = await Api.Post<UserDto>("api/auth/login", new LoginRequest(_email.Trim(), _password));
+        _busy = false;
+        if (result.Value is not { } user)
+        {
+            _error = result.Status == HttpStatusCode.Unauthorized
+                ? "Wrong email or password. After five wrong attempts the account is locked for five minutes."
+                : result.Error;
+            return;
+        }
+
+        Session.Set(user);
+        // Only a page of this application, never another site.
+        var target = ReturnUrl is { } url && url.StartsWith("boards/") ? url : "";
+        Navigation.NavigateTo(target);
+    }
+}
