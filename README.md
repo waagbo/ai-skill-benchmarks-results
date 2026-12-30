@@ -4,6 +4,8 @@ One run of the test case [web-component-table](https://github.com/waagbo/ai-skil
 
 ![The application](screenshots/documentation.png)
 
+> This run is not in the report. The pilot of this test case, made on another machine.
+
 ## Result
 
 | | |
