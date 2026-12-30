@@ -1,0 +1,55 @@
+﻿@inherits LayoutComponentBase
+@inject TaskBoardApi Api
+@inject TaskBoardAuthStateProvider Auth
+@inject NavigationManager Navigation
+
+<div class="app-shell">
+    <header class="app-bar">
+        <a class="brand" href="boards" aria-label="Task board home">
+            <FluentIcon Value="@(new Icons.Regular.Size24.Board())" Color="Color.Custom" CustomColor="#ffffff" />
+            <span>Task board</span>
+        </a>
+
+        <AuthorizeView>
+            <Authorized Context="auth">
+                <div class="app-bar-user">
+                    <FluentAvatar Class="app-bar-avatar"
+                                  Name="@auth.User.Identity?.Name"
+                                  Initials="@Initials(auth.User)"
+                                  Color="@ToAvatarColor(auth.User)"
+                                  Size="AvatarSize.Size32" />
+                    <FluentButton Appearance="ButtonAppearance.Transparent"
+                                  Class="sign-out"
+                                  data-testid="logout"
+                                  OnClick="SignOutAsync">
+                        Sign out
+                    </FluentButton>
+                </div>
+            </Authorized>
+        </AuthorizeView>
+    </header>
+
+    <main class="app-main">
+        @Body
+    </main>
+</div>
+
+<FluentProviders />
+
+@code {
+    private static string Initials(System.Security.Claims.ClaimsPrincipal user)
+        => user.FindFirst("initials")?.Value
+           ?? TaskBoardAuthStateProvider.Initials(user.Identity?.Name ?? "?");
+
+    private static AvatarColor ToAvatarColor(System.Security.Claims.ClaimsPrincipal user)
+        => Enum.TryParse<AvatarColor>(user.FindFirst("avatar")?.Value, ignoreCase: true, out var color)
+            ? color
+            : AvatarColor.Neutral;
+
+    private async Task SignOutAsync()
+    {
+        await Api.LogoutAsync();
+        Auth.SetUser(null);
+        Navigation.NavigateTo("login", replace: true);
+    }
+}

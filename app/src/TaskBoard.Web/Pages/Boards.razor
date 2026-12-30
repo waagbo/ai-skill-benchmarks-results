@@ -1,0 +1,186 @@
+@page "/boards"
+@attribute [Authorize]
+@inject TaskBoardApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>Your boards · Task board</PageTitle>
+
+<section class="overview">
+    <div class="overview-header">
+        <div>
+            <h1>Your boards</h1>
+            <p class="overview-subtitle">Every board you own or work on.</p>
+        </div>
+        <FluentButton Appearance="ButtonAppearance.Primary"
+                      IconStart="@(new Icons.Regular.Size20.Add())"
+                      data-testid="board-create"
+                      OnClick="ToggleCreate">
+            New board
+        </FluentButton>
+    </div>
+
+    @if (_showCreate)
+    {
+        <div class="create-board-panel">
+            <form class="create-board-form" @onsubmit="CreateBoardAsync" @onsubmit:preventDefault>
+                <FluentTextInput @bind-Value="_newBoardName"
+                                 Label="Board name"
+                                 Placeholder="For example, Website relaunch"
+                                 Width="100%"
+                                 Autofocus="true"
+                                 data-testid="board-name-input" />
+                <div class="form-actions">
+                    <FluentButton Type="ButtonType.Submit"
+                                  Appearance="ButtonAppearance.Primary"
+                                  Disabled="@_busy"
+                                  data-testid="board-create-submit">
+                        Create board
+                    </FluentButton>
+                    <FluentButton Appearance="ButtonAppearance.Default" OnClick="CancelCreate">Cancel</FluentButton>
+                </div>
+            </form>
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="inline-error" role="alert">@_error</div>
+    }
+
+    @if (_loading)
+    {
+        <div class="page-loading"><FluentSpinner Size="SpinnerSize.Medium" /><span>Loading boards…</span></div>
+    }
+    else if (_boards.Count == 0)
+    {
+        <div class="empty-boards">
+            <FluentIcon Value="@(new Icons.Regular.Size32.Board())" Color="Color.Neutral" />
+            <h2>No boards yet</h2>
+            <p>Use <strong>New board</strong> to start planning with your team.</p>
+        </div>
+    }
+    else
+    {
+        <div class="board-grid">
+            @for (var i = 0; i < _boards.Count; i++)
+            {
+                var board = _boards[i];
+                <FluentCard Class="@($"board-tile {AccentClass(i)}")"
+                            data-testid="board-tile"
+                            OnClick="() => OpenBoard(board.Id)">
+                    <span class="board-tile-accent"></span>
+                    <div class="board-tile-body">
+                        <h2 class="board-tile-name">@board.Name</h2>
+                        <p class="board-tile-meta">@Plural(board.ListCount, "list") · @Plural(board.CardCount, "card")</p>
+                        <div class="avatar-row">
+                            @foreach (var member in board.Members)
+                            {
+                                <FluentAvatar Name="@member.Name"
+                                              Initials="@member.Initials"
+                                              Color="@ToAvatarColor(member.AvatarColor)"
+                                              Size="AvatarSize.Size28"
+                                              title="@member.Name" />
+                            }
+                        </div>
+                    </div>
+                </FluentCard>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private IReadOnlyList<BoardSummaryDto> _boards = [];
+    private bool _loading = true;
+    private bool _busy;
+    private bool _showCreate;
+    private string _newBoardName = string.Empty;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadBoardsAsync();
+    }
+
+    private async Task LoadBoardsAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _boards = await Api.GetBoardsAsync();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ToggleCreate()
+    {
+        _showCreate = !_showCreate;
+        _error = null;
+        if (!_showCreate)
+        {
+            _newBoardName = string.Empty;
+        }
+    }
+
+    private void CancelCreate()
+    {
+        _showCreate = false;
+        _newBoardName = string.Empty;
+        _error = null;
+    }
+
+    private async Task CreateBoardAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        var name = _newBoardName.Trim();
+        if (name.Length == 0)
+        {
+            _error = "Give the board a name.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            var board = await Api.CreateBoardAsync(name);
+            _boards = [.. _boards, new BoardSummaryDto(
+                board.Id,
+                board.Name,
+                board.Lists.Sum(l => l.Cards.Count),
+                board.Lists.Count,
+                board.Members)];
+            _newBoardName = string.Empty;
+            _showCreate = false;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void OpenBoard(Guid boardId) => Navigation.NavigateTo($"boards/{boardId}");
+
+    private static string AccentClass(int index) => $"accent-{index % 5}";
+
+    private static string Plural(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
+
+    private static AvatarColor ToAvatarColor(string value)
+        => Enum.TryParse<AvatarColor>(value, ignoreCase: true, out var color) ? color : AvatarColor.Neutral;
+}

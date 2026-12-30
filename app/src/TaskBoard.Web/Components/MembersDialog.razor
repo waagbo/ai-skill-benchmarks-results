@@ -1,0 +1,135 @@
+@inject TaskBoardApi Api
+
+<div class="members-dialog">
+    <h2 class="members-title">Board members</h2>
+    <p class="members-subtitle">Only these people can open and change this board.</p>
+
+    @if (_loading)
+    {
+        <FluentSpinner Size="SpinnerSize.Small" />
+    }
+    else
+    {
+        <ul class="members-list">
+            @foreach (var member in _members)
+            {
+                <li class="member-row">
+                    <FluentAvatar Name="@member.Name"
+                                  Initials="@member.Initials"
+                                  Color="@ToAvatarColor(member.AvatarColor)"
+                                  Size="AvatarSize.Size36" />
+                    <div class="member-details">
+                        <span class="member-name">@member.Name</span>
+                        <span class="member-email">@member.Email</span>
+                    </div>
+                    <span class="role-pill @(member.Role == "Owner" ? "owner" : "")">@member.Role</span>
+                </li>
+            }
+        </ul>
+
+        @if (IsOwner)
+        {
+            <form class="member-add-form" @onsubmit="AddMemberAsync" @onsubmit:preventDefault>
+                <div class="dialog-label">Add a member by email</div>
+                <div class="member-add-row">
+                    <FluentTextInput @bind-Value="_email"
+                                     Type="TextInputType.Email"
+                                     Placeholder="teammate@example.test"
+                                     Width="100%"
+                                     data-testid="members-add-email" />
+                    <FluentButton Type="ButtonType.Submit"
+                                  Appearance="ButtonAppearance.Primary"
+                                  Disabled="@_busy"
+                                  data-testid="members-add-submit">
+                        Add
+                    </FluentButton>
+                </div>
+            </form>
+        }
+    }
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="dialog-error" role="alert">@_error</div>
+    }
+
+    <footer class="members-footer">
+        <FluentButton Appearance="ButtonAppearance.Default" OnClick="@(_ => CloseAsync())">Close</FluentButton>
+    </footer>
+</div>
+
+@code {
+    [CascadingParameter]
+    public IDialogInstance? DialogInstance { get; set; }
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    [Parameter]
+    public bool IsOwner { get; set; }
+
+    private IReadOnlyList<BoardMemberDto> _members = [];
+    private bool _loading = true;
+    private bool _busy;
+    private string _email = string.Empty;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadMembersAsync();
+    }
+
+    private async Task LoadMembersAsync()
+    {
+        _loading = true;
+        try
+        {
+            _members = await Api.GetMembersAsync(BoardId);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task AddMemberAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _error = null;
+        var email = _email.Trim();
+        if (email.Length == 0)
+        {
+            _error = "Enter the email address of a team member.";
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var member = await Api.AddMemberAsync(BoardId, email);
+            _members = [.. _members, member];
+            _email = string.Empty;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task CloseAsync() => DialogInstance?.CloseAsync() ?? Task.CompletedTask;
+
+    private static AvatarColor ToAvatarColor(string value)
+        => Enum.TryParse<AvatarColor>(value, ignoreCase: true, out var color) ? color : AvatarColor.Neutral;
+}

@@ -1,0 +1,128 @@
+@page "/login"
+@layout BlankLayout
+@inject TaskBoardApi Api
+@inject TaskBoardAuthStateProvider Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<div class="login-page">
+    <div class="login-card">
+        <div class="login-brand">
+            <span class="brand-mark">
+                <FluentIcon Value="@(new Icons.Regular.Size24.Board())" Color="Color.Custom" CustomColor="#ffffff" />
+            </span>
+            <span>Task board</span>
+        </div>
+
+        <h1>Sign in</h1>
+        <p class="login-subtitle">Pick up where your team left off.</p>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="login-error" role="alert">
+                <FluentMessageBar Intent="MessageBarIntent.Error" Visible="true">
+                    @_error
+                </FluentMessageBar>
+            </div>
+        }
+
+        <form class="login-form" @onsubmit="SignInAsync" @onsubmit:preventDefault>
+            <FluentTextInput @bind-Value="_email"
+                             Label="Email"
+                             Type="TextInputType.Email"
+                             AutoComplete="username"
+                             Placeholder="you@example.com"
+                             Width="100%"
+                             Autofocus="true"
+                             data-testid="login-email" />
+
+            <FluentTextInput @bind-Value="_password"
+                             Label="Password"
+                             Type="TextInputType.Password"
+                             AutoComplete="current-password"
+                             Placeholder="Your password"
+                             Width="100%"
+                             data-testid="login-password" />
+
+            <FluentButton Type="ButtonType.Submit"
+                          Appearance="ButtonAppearance.Primary"
+                          Class="login-submit"
+                          Disabled="@_busy"
+                          data-testid="login-submit">
+                @(_busy ? "Signing in…" : "Sign in")
+            </FluentButton>
+        </form>
+
+        <p class="login-hint">
+            Demo workspace:<br />
+            <code>alice@example.test</code> · <code>Passw0rd!</code>
+        </p>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private string _email = string.Empty;
+    private string _password = string.Empty;
+    private string? _error;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await Auth.GetAuthenticationStateAsync();
+        if (state.User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo("boards", replace: true);
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _error = null;
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrEmpty(_password))
+        {
+            _error = "Enter your email address and password.";
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var user = await Api.LoginAsync(_email.Trim(), _password);
+            Auth.SetUser(user);
+            Navigation.NavigateTo(SafeReturnUrl());
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private string SafeReturnUrl()
+    {
+        if (string.IsNullOrWhiteSpace(ReturnUrl))
+        {
+            return "boards";
+        }
+
+        var target = ReturnUrl.Trim();
+        if (target.StartsWith("http", StringComparison.OrdinalIgnoreCase) || target.StartsWith("//"))
+        {
+            return "boards";
+        }
+
+        return target;
+    }
+}
