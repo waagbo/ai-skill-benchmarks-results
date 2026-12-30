@@ -1,0 +1,36 @@
+@using TaskBoard.Shared
+
+<section class="checklist">
+    <div class="checklist-header">
+        <h3>Checklist</h3>
+        @if (Items.Count > 0)
+        {
+            <span>@Done of @Items.Count</span>
+        }
+    </div>
+    @if (Items.Count > 0)
+    {
+        <FluentProgressBar Value="Done" Min="0" Max="Items.Count" AriaLabel="Checklist progress" />
+    }
+    <ul>
+        @foreach (var row in Items)
+        {
+            <li @key="row.Key" class="@(row.Done ? "done" : null)">
+                <FluentCheckbox @bind-Value="row.Done" AriaLabel="@($"Done: {row.Text}")" />
+                <FluentTextInput @bind-Value="row.Text" AriaLabel="Checklist item" MaxLength="@TextRules.ChecklistItem" Immediate="true" Autofocus="row.IsNew" />
+                <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" Size="ButtonSize.Small" Class="remove-item"
+                              IconStart="@(new Icons.Regular.Size16.Dismiss())" Title="@($"Remove item {row.Text}")" OnClick="() => Items.Remove(row)" />
+            </li>
+        }
+    </ul>
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button" IconStart="@(new Icons.Regular.Size16.Add())"
+                  Disabled="@(Items.Count >= SaveCardRequest.MaximumChecklistItems)" OnClick="Add">Add an item</FluentButton>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public List<ChecklistRow> Items { get; set; } = null!;
+
+    private int Done => Items.Count(row => row.Done);
+
+    private void Add() => Items.Add(new ChecklistRow(Guid.Empty, "", false) { IsNew = true });
+}

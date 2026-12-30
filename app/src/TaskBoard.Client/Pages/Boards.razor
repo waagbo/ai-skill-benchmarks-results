@@ -1,0 +1,64 @@
+@page "/"
+@using TaskBoard.Shared
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Boards · Task board</PageTitle>
+
+<div class="boards">
+    <h1>Your boards</h1>
+    <p class="error" role="alert">@_error</p>
+    @if (_boards is not null)
+    {
+        <ul class="board-tiles">
+            @foreach (var board in _boards)
+            {
+                <li @key="board.Id">
+                    <FluentAnchorButton Href="@($"boards/{board.Id}")" Class="board-tile" data-testid="board-tile">@board.Name</FluentAnchorButton>
+                </li>
+            }
+        </ul>
+
+        @if (_creating)
+        {
+            <form class="inline-form" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+                <FluentTextInput @bind-Value="_name" Label="Board name" MaxLength="@TextRules.BoardName" Immediate="true" Autofocus="true" data-testid="board-name-input" />
+                <div class="form-actions">
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="board-create-submit">Create</FluentButton>
+                    <FluentButton OnClick="() => _creating = false">Cancel</FluentButton>
+                </div>
+            </form>
+        }
+        else
+        {
+            <FluentButton IconStart="@(new Icons.Regular.Size20.Add())" OnClick="() => _creating = true" data-testid="board-create">Create a board</FluentButton>
+        }
+    }
+</div>
+
+@code {
+    private BoardSummaryDto[]? _boards;
+    private string? _name;
+    private string? _error;
+    private bool _creating;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Api.GetAsync<BoardSummaryDto[]>("api/boards");
+        _boards = result.Value;
+        _error = result.Succeeded ? null : result.Message;
+    }
+
+    private async Task CreateAsync()
+    {
+        var result = await Api.PostAsync<BoardSummaryDto>("api/boards", new CreateBoardRequest(_name ?? ""));
+        if (result.Value is { } board)
+        {
+            Navigation.NavigateTo($"boards/{board.Id}");
+        }
+        else
+        {
+            _error = result.Message;
+        }
+    }
+}

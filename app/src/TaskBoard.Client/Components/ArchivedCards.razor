@@ -1,0 +1,63 @@
+@using TaskBoard.Shared
+@inject ApiClient Api
+
+<div class="card-dialog archived">
+    <h2>Archived cards</h2>
+    <p class="error" role="alert">@_error</p>
+    @if (_cards is { Length: 0 })
+    {
+        <p>No cards have been removed from this board.</p>
+    }
+    else if (_cards is not null)
+    {
+        <ul>
+            @foreach (var card in _cards)
+            {
+                <li @key="card.Id">
+                    <div class="archived-card">
+                        <div class="labels">
+                            @foreach (var id in card.LabelIds)
+                            {
+                                if (Board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+                                {
+                                    <LabelChip @key="id" Label="label" />
+                                }
+                            }
+                        </div>
+                        <strong>@card.Title</strong>
+                        <span>in @card.ListName</span>
+                    </div>
+                    <FluentButton OnClick="() => RestoreAsync(card.Id)" Title="@($"Restore {card.Title}")">Restore</FluentButton>
+                </li>
+            }
+        </ul>
+    }
+    <div class="dialog-actions">
+        <span class="spacer"></span>
+        <FluentButton OnClick="() => Dialog.CloseAsync()">Close</FluentButton>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] public IDialogInstance Dialog { get; set; } = null!;
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+
+    private ArchivedCardDto[]? _cards;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var result = await Api.GetAsync<ArchivedCardDto[]>($"api/boards/{Board.Id}/archived");
+        _cards = result.Value;
+        _error = result.Succeeded ? null : result.Message;
+    }
+
+    private async Task RestoreAsync(Guid cardId)
+    {
+        var result = await Api.PostAsync($"api/cards/{cardId}/restore");
+        await LoadAsync();
+        _error ??= result.Message;
+    }
+}

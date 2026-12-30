@@ -1,0 +1,77 @@
+@using TaskBoard.Shared
+@inject ApiClient Api
+
+<div class="card-dialog archived">
+    <h2>Members</h2>
+    @if (_board is not null)
+    {
+        var owner = BoardPermissions.CanManageMembers(_board.Role);
+        <ul>
+            @foreach (var member in _board.Members)
+            {
+                <li @key="member.UserId">
+                    <div class="person">
+                        <Avatar Name="@member.Name" />
+                        <div class="archived-card">
+                            <strong>@member.Name</strong>
+                            <span>@member.Email · @member.Role</span>
+                        </div>
+                    </div>
+                    @if (owner && BoardPermissions.CanBeRemoved(member.Role))
+                    {
+                        <FluentButton OnClick="() => RemoveAsync(member.UserId)" Title="@($"Remove {member.Name}")">Remove</FluentButton>
+                    }
+                </li>
+            }
+        </ul>
+        @if (owner)
+        {
+            <form class="add-member" @onsubmit="AddAsync" @onsubmit:preventDefault>
+                <FluentTextInput @bind-Value="_email" Label="Add a member by email" TextInputType="TextInputType.Email" Immediate="true" />
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Add</FluentButton>
+            </form>
+        }
+    }
+    <p class="error" role="alert">@_error</p>
+    <div class="dialog-actions">
+        <span class="spacer"></span>
+        <FluentButton OnClick="() => Dialog.CloseAsync()">Close</FluentButton>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] public IDialogInstance Dialog { get; set; } = null!;
+    [Parameter] public Guid BoardId { get; set; }
+
+    private BoardDto? _board;
+    private string? _email;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var result = await Api.GetAsync<BoardDto>($"api/boards/{BoardId}");
+        _board = result.Value;
+        _error = result.Message;
+    }
+
+    private async Task AddAsync()
+    {
+        var result = await Api.PostAsync($"api/boards/{BoardId}/members", new AddMemberRequest(_email ?? ""));
+        if (result.Succeeded)
+        {
+            _email = "";
+        }
+
+        await LoadAsync();
+        _error = result.Message;
+    }
+
+    private async Task RemoveAsync(Guid userId)
+    {
+        var result = await Api.DeleteAsync($"api/boards/{BoardId}/members/{userId}");
+        await LoadAsync();
+        _error = result.Message;
+    }
+}

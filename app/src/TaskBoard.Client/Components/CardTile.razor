@@ -1,0 +1,93 @@
+@using TaskBoard.Shared
+
+<div class="card" data-testid="card" data-card-title="@Card.Title" @onclick="() => OnOpen.InvokeAsync(Card)">
+    @* A Fluent menu loses its button when the element is moved, so it is made anew when the order changes. *@
+    <div class="card-move" @onclick:stopPropagation="true" @key="string.Join(',', Siblings)">
+        <FluentButton Id="@MenuId" Appearance="ButtonAppearance.Subtle" IconOnly="true" Size="ButtonSize.Small"
+                      IconStart="@(new Icons.Regular.Size16.ArrowSwap())" Title="@($"Move {Card.Title}")" />
+        <FluentMenu Trigger="@MenuId">
+            <FluentMenuList>
+                <FluentMenuItem Disabled="!CanStep(-1)" OnClick="() => StepAsync(-1)">Move up</FluentMenuItem>
+                <FluentMenuItem Disabled="!CanStep(1)" OnClick="() => StepAsync(1)">Move down</FluentMenuItem>
+                @foreach (var list in Board.Lists.Where(l => l.Id != Card.ListId))
+                {
+                    <FluentMenuItem @key="list.Id" OnClick="@(() => SendAsync(list.Id, null))">Move to @list.Name</FluentMenuItem>
+                }
+            </FluentMenuList>
+        </FluentMenu>
+    </div>
+    @if (Card.LabelIds.Count > 0)
+    {
+        <div class="labels">
+            @foreach (var id in Card.LabelIds)
+            {
+                if (Board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+                {
+                    <LabelChip @key="id" Label="label" />
+                }
+            }
+        </div>
+    }
+    <FluentButton @ref="_title" Appearance="ButtonAppearance.Transparent" Class="card-title">@Card.Title</FluentButton>
+    @if (Card.DueDate is not null || Card.Checklist.Count > 0 || Card.AssigneeIds.Count > 0)
+    {
+        <div class="card-facts">
+            @if (Card.DueDate is { } due)
+            {
+                var overdue = DueDates.IsOverdue(due, DateOnly.FromDateTime(DateTime.Now));
+                <span class="due @(overdue ? "overdue" : null)">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.CalendarLtr())" Color="Color.Custom" CustomColor="currentColor" />
+                    <span class="sr-only">Due </span>@DueDates.Short(due)@(overdue ? " overdue" : "")
+                </span>
+            }
+            @if (Card.Checklist.Count > 0)
+            {
+                var done = Card.Checklist.Count(i => i.Done);
+                <span class="progress @(done == Card.Checklist.Count ? "complete" : null)">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+                    <span class="sr-only">Checklist </span>@done of @Card.Checklist.Count
+                </span>
+            }
+            <span class="assignees">
+                @foreach (var id in Card.AssigneeIds)
+                {
+                    if (Board.Members.FirstOrDefault(m => m.UserId == id) is { } member)
+                    {
+                        <Avatar @key="id" Name="@member.Name" Class="avatar-card" />
+                    }
+                }
+            </span>
+        </div>
+    }
+</div>
+
+@code {
+    private FluentButton? _title;
+
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter] public EventCallback<CardDto> OnOpen { get; set; }
+    [Parameter] public EventCallback<CardMove> OnMove { get; set; }
+    [CascadingParameter] public FocusRequest? Focus { get; set; }
+
+    private string MenuId => $"move-{Card.Id}";
+
+    private IReadOnlyList<Guid> Siblings => Board.Lists.FirstOrDefault(l => l.Id == Card.ListId)?.Cards.Select(c => c.Id).ToList() ?? [];
+
+    private bool CanStep(int step) => CardOrder.TryStep(Siblings, Card.Id, step, out _);
+
+    private Task StepAsync(int step) =>
+        CardOrder.TryStep(Siblings, Card.Id, step, out var before) ? SendAsync(Card.ListId, before) : Task.CompletedTask;
+
+    private Task SendAsync(Guid listId, Guid? before) =>
+        OnMove.InvokeAsync(new CardMove(Card.Id, Card.ListId, listId, before, KeepFocus: true));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // A move can put the card in another list, which creates this component anew; focus follows the card.
+        if (_title is not null && Focus?.Take(Card.Id) == true)
+        {
+            await _title.Element.FocusAsync();
+        }
+    }
+}

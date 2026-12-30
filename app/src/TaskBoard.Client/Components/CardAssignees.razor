@@ -1,0 +1,42 @@
+@using TaskBoard.Shared
+
+<section class="side-section">
+    <h3>Assigned to</h3>
+    @foreach (var id in Selected)
+    {
+        if (Board.Members.FirstOrDefault(m => m.UserId == id) is { } member)
+        {
+            <div class="person" @key="id"><Avatar Name="@member.Name" /> <span>@member.Name</span></div>
+        }
+    }
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button" IconStart="@(new Icons.Regular.Size16.Add())"
+                  OnClick="() => _open = !_open" role="button" aria-expanded="@(_open ? "true" : "false")">Assign a member</FluentButton>
+    @if (_open)
+    {
+        <div class="picker" role="group" aria-label="Members of the board">
+            @foreach (var member in Board.Members)
+            {
+                <div class="picker-row" @key="member.UserId">
+                    <FluentCheckbox Value="Selected.Contains(member.UserId)" ValueChanged="@(on => Toggle(member.UserId, on))" AriaLabel="@member.Name" />
+                    <span>@member.Name</span>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public List<Guid> Selected { get; set; } = null!;
+
+    private bool _open;
+
+    private void Toggle(Guid id, bool on)
+    {
+        Selected.Remove(id);
+        if (on)
+        {
+            Selected.Add(id);
+        }
+    }
+}

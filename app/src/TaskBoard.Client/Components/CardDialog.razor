@@ -1,0 +1,153 @@
+@using System.Globalization
+@using TaskBoard.Shared
+@inject ApiClient Api
+
+<div class="card-dialog" data-testid="card-dialog" tabindex="-1" @ref="_container">
+    @if (_message is not null)
+    {
+        <div class="dialog-message" role="alert">
+            <span>@_message</span>
+            @if (_conflict)
+            {
+                <FluentButton OnClick="LoadAsync">Reload card</FluentButton>
+            }
+        </div>
+    }
+
+    @if (_card is not null && _board is not null)
+    {
+        <div class="dialog-columns">
+            <div class="dialog-main">
+                <FluentTextInput @bind-Value="_title" AriaLabel="Title" Class="dialog-title" MaxLength="@TextRules.CardTitle" Immediate="true" data-testid="card-dialog-title" />
+                <FluentTextArea @bind-Value="_description" Label="Description" MaxLength="@TextRules.Description" Immediate="true"
+                                Width="100%" Height="84px" Resize="TextAreaResize.Vertical" data-testid="card-dialog-description" />
+                <ChecklistEditor Items="_checklist" />
+            </div>
+            <div class="dialog-side">
+                <FluentSelect TOption="ListDto" TValue="Guid" Label="List" Items="_board.Lists" @bind-Value="_listId"
+                              OptionValue="@(list => list.Id)" OptionText="@(list => list.Name)" Width="100%" data-testid="card-dialog-list" />
+                <FluentDatePicker TValue="DateOnly?" @bind-Value="_due" Label="Due date" Culture="EnGb" Width="100%" />
+                <CardLabels Board="_board" Selected="_labels" OnLabelsChanged="ReloadBoardAsync" />
+                <CardAssignees Board="_board" Selected="_assignees" />
+            </div>
+        </div>
+    }
+
+    <div class="dialog-actions">
+        <FluentButton Appearance="ButtonAppearance.Transparent" Class="remove-card" Disabled="@(_card is null || _busy || _conflict)"
+                      OnClick="RemoveAsync" data-testid="card-dialog-remove">Remove card</FluentButton>
+        <span class="spacer"></span>
+        <FluentButton OnClick="CloseAsync">Cancel</FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@(_card is null || _busy || _conflict)" OnClick="SaveAsync" data-testid="card-dialog-save">Save</FluentButton>
+    </div>
+</div>
+
+@code {
+    private static readonly CultureInfo EnGb = CultureInfo.GetCultureInfo("en-GB");
+
+    [CascadingParameter] public IDialogInstance Dialog { get; set; } = null!;
+    [Parameter] public Guid BoardId { get; set; }
+    [Parameter] public Guid CardId { get; set; }
+
+    /// <summary>Refreshes the board behind the dialog when it turns out to be outdated.</summary>
+    [Parameter] public EventCallback BoardChanged { get; set; }
+
+    private BoardDto? _board;
+    private CardDto? _card;
+    private string _title = "";
+    private string _description = "";
+    private Guid _listId;
+    private DateOnly? _due;
+    private List<ChecklistRow> _checklist = [];
+    private List<Guid> _labels = [];
+    private List<Guid> _assignees = [];
+    private string? _message;
+    private bool _conflict;
+    private bool _busy;
+    private ElementReference _container;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Keyboard users start inside the dialog, without any field's text selected.
+        if (firstRender)
+        {
+            await _container.FocusAsync();
+        }
+    }
+
+    /// <summary>Reads the card and board afresh, dropping unsaved edits.</summary>
+    private async Task LoadAsync()
+    {
+        (_card, _message, _conflict) = (null, null, false);
+        var board = await Api.GetAsync<BoardDto>($"api/boards/{BoardId}");
+        var card = await Api.GetAsync<CardDto>($"api/cards/{CardId}");
+        if (board.Value is null || card.Value is null)
+        {
+            _message = card.Message ?? board.Message;
+            return;
+        }
+
+        _board = board.Value;
+        Show(card.Value);
+    }
+
+    // Only the board is read again, so that unsaved edits of the card stay.
+    private async Task ReloadBoardAsync()
+    {
+        _board = (await Api.GetAsync<BoardDto>($"api/boards/{BoardId}")).Value ?? _board;
+        await BoardChanged.InvokeAsync();
+    }
+
+    private void Show(CardDto card)
+    {
+        _card = card;
+        _title = card.Title;
+        _description = card.Description;
+        _listId = card.ListId;
+        _due = card.DueDate;
+        _labels = card.LabelIds.ToList();
+        _assignees = card.AssigneeIds.ToList();
+        _checklist = card.Checklist.Select(item => new ChecklistRow(item.Id, item.Text, item.Done)).ToList();
+    }
+
+    private SaveCardRequest Edited() => new(
+        _card!.Version, _listId, _title, _description, _due,
+        _checklist.Select(row => new ChecklistItemDto(row.Id, row.Text ?? "", row.Done)).ToList(),
+        _labels, _assignees);
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        var result = await Api.PutAsync($"api/cards/{CardId}", Edited());
+        _busy = false;
+        await HandleAsync(result);
+    }
+
+    private async Task RemoveAsync()
+    {
+        _busy = true;
+        var result = await Api.PostAsync($"api/cards/{CardId}/archive", new ArchiveCardRequest(_card!.Version));
+        _busy = false;
+        await HandleAsync(result);
+    }
+
+    private async Task HandleAsync(ApiResult result)
+    {
+        if (result.Succeeded)
+        {
+            await CloseAsync();
+            return;
+        }
+
+        _message = result.Message;
+        if (result.Status == ApiStatus.Conflict)
+        {
+            _conflict = true;
+            await BoardChanged.InvokeAsync();
+        }
+    }
+
+    private Task CloseAsync() => Dialog.CloseAsync();
+}

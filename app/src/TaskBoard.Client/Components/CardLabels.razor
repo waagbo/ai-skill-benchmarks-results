@@ -1,0 +1,94 @@
+@using TaskBoard.Shared
+@inject ApiClient Api
+
+<section class="side-section">
+    <h3>Labels</h3>
+    <div class="labels">
+        @foreach (var id in Selected)
+        {
+            if (Board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+            {
+                <LabelChip @key="id" Label="label" />
+            }
+        }
+    </div>
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button" IconStart="@(new Icons.Regular.Size16.Add())"
+                  OnClick="() => _open = !_open" role="button" aria-expanded="@(_open ? "true" : "false")">Add a label</FluentButton>
+    @if (_open)
+    {
+        <div class="picker" role="group" aria-label="Labels of the board">
+            @foreach (var label in Board.Labels)
+            {
+                <div class="picker-row" @key="label.Id">
+                    <FluentCheckbox Value="Selected.Contains(label.Id)" ValueChanged="@(on => Toggle(label.Id, on))" AriaLabel="@label.Name" />
+                    <LabelChip Label="label" />
+                    <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" Size="ButtonSize.Small" Class="edit-label"
+                                  IconStart="@(new Icons.Regular.Size16.Edit())" Title="@($"Rename label {label.Name}")" OnClick="() => Edit(label)" />
+                </div>
+            }
+
+            @if (_form is null)
+            {
+                <FluentButton OnClick="() => Edit(null)">New label</FluentButton>
+            }
+            else
+            {
+                <div class="label-form">
+                    <FluentTextInput @bind-Value="_form.Name" Label="Label name" MaxLength="@TextRules.LabelName" Immediate="true" Autofocus="true" />
+                    <FluentSelect TOption="LabelColor" TValue="LabelColor" Label="Colour" Items="Enum.GetValues<LabelColor>()" @bind-Value="_form.Color"
+                                  OptionValue="@(color => color)" OptionText="@(color => color.ToString())" Width="100%" />
+                    <p class="error" role="alert">@_error</p>
+                    <div class="form-actions">
+                        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SaveLabelAsync">Save label</FluentButton>
+                        <FluentButton OnClick="() => _form = null">Cancel</FluentButton>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public List<Guid> Selected { get; set; } = null!;
+
+    /// <summary>Raised after a label was added or renamed, which takes effect at once.</summary>
+    [Parameter] public EventCallback OnLabelsChanged { get; set; }
+
+    private bool _open;
+    private LabelForm? _form;
+    private string? _error;
+
+    private void Edit(LabelDto? label) =>
+        (_form, _error) = (new LabelForm { Id = label?.Id, Name = label?.Name ?? "", Color = label?.Color ?? LabelColor.Blue }, null);
+
+    private async Task SaveLabelAsync()
+    {
+        var request = new LabelRequest(_form!.Name ?? "", _form.Color);
+        var result = _form.Id is { } id
+            ? await Api.PutAsync($"api/labels/{id}", request)
+            : await Api.PostAsync($"api/boards/{Board.Id}/labels", request);
+        _error = result.Message;
+        if (result.Succeeded)
+        {
+            _form = null;
+            await OnLabelsChanged.InvokeAsync();
+        }
+    }
+
+    private sealed class LabelForm
+    {
+        public Guid? Id { get; init; }
+        public string? Name { get; set; }
+        public LabelColor Color { get; set; }
+    }
+
+    private void Toggle(Guid id, bool on)
+    {
+        Selected.Remove(id);
+        if (on)
+        {
+            Selected.Add(id);
+        }
+    }
+}

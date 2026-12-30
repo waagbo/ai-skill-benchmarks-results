@@ -1,0 +1,140 @@
+@using TaskBoard.Shared
+
+@inject ApiClient Api
+
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+    <header class="list-header">
+        @if (_renaming)
+        {
+            <form class="rename-form" @onsubmit="RenameAsync" @onsubmit:preventDefault>
+                <FluentTextInput @bind-Value="_name" AriaLabel="List name" MaxLength="@TextRules.ListName" Immediate="true" Autofocus="true" />
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Save</FluentButton>
+                <FluentButton OnClick="() => _renaming = false">Cancel</FluentButton>
+            </form>
+        }
+        else
+        {
+            <h2>@List.Name <span class="count">@CardCount</span></h2>
+            @* A Fluent menu loses its button when the element is moved, so it is made anew when the order changes. *@
+            <div class="list-actions" @key="string.Join(',', Board.Lists.Select(l => l.Id))">
+                <FluentButton Id="@MenuId" Appearance="ButtonAppearance.Subtle" IconOnly="true" Size="ButtonSize.Small"
+                              IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" Title="@($"Actions for {List.Name}")" />
+                <FluentMenu Trigger="@MenuId">
+                    <FluentMenuList>
+                        <FluentMenuItem OnClick="StartRenaming">Rename</FluentMenuItem>
+                        <FluentMenuItem Disabled="Index == 0" OnClick="() => ShiftAsync(-1)">Move left</FluentMenuItem>
+                        <FluentMenuItem Disabled="Index == Board.Lists.Count - 1" OnClick="() => ShiftAsync(1)">Move right</FluentMenuItem>
+                        <FluentMenuItem Disabled="!ListRules.CanRemove(CardCount)" OnClick="RemoveAsync">
+                            @(ListRules.CanRemove(CardCount) ? "Remove list" : "Remove list (only when it has no cards)")
+                        </FluentMenuItem>
+                    </FluentMenuList>
+                </FluentMenu>
+            </div>
+        }
+    </header>
+    <FluentDragContainer TItem="DragItem" Group="DragGroup" OnDragStart="@(e => _ = Drag.Start(e.Source.Item))"
+                         OnDragEnter="@(e => Drag.Enter(e.Target.Item))" OnDragEnd="@(_ => Drag.End())" OnDropEnd="DropAsync">
+        <div class="cards">
+            @foreach (var card in List.Cards)
+            {
+                var item = new DragItem(List.Id, card.Id);
+                <FluentDropZone @key="card.Id" TItem="DragItem" Item="item" Draggable="true" Droppable="true" StopPropagation="true">
+                    <div class="drop-zone @(Drag.Source == item ? "dragged" : null)">
+                        @if (Drag.Over == item && !Drag.IsBelow(List, card.Id))
+                        {
+                            <div class="placeholder"></div>
+                        }
+                        <CardTile Card="card" Board="Board" OnMove="OnMove" OnOpen="OnOpen" />
+                        @if (Drag.Over == item && Drag.IsBelow(List, card.Id))
+                        {
+                            <div class="placeholder"></div>
+                        }
+                    </div>
+                </FluentDropZone>
+            }
+            @{ var end = new DragItem(List.Id, null); }
+            <FluentDropZone @key="List.Id" TItem="DragItem" Item="end" Draggable="false" Droppable="true" StopPropagation="true">
+                <div class="list-end @(List.Cards.Count == 0 ? "empty" : null) @(Drag.Over == end ? "placeholder" : null)"></div>
+            </FluentDropZone>
+        </div>
+    </FluentDragContainer>
+    @if (_adding)
+    {
+        <form class="add-card-form" @onsubmit="AddCardAsync" @onsubmit:preventDefault>
+            <FluentTextInput @bind-Value="_title" AriaLabel="Card title" Placeholder="Card title" MaxLength="@TextRules.CardTitle"
+                             Immediate="true" Autofocus="true" data-testid="card-title-input" />
+            <div class="form-actions">
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="card-add-submit">Add card</FluentButton>
+                <FluentButton OnClick="() => _adding = false">Cancel</FluentButton>
+            </div>
+        </form>
+    }
+    else
+    {
+        <FluentButton Appearance="ButtonAppearance.Subtle" Class="add-card" IconStart="@(new Icons.Regular.Size16.Add())"
+                      OnClick="StartAdding" data-testid="card-add">Add a card</FluentButton>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ListDto List { get; set; } = null!;
+
+    /// <summary>All cards of the list, including those the filter hides from <see cref="List"/>.</summary>
+    [Parameter, EditorRequired] public int CardCount { get; set; }
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter] public EventCallback<CardMove> OnMove { get; set; }
+
+    [Parameter, EditorRequired] public FluentDragGroup<DragItem> DragGroup { get; set; } = null!;
+    [Parameter, EditorRequired] public DragState Drag { get; set; } = null!;
+
+    /// <summary>Called after a change on the server, with a message when it was refused.</summary>
+    [Parameter] public EventCallback<string?> OnChanged { get; set; }
+    [Parameter] public EventCallback<CardDto> OnOpen { get; set; }
+
+    private bool _adding;
+    private bool _renaming;
+    private string? _title;
+    private string? _name;
+
+    private string MenuId => $"list-menu-{List.Id}";
+
+    private void StartAdding() => (_adding, _title) = (true, null);
+
+    private void StartRenaming() => (_renaming, _name) = (true, List.Name);
+
+    private async Task AddCardAsync()
+    {
+        var result = await Api.PostAsync($"api/lists/{List.Id}/cards", new AddCardRequest(_title ?? ""));
+        _adding = result.Status == ApiStatus.Invalid;
+        await OnChanged.InvokeAsync(result.Message);
+    }
+
+    private async Task RenameAsync()
+    {
+        var result = await Api.PutAsync($"api/lists/{List.Id}", new ListNameRequest(_name ?? ""));
+        _renaming = result.Status == ApiStatus.Invalid;
+        await OnChanged.InvokeAsync(result.Message);
+    }
+
+    private int Index => Board.Lists.ToList().FindIndex(l => l.Id == List.Id);
+
+    private async Task ShiftAsync(int step) =>
+        await OnChanged.InvokeAsync((await Api.PostAsync($"api/lists/{List.Id}/shift", new ShiftListRequest(step))).Message);
+
+    private async Task RemoveAsync() =>
+        await OnChanged.InvokeAsync((await Api.DeleteAsync($"api/lists/{List.Id}")).Message);
+
+    private async Task DropAsync(FluentDragEventArgs<DragItem> args)
+    {
+        var (source, target) = (args.Source.Item, args.Target.Item);
+        Drag.End();
+        if (source?.CardId is not { } cardId || target is null || source == target
+            || Board.Lists.FirstOrDefault(l => l.Id == target.ListId) is not { } list)
+        {
+            return;
+        }
+
+        var before = CardOrder.AnchorForDrop(list.Cards.Select(c => c.Id).ToList(), cardId, target.CardId);
+        await OnMove.InvokeAsync(new CardMove(cardId, source.ListId, target.ListId, before));
+    }
+}

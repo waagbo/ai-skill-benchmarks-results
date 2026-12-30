@@ -1,0 +1,43 @@
+@page "/sign-in"
+@layout TaskBoard.Client.Layout.EmptyLayout
+@using TaskBoard.Shared
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<div class="sign-in">
+    <h1>Task board</h1>
+    <form @onsubmit="SignInAsync" @onsubmit:preventDefault>
+        <FluentTextInput @bind-Value="_email" Label="Email" TextInputType="TextInputType.Email" AutoComplete="username"
+                         Immediate="true" Autofocus="true" data-testid="login-email" />
+        <FluentTextInput @bind-Value="_password" Label="Password" TextInputType="TextInputType.Password" AutoComplete="current-password"
+                         Immediate="true" data-testid="login-password" />
+        <p class="error" role="alert">@_error</p>
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="login-submit">Sign in</FluentButton>
+    </form>
+</div>
+
+@code {
+    private string? _email;
+    private string? _password;
+    private string? _error;
+    private bool _busy;
+
+    private async Task SignInAsync()
+    {
+        _busy = true;
+        _error = null;
+        var result = await Api.PostAsync("api/auth/sign-in", new SignInRequest(_email ?? "", _password ?? ""));
+        _busy = false;
+
+        if (result.Succeeded)
+        {
+            Navigation.NavigateTo("");
+        }
+        else
+        {
+            _error = result.Message;
+        }
+    }
+}

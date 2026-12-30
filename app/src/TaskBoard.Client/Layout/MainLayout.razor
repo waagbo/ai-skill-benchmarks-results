@@ -1,0 +1,35 @@
+@inherits LayoutComponentBase
+@using TaskBoard.Shared
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+@if (_user is not null)
+{
+    <header class="app-header">
+        <FluentAnchorButton Class="app-name" Appearance="ButtonAppearance.Transparent" Href=""
+                            IconStart="@(new Icons.Regular.Size20.BoardSplit().WithColor("white"))">Task board</FluentAnchorButton>
+        <div class="app-user">
+            <Avatar Name="@_user.Name" Class="avatar-header" />
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="sign-out" OnClick="SignOutAsync" data-testid="logout">Sign out</FluentButton>
+        </div>
+    </header>
+    <main>
+        <CascadingValue Value="_user">@Body</CascadingValue>
+    </main>
+}
+
+@code {
+    private UserDto? _user;
+
+    protected override async Task OnInitializedAsync() =>
+        _user = (await Api.GetAsync<UserDto>("api/auth/me")).Value;
+
+    private async Task SignOutAsync()
+    {
+        if ((await Api.PostAsync("api/auth/sign-out")).Succeeded)
+        {
+            // A full reload drops everything the client holds in memory.
+            Navigation.NavigateTo("sign-in", forceLoad: true);
+        }
+    }
+}
