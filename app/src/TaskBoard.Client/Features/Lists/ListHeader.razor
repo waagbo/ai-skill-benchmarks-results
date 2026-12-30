@@ -1,0 +1,91 @@
+@using System.Net
+@inject HttpClient Http
+
+<header>
+    @if (_renaming)
+    {
+        <ListNameForm Label="List name" SubmitText="Save" InitialName="@List.Name" InputTestId="list-rename-input"
+                      SubmitTestId="list-rename-submit" Save="Rename" OnClose="() => _renaming = false" />
+    }
+    else
+    {
+        <h2>@List.Name</h2>
+        <span class="count">@List.Cards.Count(Filter.Matches)</span>
+        <span class="spacer"></span>
+        @* A menu loses its link to the button when the List changes place, so a moved List gets a new one. *@
+        <div @key="Index">
+            <FluentButton Id="@MenuButtonId" Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                          IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" Title="@($"Actions for list {List.Name}")" />
+            <FluentMenu Trigger="@MenuButtonId">
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="() => _renaming = true">Rename</FluentMenuItem>
+                    <FluentMenuItem Disabled="Index == 0" OnClick="() => Move(ListDirection.Left)">Move left</FluentMenuItem>
+                    <FluentMenuItem Disabled="Index == State.Board.Lists.Count - 1" OnClick="() => Move(ListDirection.Right)">Move right</FluentMenuItem>
+                    <FluentMenuItem OnClick="Remove" data-testid="list-remove">Remove list</FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        </div>
+    }
+</header>
+<ErrorBar Message="@_message" />
+
+@code {
+    private bool _renaming;
+    private string? _message;
+
+    [CascadingParameter]
+    private BoardState State { get; set; } = null!;
+
+    [CascadingParameter]
+    private CardFilter Filter { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ListInfo List { get; set; } = null!;
+
+    private string MenuButtonId => $"list-menu-{List.Id}-{Index}";
+
+    private string ListUrl => $"api/boards/{State.Board.Id}/lists/{List.Id}";
+
+    private int Index => State.Board.Lists.TakeWhile(l => l.Id != List.Id).Count();
+
+    private async Task Rename(string name)
+    {
+        var response = await Http.PutAsJsonAsync($"{ListUrl}/name", new ListNameRequest(name));
+        response.EnsureSuccessStatusCode();
+        _message = null;
+        await State.ReloadAsync();
+    }
+
+    private async Task Move(ListDirection direction)
+    {
+        try
+        {
+            var response = await Http.PostAsJsonAsync($"{ListUrl}/move", new MoveListRequest(direction));
+            response.EnsureSuccessStatusCode();
+            _message = null;
+            await State.ReloadAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The list could not be moved. Try again.";
+        }
+    }
+
+    private async Task Remove()
+    {
+        try
+        {
+            var response = await Http.DeleteAsync(ListUrl);
+            var refused = response.StatusCode == HttpStatusCode.Conflict;
+            if (!refused)
+                response.EnsureSuccessStatusCode();
+            _message = refused ? (await ApiProblem.ReadAsync(response))?.Title : null;
+            // Also after a refusal: the Cards in the way may be new to this page.
+            await State.ReloadAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The list could not be removed. Try again.";
+        }
+    }
+}

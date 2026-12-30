@@ -1,0 +1,70 @@
+@* The name field of a List, for adding and renaming. *@
+
+<form @onsubmit="Submit" @onsubmit:preventDefault @onkeydown="CloseOnEscape" novalidate>
+    <FluentTextInput @bind-Value="_name" Immediate="true" Label="@Label" Autofocus="true" Autocomplete="off"
+                     MaxLength="ListName.MaxLength" data-testid="@InputTestId" />
+    <ErrorBar Message="@_message" />
+    <div class="actions">
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="@SubmitTestId">
+            @SubmitText
+        </FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="() => OnClose.InvokeAsync()">Cancel</FluentButton>
+    </div>
+</form>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string SubmitText { get; set; } = "";
+
+    [Parameter]
+    public string InitialName { get; set; } = "";
+
+    [Parameter]
+    public string? InputTestId { get; set; }
+
+    [Parameter]
+    public string? SubmitTestId { get; set; }
+
+    /// <summary>Sends a usable name to the server. An <see cref="HttpRequestException"/> keeps the form open.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, Task> Save { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private string _name = "";
+    private string? _message;
+    private bool _busy;
+
+    protected override void OnInitialized() => _name = InitialName;
+
+    private async Task Submit()
+    {
+        if (_busy)
+            return;
+
+        _message = ListName.Error(_name);
+        if (_message is not null)
+            return;
+
+        _busy = true;
+        try
+        {
+            await Save(_name);
+            await OnClose.InvokeAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The list could not be saved. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task CloseOnEscape(KeyboardEventArgs e) => e.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+}

@@ -1,0 +1,61 @@
+@inject HttpClient Http
+
+@if (!_open)
+{
+    <FluentButton IconStart="@(new Icons.Regular.Size20.Add())" OnClick="() => _open = true" data-testid="board-create">
+        Create board
+    </FluentButton>
+}
+else
+{
+    <form @onsubmit="Create" @onsubmit:preventDefault novalidate>
+        <FluentTextInput @bind-Value="_name" Immediate="true" Label="Board name" Autofocus="true" Autocomplete="off"
+                         MaxLength="BoardName.MaxLength" data-testid="board-name-input" />
+        <ErrorBar Message="@_message" />
+        <div class="actions">
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="board-create-submit">
+                Create
+            </FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Close">Cancel</FluentButton>
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter]
+    public EventCallback OnCreated { get; set; }
+
+    private bool _open;
+    private bool _busy;
+    private string _name = "";
+    private string? _message;
+
+    private async Task Create()
+    {
+        if (_busy)
+            return;
+
+        _message = BoardName.Error(_name);
+        if (_message is not null)
+            return;
+
+        _busy = true;
+        try
+        {
+            var response = await Http.PostAsJsonAsync("api/boards", new CreateBoardRequest(_name));
+            response.EnsureSuccessStatusCode();
+            Close();
+            await OnCreated.InvokeAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The board could not be created. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Close() => (_open, _name, _message) = (false, "", null);
+}

@@ -1,0 +1,65 @@
+@page "/sign-in"
+@attribute [AllowAnonymous]
+@inject Session Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in - Task board</PageTitle>
+
+<div class="sign-in">
+    <FluentCard>
+        <form @onsubmit="SignIn" @onsubmit:preventDefault novalidate>
+            <h1 tabindex="-1">Sign in</h1>
+            <ErrorBar Message="@_message" />
+            <FluentTextInput @bind-Value="_email" Immediate="true" Label="Email" TextInputType="TextInputType.Email"
+                             Autofocus="true" Autocomplete="username" data-testid="login-email" />
+            <FluentTextInput @bind-Value="_password" Immediate="true" Label="Password" TextInputType="TextInputType.Password"
+                             Autocomplete="current-password" data-testid="login-password" />
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="login-submit">
+                Sign in
+            </FluentButton>
+        </form>
+    </FluentCard>
+</div>
+
+@code {
+    private string _email = "";
+    private string _password = "";
+    private string? _message;
+    private bool _busy;
+
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Session.GetUserAsync() is not null)
+            GoOn();
+    }
+
+    private async Task SignIn()
+    {
+        if (_busy)
+            return;
+
+        (_busy, _message) = (true, null);
+        try
+        {
+            if (await Session.SignInAsync(_email.Trim(), _password))
+                GoOn();
+            else
+                _message = "Sign-in failed. Check your email and password. After several failed attempts you have to wait a minute.";
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The server could not be reached. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // Only addresses within the application are followed.
+    private void GoOn() => Navigation.NavigateTo(
+        ReturnUrl is ['/', .. var path] && !path.StartsWith('/') && !path.StartsWith('\\') ? path : "", replace: true);
+}

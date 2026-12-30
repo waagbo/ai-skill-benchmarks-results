@@ -1,0 +1,48 @@
+@* The Checklist in the card dialog. It changes Fields.Checklist; the dialog saves it. *@
+
+<section class="checklist" aria-label="Checklist">
+    <div class="head">
+        <h3>Checklist</h3>
+        @if (Progress is { } count)
+        {
+            <span data-testid="card-dialog-checklist-count">@count</span>
+        }
+    </div>
+
+    @if (Progress is { } progress)
+    {
+        <FluentProgressBar Min="0" Max="progress.Total" Value="progress.Done" Thickness="ProgressThickness.Large"
+                           aria-label="Checklist progress" data-testid="card-dialog-checklist-progress" />
+    }
+
+    <ul>
+        @foreach (var item in Fields.Checklist)
+        {
+            <li @key="item" class="@(item.Done ? "done" : null)" data-testid="checklist-item">
+                <FluentCheckbox @bind-Value="item.Done" aria-label="@($"Done: {item.Text}")" data-testid="checklist-item-done" />
+                <FluentTextInput @bind-Value="item.Text" Immediate="true" Autofocus="@(item == _added)" Class="item-text"
+                                 MaxLength="ChecklistItemFields.MaxLength" Autocomplete="off" Placeholder="What needs to be done?"
+                                 aria-label="Checklist item" data-testid="checklist-item-text" />
+                <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" Title="@($"Remove item: {item.Text}")"
+                              IconStart="@(new Icons.Regular.Size16.Dismiss())" OnClick="() => Fields.Checklist.Remove(item)"
+                              data-testid="checklist-item-remove" />
+            </li>
+        }
+    </ul>
+
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="add" IconStart="@(new Icons.Regular.Size20.Add())"
+                  OnClick="Add" data-testid="checklist-add">
+        Add an item
+    </FluentButton>
+</section>
+
+@code {
+    private ChecklistItemFields? _added;
+
+    [Parameter, EditorRequired]
+    public CardFields Fields { get; set; } = null!;
+
+    private ChecklistProgress? Progress => ChecklistProgress.Of([.. Fields.Checklist.Select(i => i.Done)]);
+
+    private void Add() => Fields.Checklist.Add(_added = new ChecklistItemFields());
+}

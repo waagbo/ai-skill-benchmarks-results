@@ -1,0 +1,153 @@
+@using System.Net
+@implements IDisposable
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<FluentDialogBody>
+    <TitleTemplate>Archived cards</TitleTemplate>
+    <ChildContent>
+        <div data-testid="archived-cards">
+            <ErrorBar Message="@_message" />
+            @if (_cards is null)
+            {
+                @if (_message is null)
+                {
+                    <p>Loading…</p>
+                }
+            }
+            else if (_cards.Length == 0)
+            {
+                <p>No archived cards.</p>
+            }
+            else
+            {
+                <ul>
+                    @foreach (var card in _cards)
+                    {
+                        <li @key="card.Id" data-testid="archived-card">
+                            <div class="card-name">
+                                <span>@card.Title</span>
+                                <span class="list-name">in @card.ListName@(card.ListRemoved ? " (removed)" : "")</span>
+                            </div>
+                            <FluentButton OnClick="() => Restore(card)" Disabled="_busy" Title="@($"Restore {card.Title}")"
+                                          data-testid="archived-card-restore">
+                                Restore
+                            </FluentButton>
+                            @if (_choosingFor == card.Id)
+                            {
+                                <div class="choose">
+                                    @if (State.Board.Lists.Count == 0)
+                                    {
+                                        <p role="alert">This board has no lists. Add a list, then restore the card.</p>
+                                    }
+                                    else
+                                    {
+                                        <FluentSelect TOption="ListInfo" TValue="Guid" @bind-Value="_chosen" Items="State.Board.Lists"
+                                                      OptionValue="@(l => l.Id)" OptionText="@(l => l.Name)" Label="Restore to list"
+                                                      data-testid="archived-card-list" />
+                                        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="() => RestoreTo(card, _chosen)"
+                                                      Disabled="@(_busy || _chosen == Guid.Empty)" data-testid="archived-card-restore-confirm">
+                                            Restore to this list
+                                        </FluentButton>
+                                    }
+                                </div>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="() => Dialog.CancelAsync()">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private ArchivedCard[]? _cards;
+    private string? _message;
+    private bool _busy;
+
+    /// <summary>The card whose List has been removed and for which another is being chosen.</summary>
+    private Guid? _choosingFor;
+    private Guid _chosen;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public BoardState State { get; set; } = null!;
+
+    private string Url => $"api/boards/{State.Board.Id}/cards";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += CloseOnNavigation;
+        try
+        {
+            await Load();
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The archived cards could not be loaded. Close this and try again.";
+        }
+    }
+
+    private async Task Load() => _cards = await Http.GetFromJsonAsync<ArchivedCard[]>($"{Url}/archived");
+
+    private Task Restore(ArchivedCard card) =>
+        card.ListRemoved ? ChooseList(card) : RestoreTo(card, null);
+
+    private async Task ChooseList(ArchivedCard card)
+    {
+        (_choosingFor, _chosen, _message) = (card.Id, Guid.Empty, null);
+        try
+        {
+            // The Lists may have changed since the page was loaded.
+            await State.ReloadAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The lists could not be loaded. Try again.";
+        }
+    }
+
+    private async Task RestoreTo(ArchivedCard card, Guid? listId)
+    {
+        if (_busy)
+            return;
+
+        (_busy, _message) = (true, null);
+        try
+        {
+            var response = await Http.PostAsJsonAsync($"{Url}/{card.Id}/restore", new RestoreCardRequest(listId));
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                // A List was removed since this was loaded: show what there is now, and ask again.
+                _message = (await ApiProblem.ReadAsync(response))?.Title;
+                _chosen = Guid.Empty;
+                _choosingFor = card.Id;
+            }
+            else
+            {
+                response.EnsureSuccessStatusCode();
+                _choosingFor = null;
+            }
+
+            await State.ReloadAsync();
+            await Load();
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The card could not be restored. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void CloseOnNavigation(object? sender, LocationChangedEventArgs e) => _ = Dialog.CancelAsync();
+
+    public void Dispose() => Navigation.LocationChanged -= CloseOnNavigation;
+}

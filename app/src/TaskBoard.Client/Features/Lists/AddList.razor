@@ -1,0 +1,30 @@
+@inject HttpClient Http
+
+<div class="add-list @(_open ? "open" : "")">
+    @if (!_open)
+    {
+        <FluentButton Appearance="ButtonAppearance.Transparent" IconStart="@(new Icons.Regular.Size20.Add())"
+                      OnClick="() => _open = true" data-testid="list-add">
+            Add a list
+        </FluentButton>
+    }
+    else
+    {
+        <ListNameForm Label="List name" SubmitText="Add list" InputTestId="list-name-input" SubmitTestId="list-add-submit"
+                      Save="Add" OnClose="() => _open = false" />
+    }
+</div>
+
+@code {
+    private bool _open;
+
+    [CascadingParameter]
+    private BoardState State { get; set; } = null!;
+
+    private async Task Add(string name)
+    {
+        var response = await Http.PostAsJsonAsync($"api/boards/{State.Board.Id}/lists", new ListNameRequest(name));
+        response.EnsureSuccessStatusCode();
+        await State.ReloadAsync();
+    }
+}

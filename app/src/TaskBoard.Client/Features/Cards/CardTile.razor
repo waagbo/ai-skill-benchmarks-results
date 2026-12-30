@@ -1,0 +1,45 @@
+@inject IDialogService Dialogs
+
+@* The wrapper gives the styles for the FluentCard something to hang on. *@
+<div class="tile">
+<FluentCard Class="card-tile" OnClick="Open" data-testid="card" data-card-title="@Card.Title">
+    @* Labels above the title *@
+    <CardLabelChips LabelIds="Card.LabelIds" />
+
+    <span class="title">@Card.Title</span>
+
+    <div class="meta">
+        @* Due date *@
+        <CardDueDate Due="Card.DueDate" />
+
+        @* Checklist progress *@
+        <ChecklistBadge Progress="Card.Checklist" />
+
+        @* Assignees *@
+        <CardAssignees AssigneeIds="Card.AssigneeIds" />
+    </div>
+</FluentCard>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public CardSummary Card { get; set; } = null!;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = null!;
+
+    private async Task Open()
+    {
+        // Kept here because this tile is gone if the Card is moved.
+        var state = State;
+        await Dialogs.ShowDialogAsync<CardDialog>(options =>
+        {
+            options.Parameters.Add(nameof(CardDialog.State), state);
+            options.Parameters.Add(nameof(CardDialog.CardId), Card.Id);
+            options.Width = "min(780px, 95vw)";
+        });
+
+        // Also after Cancel: some things in the dialog take effect at once.
+        await state.ReloadAsync();
+    }
+}

@@ -1,0 +1,50 @@
+@* "Assigned to" in the card dialog. It changes Fields.AssigneeIds; the dialog saves them. *@
+
+<section class="assigned" aria-labelledby="assigned-heading">
+    <h3 id="assigned-heading">Assigned to</h3>
+
+    @if (Assigned.Any())
+    {
+        <ul>
+            @foreach (var member in Assigned)
+            {
+                <li @key="member.UserId">
+                    <MemberAvatar Name="@member.Name" Class="small" />
+                    <span class="name">@member.Name</span>
+                    <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" IconStart="@(new Icons.Regular.Size16.Dismiss())"
+                                  Title="@($"Unassign {member.Name}")" OnClick="() => Fields.AssigneeIds.Remove(member.UserId)" />
+                </li>
+            }
+        </ul>
+    }
+
+    @if (Unassigned.Any())
+    {
+        <FluentButton Id="assign-member" Class="assign" Appearance="ButtonAppearance.Transparent"
+                      IconStart="@(new Icons.Regular.Size20.Add())">
+            Assign a member
+        </FluentButton>
+        <FluentMenu Trigger="assign-member">
+            <FluentMenuList>
+                @foreach (var member in Unassigned)
+                {
+                    <FluentMenuItem @key="member.UserId" OnClick="() => Fields.AssigneeIds.Add(member.UserId)">
+                        @member.Name
+                    </FluentMenuItem>
+                }
+            </FluentMenuList>
+        </FluentMenu>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public CardFields Fields { get; set; } = null!;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = null!;
+
+    private IEnumerable<MemberInfo> Assigned => State.Board.Members.Where(m => Fields.AssigneeIds.Contains(m.UserId));
+
+    private IEnumerable<MemberInfo> Unassigned => State.Board.Members.Where(m => !Fields.AssigneeIds.Contains(m.UserId));
+}

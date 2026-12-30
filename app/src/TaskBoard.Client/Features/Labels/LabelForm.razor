@@ -1,0 +1,86 @@
+@inject HttpClient Http
+
+@* Adds a Label to the Board, or renames one when Label is given. It takes effect at once, whether or not
+   the card dialog is saved. *@
+
+<form class="label-form" @onsubmit="Submit" @onsubmit:preventDefault novalidate>
+    <FluentTextInput @bind-Value="_name" Immediate="true" Label="@(Label is null ? "New label name" : "Label name")"
+                     Autofocus="true" Autocomplete="off" MaxLength="LabelName.MaxLength" data-testid="label-name-input" />
+    @if (Label is null)
+    {
+        <FluentSelect TOption="LabelColor" TValue="LabelColor" @bind-Value="_color" Items="Enum.GetValues<LabelColor>()"
+                      OptionValue="@(c => c)" OptionText="@(c => c.ToString())" Label="Colour" data-testid="label-color" />
+        @if (!string.IsNullOrWhiteSpace(_name))
+        {
+            <div><LabelChip Label="new LabelInfo(Guid.Empty, _name, _color)" /></div>
+        }
+    }
+    <ErrorBar Message="@_message" />
+    <div class="buttons">
+        <FluentButton Type="ButtonType.Submit" Disabled="_busy" data-testid="label-submit">
+            @(Label is null ? "Create label" : "Rename")
+        </FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="() => OnClose.InvokeAsync()">Cancel</FluentButton>
+    </div>
+</form>
+
+@code {
+    private string _name = "";
+    private LabelColor _color;
+    private string? _message;
+    private bool _busy;
+
+    [Parameter]
+    public LabelInfo? Label { get; set; }
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = null!;
+
+    /// <summary>The new Label, once the Board shows it.</summary>
+    [Parameter]
+    public EventCallback<LabelInfo> OnAdded { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    protected override void OnInitialized() => _name = Label?.Name ?? "";
+
+    private async Task Submit()
+    {
+        if (_busy)
+            return;
+
+        _message = LabelName.Error(_name);
+        if (_message is not null)
+            return;
+
+        _busy = true;
+        try
+        {
+            var url = $"api/boards/{State.Board.Id}/labels";
+            var response = Label is null
+                ? await Http.PostAsJsonAsync(url, new AddLabelRequest(_name, _color))
+                : await Http.PutAsJsonAsync($"{url}/{Label.Id}/name", new RenameLabelRequest(_name));
+            if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
+            {
+                _message = (await ApiProblem.ReadAsync(response))?.FirstError ?? "The label could not be saved.";
+                return;
+            }
+
+            response.EnsureSuccessStatusCode();
+            var added = Label is null ? await response.Content.ReadFromJsonAsync<LabelInfo>() : null;
+            await State.ReloadAsync();
+            if (added is not null)
+                await OnAdded.InvokeAsync(added);
+            await OnClose.InvokeAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The label could not be saved. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

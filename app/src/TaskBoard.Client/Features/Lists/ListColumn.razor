@@ -1,0 +1,35 @@
+<ListDropZone ListId="List.Id">
+    <section class="list" aria-label="@List.Name" data-testid="list" data-list-name="@List.Name">
+        <ListHeader List="List" />
+        @if (Shown.Count > 0)
+        {
+            <ul>
+                @foreach (var card in Shown)
+                {
+                    <li @key="card.Id">
+                        <CardDropZone ListId="List.Id" CardId="card.Id"><CardTile Card="card" /></CardDropZone>
+                    </li>
+                }
+            </ul>
+        }
+        @if (Drag.Landing is { Zone.CardId: null } landing && landing.Zone.ListId == List.Id)
+        {
+            <div class="bottom"><LandingPlace /></div>
+        }
+        <AddCard ListId="List.Id" />
+    </section>
+</ListDropZone>
+
+@code {
+    [CascadingParameter]
+    public CardDrag Drag { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ListInfo List { get; set; } = null!;
+
+    [CascadingParameter]
+    public CardFilter Filter { get; set; } = null!;
+
+    // Dragging still goes by all the Cards of the List, so a drop lands next to the Card under the pointer.
+    private List<CardSummary> Shown => [.. List.Cards.Where(Filter.Matches)];
+}

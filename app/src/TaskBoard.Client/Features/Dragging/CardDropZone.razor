@@ -1,0 +1,35 @@
+@* A Card that can be dragged and dropped on. The landing place is part of the zone of the Card under the
+   pointer, so that the pointer stays on the same zone when the place appears beneath it. *@
+<FluentDropZone TItem="DragItem" Item="Item" Draggable="@(!Drag.Busy)" Droppable="true" StopPropagation="true">
+    <div class="@(Drag.Source == Item ? "slot dragged" : "slot")">
+        @if (Landing is { Behind: false })
+        {
+            <LandingPlace />
+        }
+        <div class="content">
+            @ChildContent
+        </div>
+        @if (Landing is { Behind: true })
+        {
+            <LandingPlace />
+        }
+    </div>
+</FluentDropZone>
+
+@code {
+    [CascadingParameter]
+    public CardDrag Drag { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Guid ListId { get; set; }
+
+    [Parameter, EditorRequired]
+    public Guid CardId { get; set; }
+
+    [Parameter, EditorRequired]
+    public RenderFragment ChildContent { get; set; } = null!;
+
+    private DragItem Item => new(ListId, CardId);
+
+    private Landing<Guid>? Landing => Drag.Landing?.Zone == Item ? Drag.Landing.Place : null;
+}

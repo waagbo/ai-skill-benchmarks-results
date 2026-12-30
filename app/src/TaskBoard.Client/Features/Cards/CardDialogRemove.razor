@@ -1,0 +1,48 @@
+@inject HttpClient Http
+
+@* "Remove card": archives the Card at once, without asking, and closes the dialog. *@
+<div class="remove-card">
+    <FluentButton Appearance="ButtonAppearance.Transparent" OnClick="Remove" Disabled="_busy" data-testid="card-dialog-remove">
+        Remove card
+    </FluentButton>
+    @if (_failed)
+    {
+        <span role="alert">The card could not be removed. Try again.</span>
+    }
+</div>
+
+@code {
+    private bool _busy;
+    private bool _failed;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = null!;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Guid CardId { get; set; }
+
+    private async Task Remove()
+    {
+        if (_busy)
+            return;
+
+        (_busy, _failed) = (true, false);
+        try
+        {
+            var response = await Http.PostAsync($"api/boards/{State.Board.Id}/cards/{CardId}/archive", null);
+            response.EnsureSuccessStatusCode();
+            await Dialog.CloseAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

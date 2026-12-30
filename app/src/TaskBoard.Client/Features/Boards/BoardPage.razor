@@ -1,0 +1,62 @@
+@page "/boards/{BoardId:guid}"
+@inject HttpClient Http
+
+<PageTitle>@(_state?.Board.Name ?? "Board") - Task board</PageTitle>
+
+@if (_notFound)
+{
+    <div class="message">
+        <h1 tabindex="-1">Board not found</h1>
+        <p><FluentLink Href="/" Inline="true">Go to your boards</FluentLink>.</p>
+    </div>
+}
+else if (_state is null)
+{
+    <p class="loading">Loading…</p>
+}
+else
+{
+    <CascadingValue Value="_state">
+        <BoardHeader Board="_state.Board" @bind-Filter="_filter" />
+        <CascadingValue Value="_filter">
+            <BoardLists Lists="_state.Board.Lists" />
+        </CascadingValue>
+    </CascadingValue>
+}
+
+@code {
+    private BoardState? _state;
+    private bool _notFound;
+
+    // Only here, so that it is gone on the next visit.
+    private CardFilter _filter = new();
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    protected override Task OnParametersSetAsync()
+    {
+        (_state, _notFound, _filter) = (null, false, new());
+        return Load();
+    }
+
+    private async Task Load()
+    {
+        var response = await Http.GetAsync($"api/boards/{BoardId}");
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            (_state, _notFound) = (null, true);
+        }
+        else
+        {
+            response.EnsureSuccessStatusCode();
+            var board = (await response.Content.ReadFromJsonAsync<BoardDetails>())!;
+            if (_state?.Board.Id == board.Id)
+                _state.Board = board;
+            else
+                _state = new BoardState(board, Load);
+        }
+
+        StateHasChanged();
+    }
+}

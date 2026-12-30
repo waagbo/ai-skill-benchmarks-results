@@ -1,0 +1,155 @@
+@using System.Net
+@implements IDisposable
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+@* The card dialog of reference/card.png. It edits a CardFields and saves all of it in one request; Cancel
+   just closes. Each further part is a component of its own that changes _fields, and finds the Board in
+   the cascaded BoardState. *@
+<CascadingValue Value="State">
+    @* The testid is on the body so that the buttons are inside it too. *@
+    <FluentDialogBody data-testid="card-dialog">
+        <ChildContent>
+            <div class="card-dialog">
+                @if (_fields is null)
+                {
+                    <p>@(_message ?? "Loading…")</p>
+                }
+                else
+                {
+                    @if (_message is not null)
+                    {
+                        <div class="notice">
+                            <ErrorBar Message="@_message" />
+                            @if (_outdated)
+                            {
+                                <FluentButton OnClick="Load" data-testid="card-dialog-reload">Reload card</FluentButton>
+                            }
+                        </div>
+                    }
+                    @* A new key on Reload, so that no part keeps what it held for the old fields. *@
+                    <div class="columns" @key="_fields">
+                        <div class="main">
+                            <FluentTextInput @bind-Value="_fields.Title" Immediate="true" Label="Title" Class="title hidden-label"
+                                             Autocomplete="off" MaxLength="CardTitle.MaxLength" data-testid="card-dialog-title" />
+                            <FluentTextArea @bind-Value="_fields.Description" Immediate="true" Label="Description" Class="description"
+                                            Resize="TextAreaResize.Vertical" MaxLength="CardDescription.MaxLength"
+                                            data-testid="card-dialog-description" />
+
+                            <CardDialogChecklist Fields="_fields" />
+                        </div>
+                        <div class="side">
+                            <FluentSelect TOption="ListInfo" TValue="Guid" @bind-Value="_fields.ListId" Items="State.Board.Lists"
+                                          OptionValue="@(l => l.Id)" OptionText="@(l => l.Name)" Label="List" data-testid="card-dialog-list" />
+
+                            <CardDialogDueDate Fields="_fields" />
+
+                            <CardDialogLabels Fields="_fields" />
+
+                            <CardDialogAssignees Fields="_fields" />
+                        </div>
+                    </div>
+                }
+            </div>
+        </ChildContent>
+        <ActionTemplate>
+            <div class="actions">
+                <div class="remove">
+                    <CardDialogRemove CardId="CardId" />
+                </div>
+                <FluentButton OnClick="() => Dialog.CancelAsync()" data-testid="card-dialog-cancel">Cancel</FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Primary" OnClick="Save" Disabled="@(_fields is null || _busy || _outdated)"
+                              data-testid="card-dialog-save">
+                    Save
+                </FluentButton>
+            </div>
+        </ActionTemplate>
+    </FluentDialogBody>
+</CascadingValue>
+
+@code {
+    private CardFields? _fields;
+    private string? _message;
+    private bool _outdated;
+    private bool _busy;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public BoardState State { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Guid CardId { get; set; }
+
+    private string Url => $"api/boards/{State.Board.Id}/cards/{CardId}";
+
+    protected override Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += CloseOnNavigation;
+        return Load();
+    }
+
+    private async Task Load()
+    {
+        (_fields, _message, _outdated) = (null, null, false);
+        try
+        {
+            // The Board too: its Lists and Labels may have changed since the page was loaded.
+            await State.ReloadAsync();
+            _fields = await Http.GetFromJsonAsync<CardFields>(Url);
+        }
+        catch (HttpRequestException e)
+        {
+            _message = e.StatusCode == HttpStatusCode.NotFound
+                ? "This card has been removed from the board."
+                : "The card could not be opened. Close this and reload the page.";
+        }
+    }
+
+    private async Task Save()
+    {
+        if (_busy || _fields is null)
+            return;
+
+        _message = CardTitle.Error(_fields.Title) ?? CardDescription.Error(_fields.Description);
+        if (_message is not null)
+            return;
+
+        // A Member removed since being ticked is no longer shown once the Board has reloaded.
+        _fields.KeepAssignees(State.Board.Members.Select(m => m.UserId));
+
+        _busy = true;
+        try
+        {
+            var response = await Http.PutAsJsonAsync(Url, _fields);
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                _outdated = true;
+                _message = "Someone else has changed this card since you opened it, so your changes were not saved. "
+                    + "Copy what you want to keep, then reload the card.";
+            }
+            else if (response.StatusCode == HttpStatusCode.BadRequest)
+            {
+                _message = (await ApiProblem.ReadAsync(response))?.FirstError ?? "The card could not be saved.";
+            }
+            else
+            {
+                response.EnsureSuccessStatusCode();
+                await Dialog.CloseAsync();
+            }
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The card could not be saved. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void CloseOnNavigation(object? sender, LocationChangedEventArgs e) => _ = Dialog.CancelAsync();
+
+    public void Dispose() => Navigation.LocationChanged -= CloseOnNavigation;
+}

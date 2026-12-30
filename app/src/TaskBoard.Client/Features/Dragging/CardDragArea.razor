@@ -1,0 +1,78 @@
+@using System.Net
+@inject HttpClient Http
+
+@* Around the Lists of a Board. Follows a drag, and sends the drop to the server. *@
+@if (_message is not null)
+{
+    <div class="drag-notice">
+        <ErrorBar Message="@_message" />
+    </div>
+}
+<CascadingValue Value="_drag" IsFixed="false">
+    <FluentDragContainer TItem="DragItem" OnDragStart="Start" OnDragOver="Over" OnDragEnd="End" OnDropEnd="Drop">
+        @* The zones of the Lists keep their events to themselves, so what arrives here is outside them. *@
+        <div class="drag-surface" @ondragover="LeaveLists">
+            @ChildContent
+        </div>
+    </FluentDragContainer>
+</CascadingValue>
+
+@code {
+    private readonly CardDrag _drag = new();
+    private string? _message;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public RenderFragment ChildContent { get; set; } = null!;
+
+    private void Start(FluentDragEventArgs<DragItem> e) => (_drag.Source, _message) = (e.Source.Item, null);
+
+    private void Over(FluentDragEventArgs<DragItem> e) =>
+        _drag.Landing = e.Target?.Item is { } zone ? _drag.LandingOn(zone, State.Board.Lists) : null;
+
+    private void LeaveLists() => _drag.Landing = null;
+
+    private void End()
+    {
+        if (!_drag.Busy)
+            (_drag.Source, _drag.Landing) = (null, null);
+    }
+
+    private async Task Drop(FluentDragEventArgs<DragItem> e)
+    {
+        _drag.Source ??= e.Source?.Item;
+        var landing = e.Target?.Item is { } zone ? _drag.LandingOn(zone, State.Board.Lists) : null;
+        var card = State.Board.Lists.SelectMany(l => l.Cards).FirstOrDefault(c => c.Id == _drag.Source?.CardId);
+        if (_drag.Busy || landing is null || card is null)
+        {
+            End();
+            return;
+        }
+
+        // The landing place stays marked until the Board shows the Card there.
+        (_drag.Landing, _drag.Busy) = (landing, true);
+        try
+        {
+            var request = new MoveCardRequest(landing.Zone.ListId, landing.Place.Before, _drag.Source!.ListId, card.Rank);
+            var response = await Http.PostAsJsonAsync($"api/boards/{State.Board.Id}/cards/{card.Id}/move", request);
+            if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+                _message = "The card was not moved, because someone else has moved or removed it or its list. "
+                    + "The board has been refreshed.";
+            else
+                response.EnsureSuccessStatusCode();
+
+            await State.ReloadAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The card could not be moved. Reload the page and try again.";
+        }
+        finally
+        {
+            _drag.Busy = false;
+            End();
+        }
+    }
+}

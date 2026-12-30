@@ -1,0 +1,66 @@
+@* "Add a card" at the bottom of a List. *@
+@inject HttpClient Http
+
+@if (!_open)
+{
+    <FluentButton Class="add-card" Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size20.Add())"
+                  OnClick="() => _open = true" data-testid="card-add">
+        Add a card
+    </FluentButton>
+}
+else
+{
+    <form class="add-card-form" @onsubmit="Add" @onsubmit:preventDefault novalidate>
+        <FluentTextInput @bind-Value="_title" Immediate="true" Label="Card title" Class="hidden-label" Placeholder="Card title"
+                         Autofocus="true" Autocomplete="off" MaxLength="CardTitle.MaxLength" data-testid="card-title-input" />
+        <ErrorBar Message="@_message" />
+        <div class="actions">
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="card-add-submit">
+                Add card
+            </FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Close">Cancel</FluentButton>
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid ListId { get; set; }
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = null!;
+
+    private bool _open;
+    private bool _busy;
+    private string _title = "";
+    private string? _message;
+
+    private async Task Add()
+    {
+        if (_busy)
+            return;
+
+        _message = CardTitle.Error(_title);
+        if (_message is not null)
+            return;
+
+        _busy = true;
+        try
+        {
+            var response = await Http.PostAsJsonAsync($"api/boards/{State.Board.Id}/lists/{ListId}/cards", new AddCardRequest(_title));
+            response.EnsureSuccessStatusCode();
+            Close();
+            await State.ReloadAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The card could not be added. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Close() => (_open, _title, _message) = (false, "", null);
+}

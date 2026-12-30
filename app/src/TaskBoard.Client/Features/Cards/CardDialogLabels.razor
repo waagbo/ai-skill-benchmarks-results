@@ -1,0 +1,72 @@
+@* The Labels field. Checking a Label changes Fields, which the dialog saves. Adding and renaming the Board's
+   Labels take effect at once. *@
+
+<div class="labels" role="group" aria-label="Labels">
+    <span class="heading">Labels</span>
+
+    <CardLabelChips LabelIds="Fields.LabelIds" />
+
+    @if (!_open)
+    {
+        <FluentButton Appearance="ButtonAppearance.Transparent" Class="add" IconStart="@(new Icons.Regular.Size20.Add())"
+                      OnClick="() => _open = true" data-testid="card-dialog-label-add">
+            Add a label
+        </FluentButton>
+    }
+    else
+    {
+        <div class="picker">
+            @foreach (var label in State.Board.Labels)
+            {
+                <div class="row" @key="label.Id">
+                    @if (_renaming == label.Id)
+                    {
+                        <LabelForm Label="label" OnClose="() => _renaming = null" />
+                    }
+                    else
+                    {
+                        <FluentCheckbox Value="Fields.LabelIds.Contains(label.Id)" ValueChanged="on => Set(label.Id, on)">
+                            <LabelTemplate><LabelChip Label="label" /></LabelTemplate>
+                        </FluentCheckbox>
+                        <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" Title="@($"Rename {label.Name}")"
+                                      IconStart="@(new Icons.Regular.Size16.Edit())" OnClick="() => _renaming = label.Id" />
+                    }
+                </div>
+            }
+
+            @if (_adding)
+            {
+                <LabelForm OnAdded="label => Set(label.Id, true)" OnClose="() => _adding = false" />
+            }
+            else
+            {
+                <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="() => _adding = true" data-testid="label-new">
+                    New label
+                </FluentButton>
+            }
+            <FluentButton OnClick="Close">Done</FluentButton>
+        </div>
+    }
+</div>
+
+@code {
+    private bool _open;
+    private bool _adding;
+    private Guid? _renaming;
+
+    [Parameter, EditorRequired]
+    public CardFields Fields { get; set; } = null!;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = null!;
+
+    private void Set(Guid labelId, bool on)
+    {
+        if (!on)
+            Fields.LabelIds.Remove(labelId);
+        else if (!Fields.LabelIds.Contains(labelId))
+            Fields.LabelIds.Add(labelId);
+    }
+
+    private void Close() => (_open, _adding, _renaming) = (false, false, null);
+}

@@ -1,0 +1,47 @@
+@* What only the Owner does to the Board as a whole. The server enforces that. *@
+@inject HttpClient Http
+@inject IDialogService Dialogs
+@inject Session Session
+@inject NavigationManager Navigation
+
+@if (State.Board.Members.Any(m => m.IsOwner && m.UserId == _userId))
+{
+    <FluentButton Id="board-menu" Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                  IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" Title="Board actions" data-testid="board-menu" />
+    <FluentMenu Trigger="board-menu">
+        <FluentMenuList>
+            <FluentMenuItem OnClick="Delete" data-testid="board-delete">Delete board</FluentMenuItem>
+        </FluentMenuList>
+    </FluentMenu>
+}
+<ErrorBar Message="@_message" />
+
+@code {
+    private Guid? _userId;
+    private string? _message;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync() => _userId = (await Session.GetUserAsync())?.Id;
+
+    private async Task Delete()
+    {
+        var board = State.Board;
+        var answer = await Dialogs.ShowConfirmationAsync(
+            $"Delete the board \"{board.Name}\"? It disappears for all its members.", "Delete board", "Delete", "Cancel");
+        if (answer.Cancelled)
+            return;
+
+        try
+        {
+            var response = await Http.DeleteAsync($"api/boards/{board.Id}");
+            response.EnsureSuccessStatusCode();
+            Navigation.NavigateTo("");
+        }
+        catch (HttpRequestException)
+        {
+            _message = "The board could not be deleted. Try again.";
+        }
+    }
+}

@@ -1,0 +1,117 @@
+@* Who is on the Board. The Owner also adds and removes Members here; the server enforces that. *@
+@implements IDisposable
+@inject HttpClient Http
+@inject Session Session
+@inject NavigationManager Navigation
+
+<FluentDialogBody>
+    <TitleTemplate>Members</TitleTemplate>
+    <ChildContent>
+        <div data-testid="members-dialog">
+            <ul>
+                @foreach (var member in State.Board.Members)
+                {
+                    <li @key="member.UserId" data-testid="member">
+                        <MemberAvatar Name="@member.Name" />
+                        <span class="name">@member.Name</span>
+                        @if (member.IsOwner)
+                        {
+                            <span class="role">Owner</span>
+                        }
+                        else if (IsOwner)
+                        {
+                            <FluentButton OnClick="() => Remove(member)" Disabled="_busy" Title="@($"Remove {member.Name}")"
+                                          data-testid="member-remove">
+                                Remove
+                            </FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+
+            @if (IsOwner)
+            {
+                <form @onsubmit="Add" @onsubmit:preventDefault novalidate>
+                    @* The key: the component keeps showing its text when the value is set to "", so it gets a new one. *@
+                    <FluentTextInput @key="_added" @bind-Value="_email" Immediate="true" Label="Add a member by email"
+                                     TextInputType="TextInputType.Email" Autocomplete="off" data-testid="member-email-input" />
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy"
+                                  data-testid="member-add-submit">
+                        Add
+                    </FluentButton>
+                </form>
+            }
+
+            <ErrorBar Message="@_message" />
+        </div>
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="() => Dialog.CancelAsync()">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private Guid? _userId;
+    private string _email = "";
+    private int _added;
+    private string? _message;
+    private bool _busy;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public BoardState State { get; set; } = null!;
+
+    private bool IsOwner => State.Board.Members.Any(m => m.IsOwner && m.UserId == _userId);
+
+    private string Url => $"api/boards/{State.Board.Id}/members";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += CloseOnNavigation;
+        _userId = (await Session.GetUserAsync())?.Id;
+    }
+
+    private Task Add() => Change(
+        () => Http.PostAsJsonAsync(Url, new AddMemberRequest(_email)),
+        "The member could not be added. Try again.",
+        () => (_email, _added) = ("", _added + 1));
+
+    private Task Remove(MemberInfo member) => Change(
+        () => Http.DeleteAsync($"{Url}/{member.UserId}"),
+        "The member could not be removed. Try again.");
+
+    private async Task Change(Func<Task<HttpResponseMessage>> send, string failure, Action? succeeded = null)
+    {
+        if (_busy)
+            return;
+
+        (_busy, _message) = (true, null);
+        try
+        {
+            var response = await send();
+            if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
+            {
+                _message = (await ApiProblem.ReadAsync(response))?.FirstError ?? failure;
+                return;
+            }
+
+            response.EnsureSuccessStatusCode();
+            succeeded?.Invoke();
+            await State.ReloadAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _message = failure;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void CloseOnNavigation(object? sender, LocationChangedEventArgs e) => _ = Dialog.CancelAsync();
+
+    public void Dispose() => Navigation.LocationChanged -= CloseOnNavigation;
+}
