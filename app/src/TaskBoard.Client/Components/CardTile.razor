@@ -1,0 +1,61 @@
+<div class="card-tile" data-testid="card" data-card-title="@Card.Title">
+    @if (Labels.Count > 0)
+    {
+        <ul class="chips" aria-label="Labels">
+            @foreach (var label in Labels)
+            {
+                <li class="chip @Format.LabelClass(label.Color)">@label.Name</li>
+            }
+        </ul>
+    }
+
+    <span class="card-title">@Card.Title</span>
+
+    @if (Card.DueDate is not null || Card.ChecklistTotal > 0 || Assignees.Count > 0)
+    {
+        <div class="card-meta">
+            @if (Card.DueDate is { } due)
+            {
+                var overdue = Format.IsOverdue(due);
+                <span class="meta due @(overdue ? "overdue" : null)">
+                    <FluentIcon Value="AppIcons.Calendar" />
+                    <span class="visually-hidden">Due </span>@Format.Date(due)@(overdue ? " overdue" : "")
+                </span>
+            }
+            @if (Card.ChecklistTotal > 0)
+            {
+                <span class="meta checklist-progress @(Card.ChecklistDone == Card.ChecklistTotal ? "complete" : null)">
+                    <FluentIcon Value="AppIcons.Checklist" />
+                    <span class="visually-hidden">Checklist: </span>@Card.ChecklistDone of @Card.ChecklistTotal
+                </span>
+            }
+            @if (Assignees.Count > 0)
+            {
+                <span class="avatar-stack assignees">
+                    @foreach (var member in Assignees)
+                    {
+                        <UserAvatar @key="member.UserId" Name="@member.DisplayName" Size="AvatarSize.Size20"
+                                    Title="@($"Assigned to {member.DisplayName}")" />
+                    }
+                </span>
+            }
+        </div>
+    }
+
+    <span class="move-hint" aria-hidden="true"></span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CardSummaryDto Card { get; set; } = null!;
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+
+    private List<LabelDto> Labels => Card.LabelIds
+        .Select(id => Board.Labels.Find(l => l.Id == id))
+        .OfType<LabelDto>()
+        .ToList();
+
+    private List<MemberDto> Assignees => Card.AssigneeIds
+        .Select(id => Board.Members.Find(m => m.UserId == id))
+        .OfType<MemberDto>()
+        .ToList();
+}

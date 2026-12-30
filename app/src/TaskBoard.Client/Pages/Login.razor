@@ -1,0 +1,80 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject ApiClient Api
+@inject Session Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<div class="login">
+    <EditForm class="panel login-panel" Model="this" OnSubmit="SignInAsync">
+        <h1 tabindex="-1">Sign in</h1>
+        <FluentTextInput data-testid="login-email" Label="Email" TextInputType="TextInputType.Email" Name="email"
+                         AutoComplete="username" @bind-Value="_email" Immediate="true" ImmediateDelay="0" Width="100%" />
+        <FluentTextInput data-testid="login-password" Label="Password" TextInputType="TextInputType.Password" Name="password"
+                         AutoComplete="current-password" @bind-Value="_password" Immediate="true" ImmediateDelay="0" Width="100%" />
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+        <FluentButton data-testid="login-submit" Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary"
+                      Disabled="_busy">
+            Sign in
+        </FluentButton>
+    </EditForm>
+</div>
+
+@code {
+    private string? _email;
+    private string? _password;
+    private string? _error;
+    private bool _busy;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Session.GetUserAsync() is not null)
+        {
+            GoOn();
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrEmpty(_password))
+        {
+            _error = "Enter your email address and password.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Api.SignInAsync(_email, _password);
+            GoOn();
+        }
+        catch (ApiException e)
+        {
+            _error = e.Status == System.Net.HttpStatusCode.Unauthorized ? "Wrong email address or password." : e.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void GoOn()
+    {
+        // A board is the only page worth returning to. Matching it exactly, instead of filtering out
+        // bad addresses, means the link can never lead to another site.
+        const string boards = "/boards/";
+        var target = ReturnUrl?.StartsWith(boards, StringComparison.Ordinal) == true
+                     && Guid.TryParseExact(ReturnUrl[boards.Length..], "D", out var boardId)
+            ? $"boards/{boardId}"
+            : "";
+        Navigation.NavigateTo(target, replace: true);
+    }
+}

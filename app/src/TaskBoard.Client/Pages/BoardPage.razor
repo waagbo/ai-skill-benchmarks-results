@@ -1,0 +1,478 @@
+@page "/boards/{BoardId:guid}"
+@attribute [Authorize]
+@inject ApiClient Api
+@inject IDialogService Dialogs
+@inject IJSRuntime Js
+
+<PageTitle>@(_board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (_board is null)
+{
+    <div class="page">
+        @if (_error is null)
+        {
+            <FluentSpinner aria-label="Loading board" />
+        }
+        else
+        {
+            <h1 tabindex="-1">Board</h1>
+            <p class="error" role="alert">@_error</p>
+        }
+    </div>
+}
+else
+{
+    <div class="board-header">
+        <h1 data-testid="board-title" tabindex="-1">@_board.Name</h1>
+        <span class="avatar-stack">
+            @foreach (var member in _board.Members)
+            {
+                <UserAvatar @key="member.UserId" Name="@member.DisplayName" />
+            }
+        </span>
+        <FluentButton IconStart="AppIcons.Person" OnClick="ShowMembersAsync">Members</FluentButton>
+        <span class="spacer"></span>
+        <div class="label-filter" role="group" aria-label="Filter by label">
+            @foreach (var label in _board.Labels)
+            {
+                var pressed = _labelFilter.Contains(label.Id);
+                <FluentToggleButton @key="label.Id" Pressed="pressed" aria-pressed="@(pressed ? "true" : "false")"
+                                    Class="@($"chip chip-toggle {Format.LabelClass(label.Color)} {(pressed ? "pressed" : "")}")"
+                                    OnClick="@(() => ToggleLabel(label.Id))">
+                    @(pressed ? "✓ " : "")@label.Name
+                </FluentToggleButton>
+            }
+        </div>
+        <FluentTextInput data-testid="filter-text" Class="filter-text" AriaLabel="Filter cards by text" Placeholder="Filter cards"
+                         @bind-Value="_textFilter" Immediate="true" ImmediateDelay="0">
+            <StartTemplate>
+                <FluentIcon Value="AppIcons.Search" Slot="start" />
+            </StartTemplate>
+        </FluentTextInput>
+    </div>
+
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" Class="board-error">
+            <span role="alert">@_error</span>
+        </FluentMessageBar>
+    }
+
+    <p class="visually-hidden" role="status">@_announcement</p>
+    <p class="visually-hidden" id="card-keys">
+        Press Enter to open. Press Space to pick the card up, the arrow keys to move it, Space to drop it, or Escape to put it back.
+    </p>
+
+    <FluentDragContainer TItem="DragItem" Class="drag-area" OnDragStart="DragStarted" OnDragEnter="DragEntered"
+                         OnDragEnd="DragEnded" OnDropEnd="Dropped">
+        <div class="lists">
+            @for (var i = 0; i < _board.Lists.Count; i++)
+            {
+                var list = _board.Lists[i];
+                <BoardColumn @key="list.Id" Board="_board" List="list" Cards="Visible(list)" Index="i" ListCount="_board.Lists.Count"
+                             DropTarget="_dropTarget" DropAfter="_dropAfter" DraggedCardId="_draggedCardId" GrabbedCardId="_grabbed?.CardId"
+                             OnOpenCard="OpenCardAsync" OnKey="CardKeyAsync" OnMove="@(index => MoveListAsync(list, index))"
+                             OnChanged="ChangedAsync" OnError="@(message => _error = message)" />
+            }
+
+            <div class="add-list">
+                @if (_addingList)
+                {
+                    <EditForm class="composer" Model="this" OnSubmit="AddListAsync"
+                              @onkeydown="@(e => { if (e.Key == "Escape") StopAddingList(); })">
+                        <FluentTextInput @ref="_listNameInput" data-testid="list-name-input" AriaLabel="List name" Placeholder="List name"
+                                         MaxLength="Limits.ListName" @bind-Value="_listName" Immediate="true" ImmediateDelay="0"
+                                         Width="100%" />
+                        <div class="form-actions">
+                            <FluentButton data-testid="list-add-submit" Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">
+                                Add list
+                            </FluentButton>
+                            <FluentButton OnClick="StopAddingList">Cancel</FluentButton>
+                        </div>
+                    </EditForm>
+                }
+                else
+                {
+                    <FluentButton data-testid="list-add" Id="add-list" Class="add-tile" Appearance="ButtonAppearance.Transparent"
+                                  IconStart="AppIcons.Add" OnClick="StartAddingList">
+                        Add a list
+                    </FluentButton>
+                }
+            </div>
+        </div>
+    </FluentDragContainer>
+}
+
+@code {
+    private readonly HashSet<Guid> _labelFilter = [];
+    private BoardDto? _board;
+    private string? _textFilter;
+    private string? _error;
+    private string? _announcement;
+    private string? _listName;
+    private FluentTextInput? _listNameInput;
+    private bool _addingList;
+    private bool _focusListName;
+    private bool _focusAddList;
+    private bool _dialogOpen;
+
+    private Guid? _draggedCardId;
+    private DragItem? _dropTarget;
+    private bool _dropAfter;
+
+    // A card picked up with the keyboard, and where it came from, so that Escape can put it back.
+    private (Guid CardId, Guid ListId, Guid? BeforeCardId)? _grabbed;
+    private Guid? _focusCardId;
+
+    // Moves are sent one after the other, in the order the user made them.
+    private Task _pendingMoves = Task.CompletedTask;
+    private int _pendingMoveCount;
+
+    private Guid? _shownBoardId;
+
+    [Parameter] public Guid BoardId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (BoardId == _shownBoardId)
+        {
+            // Re-rendered by a parent; there is nothing new to load.
+            return;
+        }
+
+        _shownBoardId = BoardId;
+        _board = null;
+        _error = null;
+        _textFilter = null;
+        _labelFilter.Clear();
+        _grabbed = null;
+        await ReloadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusCardId is { } cardId)
+        {
+            // Moving a card re-creates or re-inserts its element, which drops the focus.
+            _focusCardId = null;
+            await Js.InvokeVoidAsync("taskBoard.focusCard", cardId);
+        }
+
+        if (_focusAddList)
+        {
+            _focusAddList = false;
+            await Js.InvokeVoidAsync("taskBoard.focusById", "add-list");
+        }
+
+        if (_focusListName && _listNameInput is not null)
+        {
+            _focusListName = false;
+            await _listNameInput.Element.FocusAsync();
+        }
+    }
+
+    private List<CardSummaryDto> Visible(ListDto list)
+    {
+        var text = _textFilter?.Trim() ?? "";
+        return list.Cards
+            .Where(c => text.Length == 0
+                        || c.Title.Contains(text, StringComparison.CurrentCultureIgnoreCase)
+                        || c.Description.Contains(text, StringComparison.CurrentCultureIgnoreCase))
+            .Where(c => _labelFilter.Count == 0 || c.LabelIds.Exists(_labelFilter.Contains))
+            .ToList();
+    }
+
+    private void ToggleLabel(Guid labelId)
+    {
+        if (!_labelFilter.Remove(labelId))
+        {
+            _labelFilter.Add(labelId);
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        try
+        {
+            var board = await Api.GetBoardAsync(BoardId);
+            // A move made while loading is newer than what was just loaded.
+            if (_pendingMoveCount == 0)
+            {
+                _board = board;
+            }
+        }
+        catch (ApiException e) when (e.Status == System.Net.HttpStatusCode.NotFound)
+        {
+            _board = null;
+            _error = "This board does not exist, or you are not a member of it.";
+        }
+        catch (ApiException e)
+        {
+            // A passing failure leaves what is on screen.
+            _error = e.Message;
+        }
+    }
+
+    private Task ChangedAsync()
+    {
+        _error = null;
+        return ReloadAsync();
+    }
+
+    private ListDto? ListOf(Guid cardId) => _board?.Lists.Find(l => l.Cards.Exists(c => c.Id == cardId));
+
+    private void DragStarted(FluentDragEventArgs<DragItem> args)
+    {
+        _draggedCardId = args.Source.Item.Id;
+        _dropTarget = null;
+        _grabbed = null;
+    }
+
+    private void DragEntered(FluentDragEventArgs<DragItem> args)
+    {
+        var source = args.Source.Item;
+        var target = args.Target.Item;
+        _dropTarget = target.Id == source.Id ? null : target;
+        _dropAfter = !target.IsList && IsBelow(target.Id, source.Id);
+    }
+
+    private void DragEnded(FluentDragEventArgs<DragItem> args)
+    {
+        _draggedCardId = null;
+        _dropTarget = null;
+    }
+
+    private void Dropped(FluentDragEventArgs<DragItem> args)
+    {
+        var cardId = args.Source.Item.Id;
+        var target = args.Target.Item;
+        _draggedCardId = null;
+        _dropTarget = null;
+
+        var to = target.IsList ? _board?.Lists.Find(l => l.Id == target.Id) : ListOf(target.Id);
+        if (to is null || ListOf(cardId) is null || target.Id == cardId)
+        {
+            return;
+        }
+
+        var beforeId = target.IsList ? null
+            : IsBelow(target.Id, cardId) ? CardAfter(to, target.Id, cardId)
+            : target.Id;
+        Move(cardId, to, beforeId);
+    }
+
+    /// <summary>
+    /// Whether both cards are in the same list with the first one further down. Dragging a card
+    /// down onto another puts it after that one; in every other case it goes before.
+    /// </summary>
+    private bool IsBelow(Guid cardId, Guid otherId)
+    {
+        var list = ListOf(cardId);
+        var other = list?.Cards.FindIndex(c => c.Id == otherId) ?? -1;
+        return other >= 0 && list!.Cards.FindIndex(c => c.Id == cardId) > other;
+    }
+
+    private static Guid? CardAfter(ListDto list, Guid cardId, Guid movingCardId) =>
+        list.Cards.SkipWhile(c => c.Id != cardId).Skip(1).FirstOrDefault(c => c.Id != movingCardId)?.Id;
+
+    private async Task CardKeyAsync((Guid CardId, string Key) press)
+    {
+        var (cardId, key) = press;
+        if (ListOf(cardId) is not { } list)
+        {
+            return;
+        }
+
+        var title = list.Cards.Find(c => c.Id == cardId)!.Title;
+        var grabbed = _grabbed?.CardId == cardId;
+
+        switch (key)
+        {
+            case " " when !grabbed:
+                _grabbed = (cardId, list.Id, CardAfter(list, cardId, cardId));
+                _announcement = $"Picked up {title}.";
+                break;
+            case " " or "Enter" when grabbed:
+                _grabbed = null;
+                _announcement = $"Dropped {title}.";
+                break;
+            case "Enter":
+                await OpenCardAsync(cardId);
+                break;
+            case "Escape" when grabbed:
+                var (_, listId, beforeId) = _grabbed!.Value;
+                _grabbed = null;
+                if (_board!.Lists.Find(l => l.Id == listId) is { } origin)
+                {
+                    Move(cardId, origin, beforeId);
+                    _focusCardId = cardId;
+                }
+
+                _announcement = $"Put {title} back.";
+                break;
+            case "ArrowUp" or "ArrowDown" or "ArrowLeft" or "ArrowRight" when grabbed:
+                MoveByKey(cardId, list, key);
+                break;
+        }
+    }
+
+    /// <summary>Moves one step, counting only the cards the filter shows.</summary>
+    private void MoveByKey(Guid cardId, ListDto from, string key)
+    {
+        var visible = Visible(from);
+        var index = visible.FindIndex(c => c.Id == cardId);
+        var listIndex = _board!.Lists.IndexOf(from);
+
+        switch (key)
+        {
+            case "ArrowUp" when index > 0:
+                Move(cardId, from, visible[index - 1].Id);
+                break;
+            case "ArrowDown" when index >= 0 && index < visible.Count - 1:
+                Move(cardId, from, CardAfter(from, visible[index + 1].Id, cardId));
+                break;
+            case "ArrowLeft" when listIndex > 0:
+            case "ArrowRight" when listIndex < _board.Lists.Count - 1:
+                var to = _board.Lists[listIndex + (key == "ArrowLeft" ? -1 : 1)];
+                // Keeps the card at about the same height.
+                Move(cardId, to, Visible(to).ElementAtOrDefault(index)?.Id);
+                break;
+            default:
+                return;
+        }
+
+        _focusCardId = cardId;
+    }
+
+    /// <summary>Shows the move at once and sends it to the server.</summary>
+    private void Move(Guid cardId, ListDto to, Guid? beforeCardId)
+    {
+        var from = ListOf(cardId)!;
+        var card = from.Cards.Find(c => c.Id == cardId)!;
+
+        from.Cards.Remove(card);
+        var index = to.Cards.FindIndex(c => c.Id == beforeCardId);
+        to.Cards.Insert(index < 0 ? to.Cards.Count : index, card);
+
+        var visible = Visible(to);
+        _announcement = $"{card.Title} moved to {to.Name}, position {visible.IndexOf(card) + 1} of {visible.Count}.";
+        _error = null;
+
+        _pendingMoveCount++;
+        _pendingMoves = SendMoveAsync(_pendingMoves, cardId, to.Id, beforeCardId);
+    }
+
+    /// <summary>
+    /// Never faults: every later move waits for this one, so an escaping exception would stop them all.
+    /// </summary>
+    private async Task SendMoveAsync(Task previous, Guid cardId, Guid listId, Guid? beforeCardId)
+    {
+        try
+        {
+            await previous;
+            await Api.MoveCardAsync(cardId, listId, beforeCardId);
+        }
+        catch (Exception e)
+        {
+            _error = $"The card was not moved. {(e is ApiException ? e.Message : "Try again.")}";
+        }
+        finally
+        {
+            if (--_pendingMoveCount == 0)
+            {
+                await ReloadAsync();
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task MoveListAsync(ListDto list, int index)
+    {
+        try
+        {
+            await Api.MoveListAsync(list.Id, index);
+            _announcement = $"List {list.Name} moved to position {index + 1}.";
+            await ChangedAsync();
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+    }
+
+    private void StartAddingList()
+    {
+        _listName = "";
+        _addingList = true;
+        _focusListName = true;
+    }
+
+    private void StopAddingList()
+    {
+        _addingList = false;
+        _focusAddList = true;
+    }
+
+    private async Task AddListAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_listName))
+        {
+            return;
+        }
+
+        var name = _listName;
+        StopAddingList();
+        try
+        {
+            await Api.CreateListAsync(BoardId, name);
+            await ChangedAsync();
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+    }
+
+    private Task OpenCardAsync(Guid cardId)
+    {
+        _grabbed = null;
+        return ShowDialogAsync<CardDialog>("780px", new()
+        {
+            [nameof(CardDialog.CardId)] = cardId,
+            [nameof(CardDialog.Board)] = _board,
+        });
+    }
+
+    private Task ShowMembersAsync() => ShowDialogAsync<MembersDialog>("480px", new()
+    {
+        [nameof(MembersDialog.BoardId)] = BoardId,
+    });
+
+    private async Task ShowDialogAsync<TDialog>(string width, Dictionary<string, object?> parameters)
+        where TDialog : ComponentBase
+    {
+        if (_dialogOpen)
+        {
+            return;
+        }
+
+        _dialogOpen = true;
+        try
+        {
+            await _pendingMoves;
+            await Dialogs.ShowDialogAsync<TDialog>(options =>
+            {
+                options.Width = width;
+                options.Parameters = parameters;
+            });
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+
+        // Saved or not, the dialog may have changed something (a new label, a member).
+        await ChangedAsync();
+        StateHasChanged();
+    }
+}

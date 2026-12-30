@@ -1,0 +1,151 @@
+@page "/"
+@attribute [Authorize]
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+
+<PageTitle>Your boards · Task board</PageTitle>
+
+<div class="page">
+    <h1 tabindex="-1">Your boards</h1>
+
+    @if (_error is not null)
+    {
+        <p class="error" role="alert">@_error</p>
+    }
+
+    @if (_boards is null)
+    {
+        @if (_error is null)
+        {
+            <FluentSpinner aria-label="Loading boards" />
+        }
+    }
+    else
+    {
+        @if (_boards.Count == 0)
+        {
+            <p>You have no boards yet.</p>
+        }
+
+        <ul class="board-grid">
+            @foreach (var board in _boards)
+            {
+                <li @key="board.Id">
+                    <FluentButton data-testid="board-tile" Class="board-tile" OnClick="@(() => Navigation.NavigateTo($"boards/{board.Id}"))">
+                        <span class="board-name">@board.Name</span>
+                        <span class="avatar-stack">
+                            @foreach (var member in board.Members)
+                            {
+                                <UserAvatar @key="member.UserId" Name="@member.DisplayName" />
+                            }
+                        </span>
+                    </FluentButton>
+                </li>
+            }
+            <li>
+                @if (_creating)
+                {
+                    <EditForm class="panel new-board" Model="this" OnSubmit="CreateAsync"
+                              @onkeydown="@(e => { if (e.Key == "Escape") StopCreating(); })">
+                        <FluentTextInput @ref="_nameInput" data-testid="board-name-input" Label="Board name" MaxLength="Limits.BoardName"
+                                         @bind-Value="_name" Immediate="true" ImmediateDelay="0" Width="100%" />
+                        <div class="form-actions">
+                            <FluentButton data-testid="board-create-submit" Type="ButtonType.Submit"
+                                          Appearance="ButtonAppearance.Primary" Disabled="_busy">
+                                Create
+                            </FluentButton>
+                            <FluentButton OnClick="StopCreating">Cancel</FluentButton>
+                        </div>
+                    </EditForm>
+                }
+                else
+                {
+                    <FluentButton data-testid="board-create" Id="create-board" Class="add-tile" Appearance="ButtonAppearance.Transparent"
+                                  IconStart="AppIcons.Add" OnClick="StartCreating">
+                        Create board
+                    </FluentButton>
+                }
+            </li>
+        </ul>
+    }
+</div>
+
+@code {
+    private List<BoardSummaryDto>? _boards;
+    private FluentTextInput? _nameInput;
+    private string? _name;
+    private string? _error;
+    private bool _creating;
+    private bool _focusName;
+    private bool _focusCreate;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusCreate)
+        {
+            _focusCreate = false;
+            await Js.InvokeVoidAsync("taskBoard.focusById", "create-board");
+        }
+
+        if (_focusName && _nameInput is not null)
+        {
+            _focusName = false;
+            await _nameInput.Element.FocusAsync();
+        }
+    }
+
+    private void StartCreating()
+    {
+        _name = "";
+        _error = null;
+        _creating = true;
+        _focusName = true;
+    }
+
+    private void StopCreating()
+    {
+        _creating = false;
+        _focusCreate = true;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_busy || string.IsNullOrWhiteSpace(_name))
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Api.CreateBoardAsync(_name);
+            StopCreating();
+            await LoadAsync();
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _boards = await Api.GetBoardsAsync();
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+    }
+}

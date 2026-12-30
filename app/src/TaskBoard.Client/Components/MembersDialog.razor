@@ -1,0 +1,113 @@
+@inherits DialogBase
+@inject ApiClient Api
+
+<div class="members-dialog" @ref="Content">
+    <h2>Members</h2>
+
+    @if (_board is null)
+    {
+        @if (_error is null)
+        {
+            <FluentSpinner aria-label="Loading members" />
+        }
+    }
+    else
+    {
+        <ul class="people">
+            @foreach (var member in _board.Members)
+            {
+                <li @key="member.UserId">
+                    <UserAvatar Name="@member.DisplayName" />
+                    <span class="person">
+                        <span>@member.DisplayName</span>
+                        <span class="email">@member.Email</span>
+                    </span>
+                    <span class="spacer"></span>
+                    @if (member.IsOwner)
+                    {
+                        <span class="role">Owner</span>
+                    }
+                    else if (_board.IsOwner)
+                    {
+                        <FluentButton aria-label="@($"Remove {member.DisplayName}")" Disabled="_busy"
+                                      OnClick="@(() => RemoveAsync(member))">
+                            Remove
+                        </FluentButton>
+                    }
+                </li>
+            }
+        </ul>
+
+        @if (_board.IsOwner)
+        {
+            <EditForm class="inline-form" Model="this" OnSubmit="AddAsync">
+                <FluentTextInput Label="Add a member by email" TextInputType="TextInputType.Email" @bind-Value="_email"
+                                 Immediate="true" ImmediateDelay="0" Width="100%" />
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy">Add</FluentButton>
+            </EditForm>
+        }
+        else
+        {
+            <p>Only the owner can add or remove members.</p>
+        }
+    }
+
+    @if (_error is not null)
+    {
+        <p class="error" role="alert">@_error</p>
+    }
+
+    <div class="dialog-actions">
+        <span class="spacer"></span>
+        <FluentButton OnClick="@(() => Dialog.CloseAsync())">Close</FluentButton>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid BoardId { get; set; }
+
+    protected override string Name => "Members";
+
+    private BoardDto? _board;
+    private string? _email;
+    private string? _error;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => RunAsync(() => Task.CompletedTask);
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_email))
+        {
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            await Api.AddMemberAsync(BoardId, _email);
+            _email = "";
+        });
+    }
+
+    private Task RemoveAsync(MemberDto member) => RunAsync(() => Api.RemoveMemberAsync(BoardId, member.UserId));
+
+    /// <summary>Makes a change, then shows the members as they are now.</summary>
+    private async Task RunAsync(Func<Task> change)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await change();
+            _board = await Api.GetBoardAsync(BoardId);
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

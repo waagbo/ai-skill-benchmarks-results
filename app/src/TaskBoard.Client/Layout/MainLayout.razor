@@ -1,0 +1,44 @@
+@inherits LayoutComponentBase
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<div class="app">
+    <header class="app-bar">
+        <FluentButton Class="brand" Appearance="ButtonAppearance.Transparent" IconStart="AppIcons.Board"
+                      OnClick="@(() => Navigation.NavigateTo(""))">
+            Task board
+        </FluentButton>
+        <AuthorizeView>
+            <Authorized>
+                <div class="account">
+                    <UserAvatar Name="@(context.User.Identity!.Name!)" Title="@($"Signed in as {context.User.Identity!.Name}")" />
+                    <FluentButton data-testid="logout" Class="sign-out" Appearance="ButtonAppearance.Transparent"
+                                  OnClick="SignOutAsync">
+                        Sign out
+                    </FluentButton>
+                </div>
+            </Authorized>
+        </AuthorizeView>
+    </header>
+    <main>
+        @Body
+    </main>
+</div>
+
+@code {
+    private async Task SignOutAsync()
+    {
+        try
+        {
+            await Api.SignOutAsync();
+        }
+        catch (ApiException)
+        {
+            // Stay signed in; the cookie is still valid and the user can try again.
+            return;
+        }
+
+        // A full load discards everything the client had in memory for this user.
+        Navigation.NavigateTo("login", forceLoad: true);
+    }
+}

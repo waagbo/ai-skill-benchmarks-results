@@ -1,0 +1,216 @@
+@inject ApiClient Api
+@inject IJSRuntime Js
+
+@* The whole column accepts a card; dropping it outside the other cards puts it last. *@
+<FluentDropZone TItem="DragItem" Item="@(new DragItem(List.Id, true))" Droppable="true"
+                Class="@(DropTarget?.Id == List.Id ? "list drop-end" : "list")"
+                data-testid="list" data-list-name="@List.Name" role="region" aria-label="@List.Name">
+    <header class="list-header">
+        @if (_renaming)
+        {
+            <EditForm class="rename" Model="this" OnSubmit="RenameAsync"
+                      @onkeydown="@(e => { if (e.Key == "Escape") StopRenaming(); })">
+                <FluentTextInput @ref="_renameInput" AriaLabel="List name" MaxLength="Limits.ListName"
+                                 @bind-Value="_newName" Immediate="true" ImmediateDelay="0" />
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Save</FluentButton>
+                <FluentButton IconStart="AppIcons.Dismiss" IconOnly="true" Appearance="ButtonAppearance.Transparent"
+                              aria-label="Cancel renaming" Title="Cancel" OnClick="StopRenaming" />
+            </EditForm>
+        }
+        else
+        {
+            <h2>@List.Name</h2>
+            <span class="count">@CountText</span>
+            <span class="spacer"></span>
+            <FluentMenu>
+                <FluentButton slot="trigger" Id="@MenuButtonId" IconStart="AppIcons.More" IconOnly="true" Appearance="ButtonAppearance.Transparent"
+                              aria-label="@($"Actions for list {List.Name}")" Title="List actions" />
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="StartRenaming">Rename</FluentMenuItem>
+                    <FluentMenuItem Disabled="Index == 0" OnClick="@(() => OnMove.InvokeAsync(Index - 1))">
+                        Move left
+                    </FluentMenuItem>
+                    <FluentMenuItem Disabled="Index == ListCount - 1" OnClick="@(() => OnMove.InvokeAsync(Index + 1))">
+                        Move right
+                    </FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        }
+    </header>
+
+    <ul class="cards" aria-label="@($"Cards in {List.Name}")">
+        @foreach (var card in Cards)
+        {
+            <li @key="card.Id">
+                <FluentDropZone TItem="DragItem" Item="@(new DragItem(card.Id, false))" Draggable="true" Droppable="true"
+                                StopPropagation="true" Class="@CardClass(card.Id)" data-card-id="@card.Id"
+                                tabindex="0" role="button" aria-describedby="card-keys"
+                                @onclick="@(() => OnOpenCard.InvokeAsync(card.Id))"
+                                @onkeydown="@(e => OnKey.InvokeAsync((card.Id, e.Key)))">
+                    <CardTile Card="card" Board="Board" />
+                </FluentDropZone>
+            </li>
+        }
+    </ul>
+
+    @if (_adding)
+    {
+        <EditForm class="composer" Model="this" OnSubmit="AddCardAsync"
+                  @onkeydown="@(e => { if (e.Key == "Escape") StopAdding(); })">
+            <FluentTextInput @ref="_titleInput" data-testid="card-title-input" AriaLabel="Card title" Placeholder="Card title"
+                             MaxLength="Limits.CardTitle" @bind-Value="_title" Immediate="true" ImmediateDelay="0" Width="100%" />
+            <div class="form-actions">
+                <FluentButton data-testid="card-add-submit" Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary"
+                              Disabled="_busy">
+                    Add card
+                </FluentButton>
+                <FluentButton OnClick="StopAdding">Cancel</FluentButton>
+            </div>
+        </EditForm>
+    }
+    else
+    {
+        <FluentButton data-testid="card-add" Id="@AddButtonId" Class="add-card" Appearance="ButtonAppearance.Transparent"
+                      IconStart="AppIcons.Add" OnClick="StartAdding">
+            Add a card
+        </FluentButton>
+    }
+</FluentDropZone>
+
+@code {
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public ListDto List { get; set; } = null!;
+
+    /// <summary>The cards that pass the filter.</summary>
+    [Parameter, EditorRequired] public List<CardSummaryDto> Cards { get; set; } = null!;
+
+    [Parameter] public int Index { get; set; }
+    [Parameter] public int ListCount { get; set; }
+    [Parameter] public EventCallback<Guid> OnOpenCard { get; set; }
+    [Parameter] public EventCallback<(Guid CardId, string Key)> OnKey { get; set; }
+
+    /// <summary>Where the card being dragged would land, if anywhere.</summary>
+    [Parameter] public DragItem? DropTarget { get; set; }
+
+    /// <summary>Whether it would land after the target card instead of before it.</summary>
+    [Parameter] public bool DropAfter { get; set; }
+
+    [Parameter] public Guid? DraggedCardId { get; set; }
+    [Parameter] public Guid? GrabbedCardId { get; set; }
+
+    [Parameter] public EventCallback<int> OnMove { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public EventCallback<string> OnError { get; set; }
+
+    private FluentTextInput? _renameInput;
+    private FluentTextInput? _titleInput;
+    private string? _newName;
+    private string? _title;
+    private bool _renaming;
+    private bool _adding;
+    private bool _busy;
+    private bool _focusInput;
+    private string? _focusButton;
+
+    private string MenuButtonId => $"list-menu-{List.Id}";
+    private string AddButtonId => $"add-card-{List.Id}";
+
+    private string CardClass(Guid cardId)
+    {
+        var css = "card-zone";
+        if (cardId == DraggedCardId)
+        {
+            css += " dragged";
+        }
+
+        if (cardId == GrabbedCardId)
+        {
+            css += " grabbed";
+        }
+
+        if (DropTarget?.Id == cardId)
+        {
+            css += DropAfter ? " drop-after" : " drop-before";
+        }
+
+        return css;
+    }
+
+    private string CountText => Cards.Count == List.Cards.Count ? $"{Cards.Count}" : $"{Cards.Count}/{List.Cards.Count}";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusButton is { } id)
+        {
+            _focusButton = null;
+            await Js.InvokeVoidAsync("taskBoard.focusById", id);
+        }
+
+        if (_focusInput && (_renaming ? _renameInput : _titleInput) is { } input)
+        {
+            _focusInput = false;
+            await input.Element.FocusAsync();
+        }
+    }
+
+    private void StartRenaming()
+    {
+        _newName = List.Name;
+        _renaming = true;
+        _focusInput = true;
+    }
+
+    private void StopRenaming()
+    {
+        _renaming = false;
+        _focusButton = MenuButtonId;
+    }
+
+    private void StopAdding()
+    {
+        _adding = false;
+        _focusButton = AddButtonId;
+    }
+
+    private void StartAdding()
+    {
+        _title = "";
+        _adding = true;
+        _focusInput = true;
+    }
+
+    private Task RenameAsync() => RunAsync(_newName, async name =>
+    {
+        await Api.RenameListAsync(List.Id, name);
+        StopRenaming();
+    });
+
+    private Task AddCardAsync() => RunAsync(_title, async title =>
+    {
+        await Api.CreateCardAsync(List.Id, title);
+        StopAdding();
+    });
+
+    private async Task RunAsync(string? text, Func<string, Task> action)
+    {
+        if (_busy || string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await action(text);
+            await OnChanged.InvokeAsync();
+        }
+        catch (ApiException e)
+        {
+            await OnError.InvokeAsync(e.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
