@@ -24,13 +24,12 @@ A Trello-style task board with Blazor WebAssembly, Fluent UI Blazor, PostgreSQL 
 | nib 0.22.2, agentic flow | [2026-12-28 21:07](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-agentic/20261228-210746) | Extra | 91.9 | 32.3 | 18 of 18 | 522 min | $49.80 |
 | nib 0.22.2, minimal | [2026-12-29 14:25](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261229-142556) | Extra | 92.4 | 72.9 | 18 of 18 | 112 min | $10.78 |
 | nib 0.22.2, minimal | [2026-12-30 07:37](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-073708) | Extra | 85.3 | 82.9 | 18 of 18 | 70 min | $9.71 |
-| nib 0.22.2, minimal | [2026-12-30 07:37](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-073709) <sup>2</sup> | Extra | 92.8 | 76.2 | 18 of 18 | 79 min | $11.19 |
+| nib 0.22.2, minimal | [2026-12-30 07:37](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-073709) | Extra | 89.7 | 76.2 | 18 of 18 | 79 min | $11.19 |
 | nib 0.22.2, vibe flow | [2026-12-28 21:03](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-vibe/20261228-210332) | Extra | 93.0 | 43.6 | 18 of 18 | 125 min | $17.81 |
 | nib 0.22.2, vibe flow | [2026-12-29 17:15](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-vibe/20261229-171542) | Extra | 90.8 | 39.7 | 18 of 18 | 153 min | $19.95 |
 | nib 0.22.2, vibe flow | [2026-12-29 19:50](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-vibe/20261229-195034) | Extra | 89.7 | 41.7 | 18 of 18 | 145 min | $19.31 |
 
 <sup>1</sup> Not in the report. Made with another version of the test case (1.0.0).  
-<sup>2</sup> Not in the report. Reviewed with other criteria, checks or reviewer settings, or not by every reviewer yet.  
 
 ## C# task board, follow-up
 
