@@ -1,0 +1,78 @@
+@* A button that turns into a form for the name of something new: a Board, a List or a Card. The form closes once that
+   is added, or on Cancel. Once it can no longer be added (CannotSave), a form with a name typed stays, for that to be
+   copied, and otherwise nothing is shown. The component around it styles the button and the form, each by its class. *@
+
+@if (open && (CannotSave is null || Typed))
+{
+    <KeptNameForm Class="@FormClass" @bind-Name="name" @bind-Name:after="TellTypedAsync" Label="@Label"
+                  AriaLabel="@AriaLabel" Placeholder="@Placeholder" MaxLength="MaxLength" InputTestId="@InputTestId"
+                  SubmitText="@SubmitText" SubmitTestId="@SubmitTestId" MissingText="@MissingText"
+                  CannotSave="@CannotSave" OnSave="AddAsync" OnClose="CloseAsync" />
+}
+else if (CannotSave is null)
+{
+    <FluentButton Class="@OpenClass" Appearance="OpenAppearance" IconStart="@(new Icons.Regular.Size20.Add())"
+                  OnClick="@(() => open = true)" data-testid="@OpenTestId">@OpenText</FluentButton>
+}
+
+@code {
+    private bool open;
+    private string name = "";
+
+    private bool Typed => !string.IsNullOrWhiteSpace(name);
+
+    [Parameter, EditorRequired] public string OpenText { get; set; } = "";
+
+    [Parameter, EditorRequired] public string OpenClass { get; set; } = "";
+
+    [Parameter] public ButtonAppearance? OpenAppearance { get; set; }
+
+    [Parameter, EditorRequired] public string OpenTestId { get; set; } = "";
+
+    [Parameter, EditorRequired] public string FormClass { get; set; } = "";
+
+    /// <summary>A label shown above the field. Without one, give <see cref="AriaLabel"/>.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    [Parameter] public string? AriaLabel { get; set; }
+
+    [Parameter] public string? Placeholder { get; set; }
+
+    [Parameter, EditorRequired] public int MaxLength { get; set; }
+
+    [Parameter, EditorRequired] public string InputTestId { get; set; } = "";
+
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = "";
+
+    [Parameter, EditorRequired] public string SubmitTestId { get; set; } = "";
+
+    /// <summary>Said when the form is sent without a name.</summary>
+    [Parameter, EditorRequired] public string MissingText { get; set; } = "";
+
+    /// <summary>Adds what was named. False when that was not done, which keeps the name in the form.</summary>
+    [Parameter, EditorRequired] public Func<string, Task<bool>> OnAdd { get; set; } = null!;
+
+    /// <summary>Why the name can no longer be saved, or null while it can.</summary>
+    [Parameter] public string? CannotSave { get; set; }
+
+    /// <summary>Told whether the form holds a typed name, each time that may have changed.</summary>
+    [Parameter] public EventCallback<bool> TypedChanged { get; set; }
+
+    // With nothing typed there is nothing to keep, and no form to come back to.
+    protected override void OnParametersSet() => open &= CannotSave is null || Typed;
+
+    private Task TellTypedAsync() => TypedChanged.InvokeAsync(Typed);
+
+    private Task CloseAsync()
+    {
+        open = false;
+        name = "";
+        return TellTypedAsync();
+    }
+
+    private async Task AddAsync(string typed)
+    {
+        if (await OnAdd(typed))
+            await CloseAsync();
+    }
+}

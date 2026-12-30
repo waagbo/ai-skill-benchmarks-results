@@ -1,0 +1,79 @@
+@* The Archived cards of the Board, the one archived last first. A Card is restored before it can be opened. *@
+@inherits FluentDialogInstance
+@implements IDisposable
+@inject ApiClient Api
+
+<FluentDialogBody>
+    <ChildContent>
+        @if (cards is { Count: 0 })
+        {
+            <p class="archived-none">There are no archived cards.</p>
+        }
+        else if (cards is not null)
+        {
+            <ul class="archived">
+                @foreach (var card in cards)
+                {
+                    <li class="archived-card" @key="card.Id">
+                        <span class="archived-what">
+                            <span>@card.Title</span>
+                            <span class="archived-list">List: @card.ListName</span>
+                        </span>
+                        @if (Board.CanChange)
+                        {
+                            <FluentButton Disabled="busy" OnClick="@(() => RestoreAsync(card))"
+                                          aria-label="@($"Restore {card.Title}")">Restore</FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <div class="archived-actions">
+            <FluentButton OnClick="@(() => DialogInstance.CloseAsync())">Close</FluentButton>
+        </div>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private IReadOnlyList<ArchivedCardDto>? cards;
+    private bool busy;
+    private readonly LatestRead latest = new();
+
+    [Parameter, EditorRequired] public OpenBoard Board { get; set; } = null!;
+
+    protected override Task OnInitializedAsync()
+    {
+        Board.Updated += OnBoardUpdated;
+        return ReadAsync();
+    }
+
+    public void Dispose() => Board.Updated -= OnBoardUpdated;
+
+    private void OnBoardUpdated() => _ = InvokeAsync(() => Unprompted.ReadAsync(
+        async () =>
+        {
+            await ReadAsync();
+            StateHasChanged();
+        },
+        DispatchExceptionAsync));
+
+    private Task ReadAsync() =>
+        latest.TakeAsync(() => Api.GetArchivedCardsAsync(Board.Data.Id), read => cards = read);
+
+    private async Task RestoreAsync(ArchivedCardDto card)
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        await Api.RestoreCardAsync(Board.Data.Id, card.Id);
+        await ReadAsync();
+        await Board.ReloadAsync();
+        busy = false;
+    }
+
+    // There are no primary and secondary actions: the dialog only closes.
+    protected override Task OnActionClickedAsync(bool primary) => Task.CompletedTask;
+}

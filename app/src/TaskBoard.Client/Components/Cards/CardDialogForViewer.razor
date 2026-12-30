@@ -1,0 +1,162 @@
+@* The card dialog as a Viewer gets it: the whole Card as plain text, with nothing to change and only a Close button.
+   For someone made a Viewer with text typed, it shows that too, as plain text to be copied. *@
+
+<FluentDialogBody data-testid="card-dialog" data-dialog-name="@($"Card: {Card.Title}")">
+    <ChildContent>
+        <div class="viewer-card">
+            <div class="viewer-card-column">
+                <h2>@Card.Title</h2>
+                <section aria-label="Description">
+                    <h3>Description</h3>
+                    @if (Card.Description.Length > 0)
+                    {
+                        <p class="viewer-card-description">@Card.Description</p>
+                    }
+                    else
+                    {
+                        <p class="viewer-card-none">No description</p>
+                    }
+                </section>
+                <section aria-label="Checklist">
+                    <h3>Checklist</h3>
+                    @if (Card.Checklist.Count > 0)
+                    {
+                        var progress = ChecklistProgress.Of(Card.Checklist.Select(item => item.Done));
+                        <p class="viewer-card-progress">@progress</p>
+                        <FluentProgressBar Min="0" Max="progress.Total" Value="progress.Done"
+                                           Thickness="ProgressThickness.Large" aria-label="Checklist progress" />
+                        <ul class="viewer-card-items">
+                            @foreach (var item in Card.Checklist)
+                            {
+                                <li @key="item.Id">
+                                    @* A picture, not a checkbox: there is nothing to tick. *@
+                                    <span role="img" aria-label="@(item.Done ? "Done" : "Not done")">
+                                        <FluentIcon Value="@(item.Done
+                                            ? new Icons.Regular.Size16.CheckboxChecked()
+                                            : (Icon)new Icons.Regular.Size16.CheckboxUnchecked())" />
+                                    </span>
+                                    <span>@item.Text</span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <p class="viewer-card-none">No items</p>
+                    }
+                </section>
+                <CardDialogComments CardId="Card.Id" Text="" />
+                @if (!string.IsNullOrWhiteSpace(Comment))
+                {
+                    <section aria-label="Comment not posted">
+                        <h3>Comment not posted</h3>
+                        <p class="viewer-card-description">@Comment</p>
+                    </section>
+                }
+            </div>
+            <div class="viewer-card-column">
+                <section aria-label="List">
+                    <h3>List</h3>
+                    <p>@Board.Data.Lists.FirstOrDefault(list => list.Id == Card.ListId)?.Name</p>
+                </section>
+                <section aria-label="Due date">
+                    <h3>Due date</h3>
+                    @if (Card.DueDate is { } dueDate)
+                    {
+                        var due = DueText.Of(dueDate, "d MMM yyyy");
+                        <p class="@(due.IsOverdue ? "viewer-card-overdue" : null)">@due.Text</p>
+                    }
+                    else
+                    {
+                        <p class="viewer-card-none">None</p>
+                    }
+                </section>
+                <section aria-label="Labels">
+                    <h3>Labels</h3>
+                    @if (Card.LabelIds.Count > 0)
+                    {
+                        <div class="viewer-card-labels">
+                            @foreach (var label in Board.LabelsOf(Card.LabelIds))
+                            {
+                                <LabelChip @key="label.Id" Name="@label.Name" Color="label.Color" />
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="viewer-card-none">None</p>
+                    }
+                </section>
+                @if (LabelNames.Any())
+                {
+                    <section aria-label="Label name not saved">
+                        <h3>Label name not saved</h3>
+                        @foreach (var name in LabelNames)
+                        {
+                            <p>@name</p>
+                        }
+                    </section>
+                }
+                <section aria-label="Assigned to">
+                    <h3>Assigned to</h3>
+                    @if (Card.AssigneeIds.Count > 0)
+                    {
+                        <ul class="viewer-card-assignees">
+                            @foreach (var member in Board.MembersOf(Card.AssigneeIds))
+                            {
+                                <li @key="member.UserId">
+                                    <span aria-hidden="true"><UserAvatar Name="@member.Name" Size="AvatarSize.Size24" /></span>
+                                    <span>@member.Name</span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <p class="viewer-card-none">Nobody</p>
+                    }
+                </section>
+            </div>
+        </div>
+    </ChildContent>
+    <ActionTemplate>
+        @* With the button, so that it is in view however far the Card is scrolled. *@
+        @if (NotSaved)
+        {
+            <p class="viewer-card-refusal" role="alert">
+                @(Gone ? "This card is no longer on the board, and you" : "You") can now only view this board, so your
+                changes cannot be saved. The card is shown as you left it: copy what you want to keep before you close.
+            </p>
+        }
+        else if (Gone)
+        {
+            <p class="viewer-card-refusal" role="alert">This card is no longer on the board.</p>
+        }
+        <FluentButton OnClick="OnClose">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+
+    /// <summary>Whether someone has archived the Card since. It is still shown as it was.</summary>
+    [Parameter] public bool Gone { get; set; }
+
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+
+    /// <summary>
+    /// Whether <see cref="Card"/>, <see cref="Comment"/> and <see cref="LabelNames"/> hold typed text that cannot be
+    /// saved.
+    /// </summary>
+    [Parameter] public bool NotSaved { get; set; }
+
+    /// <summary>A Comment typed but not posted.</summary>
+    [Parameter] public string Comment { get; set; } = "";
+
+    /// <summary>Label names typed but not saved.</summary>
+    [Parameter] public IEnumerable<string> LabelNames { get; set; } = [];
+
+    protected override Task OnInitializedAsync() => Board.CatchUpAsync(Card.LabelIds, Card.AssigneeIds);
+}

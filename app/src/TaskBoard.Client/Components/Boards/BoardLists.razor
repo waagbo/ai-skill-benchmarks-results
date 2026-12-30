@@ -1,0 +1,31 @@
+@* The Lists of the open Board, side by side, scrolling sideways when they do not fit. Cards can be dragged among
+   them. *@
+<CardDragArea>
+    <div class="board-lists">
+        @foreach (var list in UpdateShown())
+        {
+            <ListPanel @key="list.Id" List="list" />
+        }
+        <AddList />
+    </div>
+</CardDragArea>
+
+@code {
+    private List<BoardListDto> shown = [];
+
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    // What is to be shown from now on: the Board's Lists and, where it was, each one shown before that someone has
+    // removed while text for it was being typed.
+    private List<BoardListDto> UpdateShown()
+    {
+        List<BoardListDto> lists = [.. Board.Data.Lists];
+        for (var place = 0; place < shown.Count; place++)
+        {
+            if (!Board.HasList(shown[place].Id) && Board.IsKept(shown[place].Id))
+                lists.Insert(Math.Min(place, lists.Count), shown[place]);
+        }
+
+        return shown = lists;
+    }
+}

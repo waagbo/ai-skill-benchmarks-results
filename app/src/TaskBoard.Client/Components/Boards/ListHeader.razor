@@ -1,0 +1,120 @@
+@* The name of a List and its "⋯" menu. Rename turns the name into a form, which keeps a typed name to be copied once
+   that can no longer be saved. *@
+@inject ApiClient Api
+
+@{ var cannotSave = Unsaveable.Why(Board, List); }
+@if (!renaming || (cannotSave is not null && !Typed))
+{
+    <div class="list-header">
+        <h2>@List.Name <span class="list-count">@Board.CardsIn(List.Id).Count</span></h2>
+        @* A menu stops opening once its element has been moved, so a List that moves gets a new one. *@
+        @if (cannotSave is null)
+        {
+            <div @key="Place">
+                <FluentButton @ref="menuButton" Id="@MenuId" Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                              IconStart="@(new Icons.Regular.Size20.MoreHorizontal())"
+                              Title="@($"Actions for {List.Name}")" aria-label="@($"Actions for {List.Name}")" />
+                <FluentMenu Trigger="@MenuId">
+                    <FluentMenuList>
+                        <FluentMenuItem OnClick="StartRename">Rename</FluentMenuItem>
+                        <FluentMenuItem Disabled="@(!CanMove(ListDirection.Left))"
+                                        OnClick="@(() => MoveAsync(ListDirection.Left))">Move left</FluentMenuItem>
+                        <FluentMenuItem Disabled="@(!CanMove(ListDirection.Right))"
+                                        OnClick="@(() => MoveAsync(ListDirection.Right))">Move right</FluentMenuItem>
+                        <FluentMenuItem Disabled="@(!MayRemove)" OnClick="RemoveAsync">Remove</FluentMenuItem>
+                    </FluentMenuList>
+                </FluentMenu>
+            </div>
+        }
+    </div>
+}
+else
+{
+    <KeptNameForm @bind-Name="newName" @bind-Name:after="TellTyped" AriaLabel="List name"
+                  MaxLength="AddListRequest.NameMaxLength" SubmitText="Save" MissingText="Enter a name for the list."
+                  CannotSave="@cannotSave" OnSave="RenameAsync" OnClose="StopRenaming" />
+}
+
+@code {
+    private bool renaming;
+    private bool busy;
+    private string newName = "";
+    private string renamedFrom = "";
+    private FluentButton? menuButton;
+    private bool focusMenu;
+
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public BoardListDto List { get; set; } = null!;
+
+    private string MenuId => $"list-menu-{List.Id}";
+
+    private int? Place => Board.PlaceOf(List.Id);
+
+    // Not Board.CardsIn, which is what the List shows rather than all it holds. None of the Board's Cards is archived.
+    private bool MayRemove => ListRemoval.CanRemove(Board.Data.Cards.Count(card => card.ListId == List.Id));
+
+    private bool CanMove(ListDirection direction) =>
+        Place is { } place && ListPlacement.CanMove(place, Board.Data.Lists.Count, direction);
+
+    private bool Typed => !string.IsNullOrWhiteSpace(newName) && newName != renamedFrom;
+
+    // With nothing typed there is nothing to keep, and no form to come back to.
+    protected override void OnParametersSet() => renaming &= Unsaveable.Why(Board, List) is null || Typed;
+
+    private void TellTyped() => Board.KeepList(List.Id, this, renaming && Typed);
+
+    private void StartRename()
+    {
+        newName = renamedFrom = List.Name;
+        renaming = true;
+    }
+
+    // Renaming took the "⋯" button away and moving made a new one: either way the keyboard would lose its place.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusMenu && !renaming && Unsaveable.Why(Board, List) is null && menuButton is not null)
+        {
+            focusMenu = false;
+            await menuButton.FocusAsync();
+        }
+    }
+
+    private void StopRenaming()
+    {
+        renaming = false;
+        focusMenu = true;
+        TellTyped();
+    }
+
+    private async Task RenameAsync(string name)
+    {
+        var renamed = await Api.RenameListAsync(Board.Data.Id, List.Id, name);
+        await Board.ReloadAsync();
+        if (renamed)
+            StopRenaming();
+    }
+
+    private async Task MoveAsync(ListDirection direction)
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        await Api.MoveListAsync(Board.Data.Id, List.Id, direction);
+        await Board.ReloadAsync();
+        focusMenu = true;
+        busy = false;
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        await Api.RemoveListAsync(Board.Data.Id, List.Id);
+        await Board.ReloadAsync();
+        busy = false;
+    }
+}

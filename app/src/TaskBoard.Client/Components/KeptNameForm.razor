@@ -1,0 +1,77 @@
+@* The form for a name typed on the Board: NameForm's, and the one a List is renamed with. Once the name can no longer
+   be saved (CannotSave), it stays for the name to be copied, with only "Close". Whoever shows the form holds the name,
+   and says when the form goes. *@
+
+<form class="name-form @Class" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+    <FluentTextInput Label="@Label" AriaLabel="@AriaLabel" Placeholder="@Placeholder" Value="@Name"
+                     ValueChanged="NameChanged" Immediate="true" ImmediateDelay="0"
+                     ReadOnly="@(CannotSave is not null)" MaxLength="MaxLength" Autofocus="true"
+                     data-testid="@InputTestId" />
+    @if (CannotSave is not null)
+    {
+        <p class="name-form-error" role="alert">@CannotSave</p>
+    }
+    else if (missing)
+    {
+        <p class="name-form-error" role="alert">@MissingText</p>
+    }
+    <div class="name-form-actions">
+        @if (CannotSave is null)
+        {
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="busy"
+                          data-testid="@SubmitTestId">@SubmitText</FluentButton>
+        }
+        <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="@(() => OnClose.InvokeAsync())">
+            @(CannotSave is null ? "Cancel" : "Close")
+        </FluentButton>
+    </div>
+</form>
+
+@code {
+    private bool busy;
+    private bool missing;
+
+    /// <summary>A further class of the form, for whoever shows it to style.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    [Parameter] public EventCallback<string> NameChanged { get; set; }
+
+    /// <summary>A label shown above the field. Without one, give <see cref="AriaLabel"/>.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    [Parameter] public string? AriaLabel { get; set; }
+
+    [Parameter] public string? Placeholder { get; set; }
+
+    [Parameter, EditorRequired] public int MaxLength { get; set; }
+
+    [Parameter] public string? InputTestId { get; set; }
+
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = "";
+
+    [Parameter] public string? SubmitTestId { get; set; }
+
+    /// <summary>Said when the form is sent without a name.</summary>
+    [Parameter, EditorRequired] public string MissingText { get; set; } = "";
+
+    /// <summary>Why the name can no longer be saved, or null while it can.</summary>
+    [Parameter] public string? CannotSave { get; set; }
+
+    /// <summary>Saves a name that is there. Not asked again while unanswered.</summary>
+    [Parameter, EditorRequired] public EventCallback<string> OnSave { get; set; }
+
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+
+    private async Task SubmitAsync()
+    {
+        missing = string.IsNullOrWhiteSpace(Name);
+        if (missing || busy || CannotSave is not null)
+            return;
+
+        busy = true;
+        await OnSave.InvokeAsync(Name);
+        busy = false;
+    }
+}

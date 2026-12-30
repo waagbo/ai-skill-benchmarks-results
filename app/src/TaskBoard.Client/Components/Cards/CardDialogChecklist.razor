@@ -1,0 +1,67 @@
+@* The "Checklist" of the card dialog, below the description. It changes the Draft only, which Save sends. An item is
+   renamed by typing over its text. *@
+
+@{ var progress = ChecklistProgress.Of(Draft.Checklist.Select(item => item.Done)); }
+
+<section class="checklist" aria-label="Checklist">
+    <div class="checklist-head">
+        <h3>Checklist</h3>
+        @if (progress.Total > 0)
+        {
+            <span class="checklist-count">@progress</span>
+        }
+    </div>
+    @if (progress.Total > 0)
+    {
+        <FluentProgressBar Min="0" Max="progress.Total" Value="progress.Done" Thickness="ProgressThickness.Large"
+                           aria-label="Checklist progress" />
+
+        <ul class="checklist-items">
+            @foreach (var item in Draft.Checklist)
+            {
+                @* By id, so that a new version of the Card keeps the field that has the keyboard. *@
+                <li @key="(object?)item.Id ?? item" class="@(item.Done ? "checklist-item checklist-item-done" : "checklist-item")">
+                    <FluentCheckbox @bind-Value="item.Done" AriaLabel="@($"Done: {item.Text}")" />
+                    <FluentTextInput Class="checklist-text" AriaLabel="Checklist item" @bind-Value="item.Text"
+                                     MaxLength="ChecklistItemDraft.TextMaxLength" Immediate="true" ImmediateDelay="0"
+                                     Autofocus="@(item == added)" />
+                    <FluentButton Class="checklist-remove" Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                                  IconStart="@(new Icons.Regular.Size16.Delete())" Title="Remove item"
+                                  aria-label="@($"Remove item: {item.Text}")"
+                                  OnClick="@(() => Draft.Checklist.Remove(item))" />
+                    @if (TextCleared(item))
+                    {
+                        <p class="checklist-error" role="alert">Enter a text for the item, or remove it.</p>
+                    }
+                </li>
+            }
+        </ul>
+    }
+    <FluentButton Class="checklist-add" Appearance="ButtonAppearance.Subtle"
+                  IconStart="@(new Icons.Regular.Size20.Add())" OnClick="Add">Add an item</FluentButton>
+</section>
+
+@code {
+    private ChecklistItemDraft? added;
+
+    [Parameter, EditorRequired] public SaveCardRequest Draft { get; set; } = null!;
+
+    /// <summary>
+    /// Drops the items that were added but never given a text. False when an item's text has been cleared, which is
+    /// shown beside it and must be put right before the Card can be saved.
+    /// </summary>
+    public static bool ReadyToSave(SaveCardRequest draft)
+    {
+        draft.Checklist.RemoveAll(item => item.Id is null && string.IsNullOrWhiteSpace(item.Text));
+        return !draft.Checklist.Any(TextCleared);
+    }
+
+    private static bool TextCleared(ChecklistItemDraft item) =>
+        item.Id is not null && string.IsNullOrWhiteSpace(item.Text);
+
+    private void Add()
+    {
+        added = new ChecklistItemDraft { Text = "", Done = false };
+        Draft.Checklist.Add(added);
+    }
+}

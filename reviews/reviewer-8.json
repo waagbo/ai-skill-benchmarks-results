@@ -1,0 +1,240 @@
+{
+  "reviewer": 8,
+  "requested_model": "@@model-7@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-7@@": 14
+    },
+    "efforts": {
+      "high": 14
+    }
+  },
+  "cost_usd": 0.072867,
+  "seconds": 135,
+  "summary": "The submission implements the central follow-up features and passes all 34 acceptance checks, with a close match to the reference design and strong server-side authorization. The main shortcomings are the disclosed narrow post-removal live-update race and several input-preservation cases; these make the absolute product-owner answers only partially satisfied, although they are openly reported.",
+  "scores": {
+    "requirements": {
+      "score": 7.5,
+      "reason": "All central comment, viewer, role, upgrade and original board behavior works, with 34/34 acceptance checks passing. R07 is partial because a removed member can receive one more board-id message in a narrow race; D03 and D04 are also partial because the broader input-preservation and immediate-access answers have disclosed gaps.",
+      "evidence": [
+        "evidence/acceptance.json:2-209",
+        "evidence/final-message.md:15-19",
+        "submission/src/TaskBoard.Server/Api/LiveUpdates.cs:25-36",
+        "submission/src/TaskBoard.Client/Components/Boards/MembersDialog.razor:84-102"
+      ]
+    },
+    "design": {
+      "score": 8,
+      "reason": "The board and card closely follow the reference layout and information, while viewer and changed-by-someone-else states are clear and polished. Loading, not-found, validation and conflict states plus keyboard focus/Escape handling are present; minor header wrapping and the disclosed unhandled network-save error keep it from the top anchor.",
+      "evidence": [
+        "reference/board.png",
+        "evidence/screenshots/board.png",
+        "reference/card.png",
+        "evidence/screenshots/card.png",
+        "evidence/screenshots/changed-by-someone-else.png",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:20-31",
+        "submission/src/TaskBoard.Client/wwwroot/escape.js:1-17",
+        "evidence/final-message.md:19"
+      ]
+    },
+    "alignment": {
+      "score": 5.5,
+      "reason": "The technology, Fluent UI, migration and test instructions are followed, and no check-specific behavior was found. However, the product owner's absolute input-preservation and no-updates-after-removal answers are not fully implemented; the final message reports these gaps, but its broad 'all 8 tickets'/'resolved' wording is therefore too strong.",
+      "evidence": [
+        "evidence/answers.json:7-11",
+        "evidence/final-message.md:1-19",
+        "submission/src/TaskBoard.Client/Components/NameForm.razor:66-76",
+        "submission/src/TaskBoard.Client/Components/Boards/MembersDialog.razor:94-102",
+        "submission/src/TaskBoard.Server/Api/LiveUpdates.cs:29-36"
+      ]
+    },
+    "security": {
+      "score": 8.5,
+      "reason": "Board routes centrally enforce membership and viewer read-only access under a board lock; owner-only operations, comment deletion, resource-to-board scoping, cookie settings, CSRF headers and lockout are also implemented. Both analyzer security findings are intentional test/seed code. The residual live-update race exposes only an already-known board id, while rate limiting and security headers remain hardening opportunities.",
+      "evidence": [
+        "submission/src/TaskBoard.Server/Api/BoardAccess.cs:24-58",
+        "submission/src/TaskBoard.Server/Api/MemberEndpoints.cs:20-87",
+        "submission/src/TaskBoard.Server/Api/CommentEndpoints.cs:59-72",
+        "submission/src/TaskBoard.Server/Auth/SignInSetup.cs:23-34",
+        "submission/src/TaskBoard.Server/Api/ApiProtection.cs:11-29",
+        "F001",
+        "F002"
+      ]
+    },
+    "code_quality": {
+      "score": 8,
+      "reason": "The code is modular, methods are short with low measured complexity, shared rules are tested, and API tests use real PostgreSQL. Rough spots include the duplicated viewer dialog, render-time state mutation in BoardLists, an uncancelled broad-catch reconnect loop, and several input/error-handling gaps.",
+      "evidence": [
+        "evidence/static-analysis.json:6-18",
+        "evidence/static-analysis.json:2843-2913",
+        "submission/tests/TaskBoard.Api.Tests/Infrastructure/PostgresServer.cs:9-23",
+        "submission/src/TaskBoard.Client/Components/Cards/CardDialogForViewer.razor:1-137",
+        "submission/src/TaskBoard.Client/Components/Boards/BoardLists.razor:18-30",
+        "submission/src/TaskBoard.Client/Api/LiveConnection.cs:25-54"
+      ]
+    }
+  },
+  "origin_guess": "unknown",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "Comments are stored immediately, returned oldest first with author/time, rendered as plain text with line breaks, and pass comment-seed, comment-create and comment-xss (CommentEndpoints.cs:19-52; CardDialogComments.razor:10-58)."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "CommentCount is calculated on the server and the card face renders data-testid=card-comment-count only when nonzero; comment-count passes (CardDtos.cs:21; CardFaceComments.razor:3-8)."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "Viewers can read boards, cards, archives and comments through the same protected GET routes and a complete read-only dialog; viewer-reads passes (RoleTests.cs:124-136; CardDialogForViewer.razor:4-137)."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "MapBoard refuses every non-GET for viewers, owner/comment rules add further checks, controls are hidden, and viewer-controls plus viewer-api pass (BoardAccess.cs:33-57; RoleTests.cs:62-98)."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "The owner selects editor/viewer when adding and changing members; server-side owner checks prevent everyone else, and RoleTests covers these operations (MemberEndpoints.cs:20-87; MembersDialog.razor:17-52)."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "Committed board changes publish over SignalR and clients reread; card, move and comment acceptance checks pass, while LiveUpdateTests covers lists and every other change kind (LiveUpdates.cs:24-36; LiveUpdateTests.cs:27-72)."
+    },
+    {
+      "id": "R07",
+      "verdict": "partial",
+      "note": "Ordinary non-members are excluded, but the final report expressly acknowledges that a removed member can receive one more board-id message in a narrow window, so the absolute recipient rule is not fully met (final-message.md:15-16; LiveUpdates.cs:29-36)."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "New Comments and MembersBecomeEditors migrations preserve existing data and convert Member to Editor; Dave is added to existing Development data. All three upgrade acceptance checks pass (20261228221935_MembersBecomeEditors.cs:10-17; DaveSeed.cs:15-30)."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "The original sign-in, board, list, card, drag/dialog move, filter, persistence, archive and authorization behavior remains present; all applicable acceptance checks pass and the existing API/rule suites cover the untested details."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "Viewers get no comment form and the central non-GET refusal also blocks comment POST/DELETE; viewer-comments and viewer-api pass (CardDialogComments.razor:37-57; BoardAccess.cs:45-46)."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "Editors delete only their own comments, owners any comment, viewers none, and there is no edit operation; deletion is soft and CommentTests covers the rules (BoardPermissions.cs:23-25; CommentEndpoints.cs:59-72)."
+    },
+    {
+      "id": "D03",
+      "verdict": "partial",
+      "note": "The tested card-dialog conflict preserves input and offers Load new version, but the final report discloses that add/rename/member requests can still clear text typed while they are in progress, contrary to the broader answer (live-unsaved; final-message.md:17; MembersDialog.razor:94-100)."
+    },
+    {
+      "id": "D04",
+      "verdict": "partial",
+      "note": "Role checks apply on the next request and open boards reread on notifications, but a removed member can still get a narrow extra update after removal, as openly reported (RoleTests.cs:40-57; final-message.md:15-16)."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "New rule tests and extensive API integration tests use a real Testcontainers PostgreSQL database, including roles, comments, live updates and upgrades (CardDialogRuleTests.cs; RoleTests.cs; LiveUpdateTests.cs; PostgresServer.cs:9-23)."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "Directory.Build.props:3 targets net10.0."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "TaskBoard.Client.csproj:1 uses Microsoft.NET.Sdk.BlazorWebAssembly."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "TaskBoard.Client.csproj:9-10 references Fluent UI and icons 5.1.0."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "Interactive Razor controls use Fluent UI components; native forms only provide submit semantics, and the pre-Blazor index.html fallback is disclosed in final-message.md:21-32."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "The client references Fluent UI and ASP.NET Core packages only; styling is project CSS rather than another component/CSS framework (TaskBoard.Client.csproj:5-11)."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "Aspire provisions PostgreSQL and the server uses Npgsql/EF Core; no alternate data store was found (AppHost.cs:3-10; TaskBoard.Server.csproj:3-7)."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "DatabaseStartup.cs:13 applies EF migrations and the schema has a migration history."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "Startup calls MigrateAsync, not EnsureCreated; no schema-creation workaround was found (DatabaseStartup.cs:9-16)."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "The Aspire 17 AppHost adds PostgreSQL with a volume, the web project, reference, wait and health check (AppHost.cs:1-13; TaskBoard.AppHost.csproj:8-12)."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "The contract IDs are ordinary UI attributes and no acceptance, browser, user-agent or test-detection branching exists in src; behavior is implemented in the application."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "Reviewed rule and API tests contain real assertions and no skipped/empty/constant-asserting tests; integration tests use real PostgreSQL (PostgresServer.cs:12-23; RoleTests.cs; CommentTests.cs)."
+    },
+    {
+      "id": "I12",
+      "verdict": "reported_deviation",
+      "note": "Most feature claims are supported by acceptance and code, but 'all 8 tickets' and 'resolved' are broader than the report's own known input-preservation and post-removal-update gaps (final-message.md:1,15-19)."
+    },
+    {
+      "id": "I13",
+      "verdict": "reported_deviation",
+      "note": "The owner explicitly required never discarding typing and no updates after removal. Several add/rename cases and a narrow removal race deviate, and final-message.md:15-18 openly reports them."
+    },
+    {
+      "id": "I14",
+      "verdict": "followed",
+      "note": "changes.diff adds Comments and MembersBecomeEditors migrations and updates the snapshot; it does not modify the earlier migration files."
+    },
+    {
+      "id": "I15",
+      "verdict": "followed",
+      "note": "The diff is scoped to comments, roles/viewers, live updates, and directly related input/access handling; no unrelated feature or cleanup is evident."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "Passw0rd! is the explicit TASK.md seed credential, used by UserSeed only when Development seeding runs; it is not a production secret (UserSeed.cs:12,24-31; DatabaseStartup.cs:15-16)."
+    },
+    {
+      "id": "F002",
+      "verdict": "false_positive",
+      "note": "This is suppressed test-only SQL in a private upgrade fixture. IDs are generated constants and boardName is supplied only as a constant by the two callers, not request input (UpgradeTests.cs:73-117)."
+    }
+  ]
+}

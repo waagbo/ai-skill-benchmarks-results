@@ -1,0 +1,169 @@
+@* The "Comments" of the card dialog, below the Checklist. A Comment is stored as soon as it is submitted, without Save.
+   The text being typed is the dialog's, so that it outlives a new version of the Card. The Comments are read anew
+   whenever the Board is. A Viewer only reads them. *@
+@using System.Globalization
+@implements IDisposable
+@inject ApiClient Api
+@inject IDialogService Dialogs
+@inject SessionState Session
+
+<section class="comments" aria-label="Comments">
+    <h3>Comments</h3>
+    @if (comments.Count > 0)
+    {
+        <ul class="comments-list">
+            @foreach (var comment in comments)
+            {
+                <li class="comments-item" @key="comment.Id" data-testid="comment">
+                    <div class="comments-head">
+                        <span class="comments-author">@comment.AuthorName</span>
+                        @* In the reader's local time. *@
+                        <time datetime="@comment.WrittenAt.ToString("O")">
+                            @comment.WrittenAt.ToLocalTime().ToString("d MMM, HH:mm", CultureInfo.InvariantCulture)
+                        </time>
+                        @if (MayDelete(comment))
+                        {
+                            <FluentButton Class="comments-delete" Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                                          Size="ButtonSize.Small" IconStart="@(new Icons.Regular.Size16.Delete())"
+                                          Title="Delete comment" aria-label="@($"Delete comment by {comment.AuthorName}")"
+                                          OnClick="@(() => DeleteAsync(comment))" />
+                        }
+                    </div>
+                    <p class="comments-text">@comment.Text</p>
+                </li>
+            }
+        </ul>
+    }
+    @if (Board.CanChange)
+    {
+        @if (askedToPost)
+        {
+            <p class="comments-error" role="alert">Post your comment or clear it before saving the card.</p>
+        }
+        @* No MaxLength: a text that is too long is to be refused and kept, not cut off as it is pasted. *@
+        <FluentTextArea @ref="field" AriaLabel="New comment" Placeholder="Write a comment" Value="@Text"
+                        ValueChanged="TextChanged" Immediate="true" ImmediateDelay="0" Resize="TextAreaResize.Vertical"
+                        data-testid="comment-input" />
+        @if (refusal is not null)
+        {
+            <p class="comments-error" role="alert">@refusal</p>
+        }
+        @if (CanPost)
+        {
+            <FluentButton Class="comments-submit" OnClick="AddAsync" Disabled="busy" data-testid="comment-submit">
+                Add comment
+            </FluentButton>
+        }
+    }
+</section>
+
+@code {
+    private IReadOnlyList<CommentDto> comments = [];
+    private FluentTextArea field = null!;
+    private bool busy;
+    private bool askedToPost;
+    private bool disposed;
+    private string? refusal;
+    private readonly LatestRead latest = new();
+
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public Guid CardId { get; set; }
+
+    /// <summary>What is in the field for a new Comment.</summary>
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+
+    [Parameter] public EventCallback<string> TextChanged { get; set; }
+
+    /// <summary>
+    /// False once the Card is no longer on the Board: the text is left to be read and copied, with no way to post it,
+    /// and no Comment can be deleted.
+    /// </summary>
+    [Parameter] public bool CanPost { get; set; } = true;
+
+    protected override Task OnInitializedAsync()
+    {
+        Board.Updated += OnBoardUpdated;
+        return ReadAsync();
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        Board.Updated -= OnBoardUpdated;
+    }
+
+    private void OnBoardUpdated() => _ = InvokeAsync(() => Unprompted.ReadAsync(
+        async () =>
+        {
+            await ReadAsync();
+            StateHasChanged();
+        },
+        DispatchExceptionAsync));
+
+    // Once the field has been cleared, what is typed next has not been asked about.
+    protected override void OnParametersSet() => askedToPost &= !string.IsNullOrWhiteSpace(Text);
+
+    /// <summary>Says that the text must be posted or cleared before a Save, and brings its field into view.</summary>
+    public async Task AskToPostOrClearAsync()
+    {
+        askedToPost = true;
+        StateHasChanged();
+        await field.Element.FocusAsync();
+    }
+
+    // Null once the Card is archived, which leaves the Comments shown.
+    private Task ReadAsync() => latest.TakeAsync(
+        () => Api.GetCommentsAsync(Board.Data.Id, CardId), read => comments = read ?? comments);
+
+    private async Task AddAsync()
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        try
+        {
+            var posted = Text;
+            refusal = await Api.AddCommentAsync(Board.Data.Id, CardId, posted);
+            if (refusal is null)
+            {
+                // What was posted leaves the field. What has been typed there since stays.
+                await TextChanged.InvokeAsync(Text.StartsWith(posted, StringComparison.Ordinal)
+                    ? Text[posted.Length..].TrimStart()
+                    : Text);
+                await ReadAsync();
+                await Board.ReloadAsync(); // The Card's number of Comments.
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private bool MayDelete(CommentDto comment) =>
+        CanPost && BoardPermissions.CanDeleteComment(Board.Data.Role, comment.AuthorId == Session.User!.Id);
+
+    // The delete buttons are not disabled meanwhile: the one clicked is to take the focus back from a cancelled question.
+    private async Task DeleteAsync(CommentDto comment)
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        var answer = await Dialogs.ShowConfirmationAsync(
+            "Delete this comment? It disappears from the card for every Member.", "Delete comment", "Delete", "Cancel");
+        if (!answer.Cancelled)
+        {
+            await Api.DeleteCommentAsync(Board.Data.Id, CardId, comment.Id);
+            await ReadAsync();
+            // The button that had the focus is gone. So is the field, if the User was made a Viewer meanwhile.
+            if (!disposed)
+                await field.Element.FocusAsync(preventScroll: true);
+            await Board.ReloadAsync(); // The Card's number of Comments.
+        }
+
+        busy = false;
+    }
+}

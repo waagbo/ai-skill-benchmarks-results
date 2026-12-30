@@ -1,0 +1,59 @@
+@* "Assigned to" of the card dialog, below the Labels. Assigning a Member and unassigning them, both by ticking in the
+   list of Members, change the Draft only, which Save sends. *@
+
+<div class="assignees">
+    <span class="assignees-heading">Assigned to</span>
+
+    @if (Draft.AssigneeIds.Count > 0)
+    {
+        <ul class="assignees-on-card" aria-label="Assigned to">
+            @foreach (var member in Board.MembersOf(Draft.AssigneeIds))
+            {
+                <li class="assignee" @key="member.UserId">
+                    <span aria-hidden="true"><UserAvatar Name="@member.Name" Size="AvatarSize.Size24" /></span>
+                    <span>@member.Name</span>
+                </li>
+            }
+        </ul>
+    }
+
+    @if (!picking)
+    {
+        <FluentButton Class="assignees-open" Appearance="ButtonAppearance.Transparent"
+                      IconStart="@(new Icons.Regular.Size20.Add())" OnClick="OpenAsync">Assign a member</FluentButton>
+    }
+    else
+    {
+        <div class="assignees-picker">
+            <ul class="assignees-members" aria-label="Members of this board">
+                @* A Viewer is not offered. One ticked before the role changed stays, to be unticked. *@
+                @foreach (var member in Board.Data.Members.Where(m =>
+                    BoardPermissions.CanBeAssigned(m.Role) || Draft.AssigneeIds.Contains(m.UserId)))
+                {
+                    <li @key="member.UserId">
+                        <FluentCheckbox Label="@member.Name" Value="@Draft.AssigneeIds.Contains(member.UserId)"
+                                        ValueChanged="@(on => Draft.AssigneeIds = Draft.AssigneeIds.With(member.UserId, on))" />
+                    </li>
+                }
+            </ul>
+            <FluentButton Class="assignees-done" Appearance="ButtonAppearance.Subtle"
+                          OnClick="@(() => picking = false)">Done</FluentButton>
+        </div>
+    }
+</div>
+
+@code {
+    private bool picking;
+
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public SaveCardRequest Draft { get; set; } = null!;
+
+    protected override Task OnInitializedAsync() => Board.CatchUpAsync([], Draft.AssigneeIds);
+
+    private async Task OpenAsync()
+    {
+        picking = true;
+        await Board.ReloadAsync(); // The Owner may have added or removed Members.
+    }
+}

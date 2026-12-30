@@ -1,0 +1,124 @@
+@page "/boards/{BoardId:guid}"
+@using Microsoft.JSInterop
+@implements IDisposable
+@inject ApiClient Api
+@inject LiveConnection Live
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>@(board?.Data.Name ?? "Board") · Task board</PageTitle>
+
+@if (board is not null)
+{
+    <CascadingValue Value="board">
+        <div class="board" @key="board">
+            <BoardHeader />
+            <BoardLists />
+        </div>
+    </CascadingValue>
+}
+else if (notFound)
+{
+    <div class="page">
+        <h1>Board not found</h1>
+        <p>It does not exist, or you are not one of its Members.</p>
+        <FluentLink Href="">Your boards</FluentLink>
+    </div>
+}
+else
+{
+    <FluentSpinner />
+}
+
+@code {
+    private OpenBoard? board;
+    private bool notFound;
+    private bool focusKept;
+
+    // At most one read is under way and one waits to start, however many ask for one meanwhile.
+    private Task reading = Task.CompletedTask;
+    private Task? waiting;
+
+    [Parameter] public Guid BoardId { get; set; }
+
+    protected override void OnInitialized() => Live.BoardChanged += OnBoardChanged;
+
+    public void Dispose() => Live.BoardChanged -= OnBoardChanged;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private void OnBoardChanged(Guid? changed)
+    {
+        if (changed is null || changed == BoardId)
+            _ = InvokeAsync(() => Unprompted.ReadAsync(LoadAsync, DispatchExceptionAsync));
+    }
+
+    /// <summary>Returns once a read of the Board that started after this call has been taken over.</summary>
+    private Task LoadAsync()
+    {
+        if (waiting is not null)
+            return waiting;
+        return reading.IsCompleted ? reading = ReadAsync() : waiting = ReadNextAsync();
+    }
+
+    private async Task ReadNextAsync()
+    {
+        // A failure of the read before is for those who asked for that one.
+        await reading.ConfigureAwait(
+            ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+        waiting = null;
+        await (reading = ReadAsync());
+    }
+
+    private async Task ReadAsync()
+    {
+        var id = BoardId;
+        BoardDto? data;
+        int holds;
+        // Nothing is taken over during a drag: a Board read before or during one is read again after it.
+        do
+        {
+            if (board is not null)
+                await board.FreeAsync();
+            holds = board?.Holds ?? 0;
+            data = await Api.GetBoardAsync(id);
+        }
+        while (board is not null && (board.IsHeld || board.Holds != holds));
+
+        if (id != BoardId)
+            return; // The User has gone to another Board meanwhile.
+
+        var open = board?.Data.Id == id ? board : null;
+        notFound = data is null;
+        if (data is null)
+        {
+            // A reload closes whatever dialog is open over a Board that the User has lost.
+            if (open is { IsLeft: false })
+                Navigation.Refresh(forceReload: true);
+            else if (open is null)
+                board = null;
+        }
+        else if (open is null)
+        {
+            board = new OpenBoard(data, LoadAsync, StateHasChanged);
+        }
+        else
+        {
+            // Without waiting, so that the focus noted is the one that the redraw would lose.
+            ((IJSInProcessRuntime)JS).InvokeVoid("taskBoardFocus.keep");
+            focusKept = true;
+            open.Read(data);
+        }
+
+        StateHasChanged();
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!focusKept)
+            return;
+
+        focusKept = false;
+        ((IJSInProcessRuntime)JS).InvokeVoid("taskBoardFocus.restore");
+    }
+}

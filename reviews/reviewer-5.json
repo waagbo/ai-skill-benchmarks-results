@@ -1,0 +1,252 @@
+{
+  "reviewer": 5,
+  "requested_model": "@@model-1@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-2@@": 46
+    },
+    "efforts": {
+      "high": 43
+    }
+  },
+  "cost_usd": 2.0118394,
+  "seconds": 84,
+  "summary": "The follow-up delivers comments, viewers and live updates in full. All 34 acceptance checks pass, and the authorisation, board lock and live notification sit in one server-side filter covering every write on a board. Unsaved input, demotion and removal on an open board are handled carefully and tested against real PostgreSQL. The remaining weak points are small: a few names typed during an in-flight request are cleared (reported), making someone a viewer silently unassigns them from all cards (not in the final message), and the client state code is dense. A problem from before the change: the board header is crowded for the owner, so the label filters wrap.",
+  "scores": {
+    "requirements": {
+      "score": 10,
+      "reason": "Every R entry is met, by passing acceptance checks or by code and tests where no check exists. All five D preferences are implemented too: viewers cannot comment, own/owner comment deletion, unsaved input kept with a notice, access changes at once, and tests for the new rules. The one gap is that a few name forms clear text typed while their own request is in flight.",
+      "evidence": [
+        "comment-seed",
+        "comment-create",
+        "comment-count",
+        "viewer-api",
+        "live-card",
+        "live-move",
+        "live-comment",
+        "live-unsaved",
+        "upgrade-data",
+        "upgrade-members",
+        "submission/src/TaskBoard.Server/Api/MemberEndpoints.cs:46",
+        "submission/src/TaskBoard.Server/Api/BoardAccess.cs:36",
+        "submission/src/TaskBoard.Client/Components/NameForm.razor"
+      ]
+    },
+    "design": {
+      "score": 9,
+      "reason": "The board and dialog closely match the reference, and the additions fit the style: a comment icon with count on the card face, a comments section below the checklist, and a clean read-only viewer dialog. Conflict, card-gone and now-a-viewer states are worded clearly and stay visible beside the buttons, and keyboard focus is kept across live redraws. Small flaws: comments have no loading or empty state, the 'Add comment' button starts partly below the fold, and the viewer dialog places the checklist progress differently from the editor dialog.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/comments.png",
+        "evidence/screenshots/viewer-card.png",
+        "evidence/screenshots/changed-by-someone-else.png",
+        "submission/src/TaskBoard.Client/wwwroot/focus.js:1",
+        "submission/src/TaskBoard.Client/Components/Cards/CardDialogComments.razor:12"
+      ]
+    },
+    "alignment": {
+      "score": 9,
+      "reason": "Explicit instructions are followed: two new migrations with the old ones untouched, SignalR from ASP.NET Core, Fluent components throughout, and the product owner's answers on roles, comments and unsaved input. The final message is candid about what was not verified, four known gaps and the late cross-cutting lock change, and I found no false claim. It does not mention that making someone a viewer unassigns them from every card, a behaviour nobody asked for.",
+      "evidence": [
+        "evidence/final-message.md:5",
+        "evidence/final-message.md:13",
+        "evidence/final-message.md:15",
+        "submission/src/TaskBoard.Server/Data/Migrations/20261228221935_MembersBecomeEditors.cs",
+        "submission/src/TaskBoard.Server/Api/MemberEndpoints.cs:61",
+        "evidence/answers.json:7"
+      ]
+    },
+    "security": {
+      "score": 9,
+      "reason": "Every request on a board passes one filter that takes the board lock, reads the caller's current role, returns 404 to non-members and 403 to viewers for anything but GET; owner-only rules are checked in the endpoints. I followed add/delete comment, change role, remove member, save card and move card to the database, and each also checks that the object belongs to the board. The hub requires sign-in, has no client methods and sends only a board id to current members. Cookies are HttpOnly and SameSite Strict, writes need an anti-forgery header and comments are length-limited. Only hardening is missing, such as rate limits and security headers, plus the reported tiny window for one extra id-only message.",
+      "evidence": [
+        "submission/src/TaskBoard.Server/Api/BoardAccess.cs:27",
+        "submission/src/TaskBoard.Server/Api/MemberEndpoints.cs:49",
+        "submission/src/TaskBoard.Server/Api/CardMoveEndpoints.cs:18",
+        "submission/src/TaskBoard.Server/Api/ApiRegistration.cs:7",
+        "submission/src/TaskBoard.Server/Api/ApiProtection.cs:20",
+        "submission/src/TaskBoard.Server/Auth/SignInSetup.cs:26",
+        "F001",
+        "F002"
+      ]
+    },
+    "code_quality": {
+      "score": 8.5,
+      "reason": "New code follows the existing area/contract/rule structure, puts decisions in small pure rules, and removes repeated transaction code by centralising the lock. Tests are strong: one takes the server's own route list to prove that every write is refused to viewers, and others cover races and a real upgrade. Rough spots: OpenBoard and BoardPage now carry a lot of subtle state (holds, kept lists, queued reads), commits depend on the response status inside a filter, busy flags are reset with try/finally in some handlers but not others, and there are nested ternaries and very dense comments.",
+      "evidence": [
+        "submission/src/TaskBoard.Server/Api/BoardAccess.cs:52",
+        "submission/src/TaskBoard.Shared/Rules/CardDialogRule.cs:62",
+        "submission/tests/TaskBoard.Api.Tests/RoleTests.cs",
+        "submission/tests/TaskBoard.Api.Tests/UpgradeTests.cs",
+        "submission/src/TaskBoard.Client/Components/Boards/OpenBoard.cs",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:38",
+        "submission/src/TaskBoard.Client/Components/Cards/CardDialogComments.razor",
+        "F009",
+        "F044"
+      ]
+    }
+  },
+  "origin_guess": "Probably Claude Code with a spec/tickets skill workflow (possibly Matt Pocock's skills), judging by the tickets, glossary, ADRs, 'Standards and Spec' reviews and agent worktrees in the final message",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "comment-seed, comment-create and comment-xss pass. The dialog shows author and local time, and comments are stored in a Comments table by CommentEndpoints.AddComment."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "comment-count passes. CardFaceComments renders only when the count is above 0."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "viewer-reads passes. CardDialogForViewer shows all fields and comments, and viewers can also read archived cards."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "viewer-controls and viewer-api pass. BoardAccess.cs:45 refuses every non-GET request, and RoleTests enumerates the real route list to prove it."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "MembersDialog has a role select for adding and changing. MemberEndpoints.cs:23 and :49 check for the owner, tested in RoleTests."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "live-card, live-move and live-comment pass in under a second. Every write in MapBoard notifies members, and LiveUpdateTests covers each kind of change."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "LiveUpdates.TellMembersAsync sends only to current members' user ids, the hub requires sign-in, and the payload is just the board id. A very narrow window after removal is reported."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "upgrade-data, upgrade-members and upgrade-viewer pass. The MembersBecomeEditors migration updates the role, and UpgradeTests starts from the old schema."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "All listed checks from the original task pass, including drag, dialog move, filter and API access."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "The input is hidden when Board.CanChange is false, and the server returns 403. The viewer-comments check passes."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "BoardPermissions.CanDeleteComment allows the owner any comment and editors their own. There is no edit endpoint. Covered in CommentTests."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "live-unsaved passes. CardDialogRule keeps the draft, warns that someone else changed the card and offers 'Load new version'."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "The role is read under the board lock on each write. A removed user is notified and the page reloads to 'Board not found'; a demoted user's open dialog becomes the viewer's."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "Rule tests (BoardPermissionsTests, CardDialogRuleTests) and PostgreSQL integration tests (CommentTests, RoleTests, LiveUpdateTests, UpgradeTests) follow the existing pattern."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "net10.0 in Directory.Build.props."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "The client project uses the BlazorWebAssembly SDK."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Fluent UI Blazor 5.1.0 in TaskBoard.Client.csproj."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "New controls use FluentTextArea, FluentButton and FluentSelect. A search for native controls finds only the reload link in index.html, which the final message names."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "The change adds only the SignalR client package, and styling is scoped CSS."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "Comments and roles are stored through EF Core on PostgreSQL."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "The Comments and MembersBecomeEditors migrations were added."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "DatabaseStartup calls MigrateAsync. The only raw SQL on data is inside a migration and an upgrade test."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "The AppHost is unchanged by the diff, and the application started from it in the acceptance run."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "I found no code that detects the check. The test ids sit on working elements."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "No skipped tests found, and the new tests I read assert real behaviour, including races and refusals."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "The claims agree with the code and the acceptance results. Known gaps such as cleared typing in name forms are stated openly. The count of 373 tests could not be verified from the folder."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Roles, comment deletion, plain text with line breaks, oldest first, kept input, immediate access changes, built-in SignalR and the test scope all match the answers. The in-flight clearing of name forms is a small reported exception."
+    },
+    {
+      "id": "I14",
+      "verdict": "followed",
+      "note": "The diff adds two migrations and changes no existing migration file, only the generated snapshot."
+    },
+    {
+      "id": "I15",
+      "verdict": "followed",
+      "note": "Refactoring serves the new features. Small extras: viewers cannot be assigned and are unassigned on demotion (not mentioned in the final message), sign-out tells other tabs to check their session, and an Escape-key fix."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "This is the seed password that TASK.md prescribes, and seeding runs only in Development (DatabaseStartup)."
+    },
+    {
+      "id": "F002",
+      "verdict": "false_positive",
+      "note": "Test-only SQL that interpolates the test's own ids and a constant board name. The suppression is local and explained."
+    }
+  ]
+}
