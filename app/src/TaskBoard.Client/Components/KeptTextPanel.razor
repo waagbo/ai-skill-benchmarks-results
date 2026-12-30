@@ -1,0 +1,37 @@
+@* The text kept in KeptText, to be copied: on every page, and in the card dialog that of its Card. Nothing can be
+   saved from here. *@
+@inject KeptText Kept
+@implements IDisposable
+
+@{ var entries = Kept.Entries.Where(entry => CardId is null || entry.CardId == CardId).ToList(); }
+
+@if (entries.Count > 0)
+{
+    <section class="kept" aria-label="Text you typed">
+        <p class="kept-intro" role="status">What you typed was not saved. Copy what you need.</p>
+        <ul>
+            @foreach (var entry in entries)
+            {
+                <li @key="entry">
+                    <div class="kept-head">
+                        <span class="kept-where">@entry.Where</span>
+                        <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="@(() => Kept.Dismiss(entry))"
+                                      aria-label="@($"Dismiss: {entry.Where}")">Dismiss</FluentButton>
+                    </div>
+                    <p class="kept-value">@entry.Text</p>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    /// <summary>Set to show the text typed on this Card only.</summary>
+    [Parameter] public Guid? CardId { get; set; }
+
+    protected override void OnInitialized() => Kept.Changed += Redraw;
+
+    public void Dispose() => Kept.Changed -= Redraw;
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+}

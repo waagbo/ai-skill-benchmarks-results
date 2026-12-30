@@ -1,0 +1,50 @@
+@* The main column of the card dialog for who may only read: the title, description and Checklist, as plain text. *@
+
+@{ var progress = ChecklistProgress.Of(Card.Checklist.Select(item => item.Done)); }
+
+<h2 class="view-title">@Card.Title</h2>
+
+<section aria-label="Description">
+    <h3>Description</h3>
+    <p class="view-description">@(Card.Description.Length > 0 ? Card.Description : "None")</p>
+</section>
+
+<section aria-label="Checklist">
+    <div class="view-checklist-head">
+        <h3>Checklist</h3>
+        @if (progress.Total > 0)
+        {
+            <span>@progress</span>
+        }
+    </div>
+    @if (progress.Total == 0)
+    {
+        <p>None</p>
+    }
+    else
+    {
+        <FluentProgressBar Min="0" Max="progress.Total" Value="progress.Done" Thickness="ProgressThickness.Large"
+                           aria-label="Checklist progress" />
+
+        <ul class="view-items">
+            @foreach (var item in Card.Checklist)
+            {
+                <li class="@(item.Done ? "view-item view-item-done" : "view-item")" @key="item.Id">
+                    <span class="view-item-mark" aria-hidden="true">
+                        <FluentIcon Value="@(item.Done ? Checked : Unchecked)" Color="Color.Custom"
+                                    CustomColor="currentColor" />
+                    </span>
+                    <span class="view-item-state">@(item.Done ? "Done:" : "Not done:")</span>
+                    <span class="view-item-text">@item.Text</span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private static readonly Icon Checked = new Icons.Regular.Size20.CheckboxChecked();
+    private static readonly Icon Unchecked = new Icons.Regular.Size20.CheckboxUnchecked();
+
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+}

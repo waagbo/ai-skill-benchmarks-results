@@ -1,0 +1,92 @@
+@* The Archived cards of the Board, the one archived last first. A Card is restored before it can be opened. *@
+@inherits FluentDialogInstance
+@inject ApiClient Api
+
+<BoardRedraw Board="Board" Dialog="DialogInstance" OnRead="ReadAgainAsync" />
+<FluentDialogBody>
+    <ChildContent>
+        @if (cards is { Count: 0 })
+        {
+            <p class="archived-none">There are no archived cards.</p>
+        }
+        else if (cards is not null)
+        {
+            <ul class="archived">
+                @foreach (var card in cards)
+                {
+                    <li class="archived-card" @key="card.Id">
+                        <span class="archived-what">
+                            <span>@card.Title</span>
+                            <span class="archived-list">List: @card.ListName</span>
+                        </span>
+                        @if (Board.MayChange)
+                        {
+                            <FluentButton Disabled="busy" OnClick="@(() => RestoreAsync(card))"
+                                          aria-label="@($"Restore {card.Title}")">Restore</FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <div class="archived-actions">
+            <FluentButton OnClick="@(() => DialogInstance.CloseAsync())">Close</FluentButton>
+        </div>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private IReadOnlyList<ArchivedCardDto>? cards;
+    private bool busy;
+    private readonly NewestRead reads = new();
+
+    [Parameter, EditorRequired] public OpenBoard Board { get; set; } = null!;
+
+    protected override Task OnInitializedAsync() => ReadAsync();
+
+    private async Task ReadAsync()
+    {
+        var read = reads.Start();
+        var answer = await Api.GetArchivedCardsAsync(Board.Data.Id);
+        if (answer is null || reads.IsOutdated(read))
+            return;
+
+        reads.Shown(read);
+        cards = answer;
+    }
+
+    private async Task ReadAgainAsync()
+    {
+        try
+        {
+            await ReadAsync();
+        }
+        catch (HttpRequestException)
+        {
+            // The server cannot be reached. Once it can, the Board is read again, and so is this.
+        }
+    }
+
+    private async Task RestoreAsync(ArchivedCardDto card)
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        try
+        {
+            await Api.RestoreCardAsync(Board.Data.Id, card.Id);
+            await ReadAsync();
+            await Board.ReloadAsync();
+        }
+        finally
+        {
+            busy = false; // Also when the server cannot be reached: it may be back by the next try.
+            StateHasChanged();
+        }
+    }
+
+    // There are no primary and secondary actions: the dialog only closes.
+    protected override Task OnActionClickedAsync(bool primary) => Task.CompletedTask;
+}

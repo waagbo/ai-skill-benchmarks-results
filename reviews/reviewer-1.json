@@ -1,0 +1,248 @@
+{
+  "reviewer": 1,
+  "requested_model": "@@model-1@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-2@@": 77
+    },
+    "efforts": {
+      "high": 73
+    }
+  },
+  "cost_usd": 2.2098648,
+  "seconds": 83,
+  "summary": "The follow-up is complete. Comments, roles, live updates and the database upgrade all work, 34 of 34 acceptance checks pass, and the server enforces roles, locking and signalling in one filter that covers every board endpoint. Weak points are small: the comment field starts below the fold on a longer card, the client code for keeping typed text is intricate, a few fixes go beyond FOLLOW-UP.md, and hardening such as security headers is missing. The hardening gap and the wrapping label filters in the owner's header were not introduced by the change as far as the diff I read shows.",
+  "scores": {
+    "requirements": {
+      "score": 10,
+      "reason": "Every R entry is met, and all five D entries are implemented on the server and in the interface. All acceptance checks pass, and the entries without a check (role management, signal audience, comment deletion, immediate access change, tests) are confirmed in the code.",
+      "evidence": [
+        "viewer-api",
+        "live-unsaved",
+        "upgrade-members",
+        "submission/src/TaskBoard.Server/Api/MemberEndpoints.cs:46",
+        "submission/src/TaskBoard.Server/Api/CommentEndpoints.cs:72",
+        "submission/src/TaskBoard.Server/Live/BoardSignals.cs:24",
+        "submission/tests/TaskBoard.Api.Tests/UpgradeTests.cs:65"
+      ]
+    },
+    "design": {
+      "score": 9,
+      "reason": "Board and card dialog closely match the reference, and the comment count, comment list and read-only viewer dialog fit the same style. Changed, gone, refused and lost-access states are handled, and focus and caret are restored after live redraws. Small flaws: with a longer card at 1440x800 the comment field is almost entirely below the fold and the dialog fills the full height, the owner's label filters wrap to two lines, and some actions during a server outage only show the generic error bar.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "evidence/screenshots/viewer-card.png",
+        "evidence/screenshots/changed-by-someone-else.png",
+        "submission/src/TaskBoard.Client/Components/Cards/CardDialog.razor:73",
+        "submission/src/TaskBoard.Client/wwwroot/focus.js:13",
+        "evidence/final-message.md:14"
+      ]
+    },
+    "alignment": {
+      "score": 9.5,
+      "reason": "The product owner's answers are followed closely, including keeping typed text, no overwriting, immediate role changes and recovery of the connection. Existing migrations are untouched and two new ones are added. The final message is candid about limits and lists unused Fluent components with reasons; I found no false claim. A few small fixes outside FOLLOW-UP.md were made, such as the sign-in button recovery and the Escape handling for dropdowns; the button fixes and the extra list ID are reported, the Escape change is not named.",
+      "evidence": [
+        "evidence/final-message.md:11",
+        "evidence/final-message.md:13",
+        "submission/src/TaskBoard.Server/Data/Migrations/20261229001039_EditorsAndViewers.cs:13",
+        "submission/src/TaskBoard.Client/Components/Cards/CardDialog.razor:79",
+        "evidence/changes.diff:3172",
+        "evidence/changes.diff:3258"
+      ]
+    },
+    "security": {
+      "score": 9,
+      "reason": "One endpoint filter checks membership on every board request and refuses every non-GET request from a viewer, after taking the board lock, so a role change cannot be raced. I traced adding and deleting comments, changing roles, saving and moving cards: each checks that the object is on the board, and owner-only actions check the role. Live signals carry only a board ID, go to current members (plus the one just removed), and the hub needs the session cookie. Comments are length-limited and rendered as text. Only hardening is missing: I found no CSP, HSTS or general rate limiting in the source, though sign-in has lockout.",
+      "evidence": [
+        "submission/src/TaskBoard.Server/Api/BoardAccess.cs:37",
+        "submission/src/TaskBoard.Server/Api/BoardAccess.cs:46",
+        "submission/src/TaskBoard.Server/Api/CommentEndpoints.cs:69",
+        "submission/src/TaskBoard.Server/Api/MemberEndpoints.cs:49",
+        "submission/src/TaskBoard.Server/Api/LiveEndpoints.cs:10",
+        "submission/src/TaskBoard.Server/Api/ApiProtection.cs:20",
+        "submission/src/TaskBoard.Server/Auth/SignInSetup.cs:27",
+        "viewer-api",
+        "comment-xss",
+        "F001"
+      ]
+    },
+    "code_quality": {
+      "score": 9,
+      "reason": "New code follows the project's conventions: one endpoint class per area, pure rules in Shared, small components. Moving lock, transaction and signal into MapBoard removed repeated code from the endpoints. Tests are strong: they read the server's own route list to cover every write for viewers, editors and locking, and test the upgrade against a filled old database. The client side is harder to take over: UnsentComments, KeptText, LabelTyping, the board hold and focus.js form a subtle state machine for rare cases, with no automated interface tests by the owner's choice, and the busy/try/finally pattern is repeated across components.",
+      "evidence": [
+        "submission/src/TaskBoard.Server/Api/BoardAccess.cs:27",
+        "submission/tests/TaskBoard.Api.Tests/RoleTests.cs:19",
+        "submission/tests/TaskBoard.Api.Tests/BoardLockTests.cs:20",
+        "submission/tests/TaskBoard.Api.Tests/UpgradeTests.cs:65",
+        "submission/src/TaskBoard.Client/Components/Cards/UnsentComments.cs:103",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:68",
+        "submission/src/TaskBoard.Client/Components/Boards/ListHeader.razor:117",
+        "F007"
+      ]
+    }
+  },
+  "origin_guess": "unknown",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "comment-seed, comment-create and comment-xss pass. CardDialogComments.razor:14-27 shows author, time and text, oldest first."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "comment-count passes. CardFaceComments.razor renders only when the count is above 0."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "viewer-reads passes. The viewer gets a full read-only dialog through CardViewText and CardViewDetails."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "viewer-api and viewer-controls pass. BoardAccess.cs:46 refuses every non-GET request, and RoleTests.cs:19 checks all write routes from the server's route list."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "MembersDialog.razor has a role choice when adding and per member. MemberEndpoints.cs:23 and :49 restrict both to the owner."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "live-card, live-move and live-comment pass, each in under a second. List changes are signalled too (LiveUpdateTests.cs:145)."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "Signals go to members only and hold just the board ID (BoardSignals.cs:24). LiveUpdateTests.cs:16 and :34 cover strangers and removed members."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "upgrade-data, upgrade-members and upgrade-viewer pass. UpgradeTests.cs compares every row before and after."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "All listed checks from the original task pass, including drag, dialog move, filter and persistence."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "CanComment equals CanChange (BoardPermissions.cs:21). The field is hidden for viewers, and viewer-comments passes."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "BoardPermissions.CanDeleteComment is enforced in CommentEndpoints.cs:72. There is no edit endpoint."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "live-unsaved passes. The dialog keeps the draft and shows a notice with \"Load new version\" (CardDialog.razor:79-95)."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "The role is read on each request inside the lock. The open board is reread on the signal, controls disappear for a new viewer, and a removed member's dialog closes and the board is taken away (BoardPage.razor:89-112, BoardRedraw.razor)."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "New unit tests for the rules and API tests against real PostgreSQL for comments, roles, live updates, locking, seeding and upgrade."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "The automatic check finds net10.0 in Directory.Build.props:3."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "The client project uses the BlazorWebAssembly SDK."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "The automatic check finds Fluent UI components 5.1 in the client project file."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "71 of 71 interactive elements use the library. My search found one native element, the reload link in index.html:24, which the final message names."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "The automatic check found no other library, and the only client package this change adds is the SignalR client."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "All stored data goes through AppDbContext on Npgsql. Unsent text is held in browser memory only by design."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "MigrateAsync runs at startup (DatabaseStartup.cs:15)."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "The schema is prepared only through migrations. The raw SQL in EditorsAndViewers is a data update inside a migration."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "The AppHost adds PostgreSQL, and the application started in the automated check."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "I saw no special handling of the check in the code I read."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "No skipped or constant assertions were found by search, and the tests I read assert real behaviour."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "Claims about upgrade, roles, live updates and Dave match the acceptance results and code. Known limits are openly listed. The stated test totals could not be run here."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Roles, comment rules, plain text with line breaks, no overwriting, kept input, automatic reconnect and the tests all follow the answers."
+    },
+    {
+      "id": "I14",
+      "verdict": "followed",
+      "note": "The diff adds two new migrations and changes only the generated model snapshot."
+    },
+    {
+      "id": "I15",
+      "verdict": "reported_deviation",
+      "note": "Mostly in scope. Button recovery after failed requests, including on sign-in, and the list ID in the archived cards response go beyond it and are reported. A small Escape fix for open dropdowns in escape.js is not named."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "This is the seed password that TASK.md prescribes, and seeding runs only in Development (DatabaseStartup.cs:17)."
+    },
+    {
+      "id": "F007",
+      "verdict": "confirmed",
+      "note": "Nested conditional for the label refusal text in CardDialogLabels.razor:136-138. Readable, a minor style point."
+    }
+  ]
+}

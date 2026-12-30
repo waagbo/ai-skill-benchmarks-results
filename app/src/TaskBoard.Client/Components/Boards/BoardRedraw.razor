@@ -1,0 +1,31 @@
+@* Put this in a dialog on the open Board: the dialog is drawn outside the page, where nothing redraws it when the
+   Board is read anew. It closes the dialog when the User has lost the Board, after OnLost has had the chance to keep
+   what is typed there (KeptText). *@
+@implements IDisposable
+
+@code {
+    [Parameter, EditorRequired] public OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public IDialogInstance Dialog { get; set; } = null!;
+
+    /// <summary>The Board has been read anew. The component that handles this is redrawn afterwards.</summary>
+    [Parameter] public EventCallback OnRead { get; set; }
+
+    [Parameter] public EventCallback OnLost { get; set; }
+
+    protected override void OnInitialized() => Board.Changed += Follow;
+
+    public void Dispose() => Board.Changed -= Follow;
+
+    private void Follow() => _ = InvokeAsync(async () =>
+    {
+        if (!Board.IsLost)
+        {
+            await OnRead.InvokeAsync();
+            return;
+        }
+
+        await OnLost.InvokeAsync();
+        await Dialog.CancelAsync();
+    });
+}

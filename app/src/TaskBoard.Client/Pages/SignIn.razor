@@ -1,0 +1,55 @@
+@page "/sign-in"
+@attribute [AllowAnonymous]
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<div class="sign-in">
+    <h1>Sign in</h1>
+    <form @onsubmit="SignInAsync" @onsubmit:preventDefault>
+        <FluentTextInput Label="Email" TextInputType="TextInputType.Email" @bind-Value="email" Autofocus="true"
+                         data-testid="login-email" />
+        <FluentTextInput Label="Password" TextInputType="TextInputType.Password" @bind-Value="password"
+                         data-testid="login-password" />
+        @if (refused)
+        {
+            <p class="sign-in-error" role="alert">
+                Sign-in failed. Check your email and password. After several failed attempts, sign-in is locked
+                for a few minutes.
+            </p>
+        }
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="busy"
+                      data-testid="login-submit">Sign in</FluentButton>
+    </form>
+</div>
+
+@code {
+    private string email = "";
+    private string password = "";
+    private bool busy;
+    private bool refused;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await Session.GetAuthenticationStateAsync();
+        if (state.User.Identity?.IsAuthenticated == true)
+            Navigation.NavigateTo("", replace: true);
+    }
+
+    private async Task SignInAsync()
+    {
+        busy = true;
+        try
+        {
+            refused = !await Session.SignInAsync(email?.Trim() ?? "", password ?? "");
+        }
+        finally
+        {
+            busy = false; // Also when the server cannot be reached: it may be back by the next try.
+            StateHasChanged(); // Blazor does not redraw after a handler that throws.
+        }
+        if (!refused)
+            Navigation.NavigateTo("", replace: true);
+    }
+}

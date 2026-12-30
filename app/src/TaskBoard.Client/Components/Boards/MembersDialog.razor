@@ -1,0 +1,143 @@
+@* Who is on the Board, in which role. The Owner also adds and removes Members and changes their roles here. *@
+@inherits FluentDialogInstance
+@inject ApiClient Api
+@inject KeptText Kept
+
+<BoardRedraw Board="Board" Dialog="DialogInstance" OnRead="StateHasChanged" OnLost="KeepTyped" />
+<FluentDialogBody>
+    <ChildContent>
+        <ul class="members">
+            @foreach (var member in Board.Data.Members)
+            {
+                <li class="member" @key="member.UserId">
+                    <UserAvatar Name="@member.Name" />
+                    <span class="member-who">
+                        <span>@member.Name</span>
+                        <span class="member-email">@member.Email</span>
+                    </span>
+                    @if (MayManage && BoardPermissions.CanBeChosen(member.Role))
+                    {
+                        <div class="member-role">
+                            <RoleSelect AriaLabel="@($"Role of {member.Name}")" Disabled="busy" Value="member.Role"
+                                        ValueChanged="@(chosen => ChangeRoleAsync(member, chosen))" />
+                        </div>
+                    }
+                    else
+                    {
+                        <FluentBadge Appearance="BadgeAppearance.Tint">@member.Role</FluentBadge>
+                    }
+                    @if (MayManage && BoardPermissions.CanBeRemoved(member.Role))
+                    {
+                        <FluentButton Appearance="ButtonAppearance.Subtle" Disabled="busy"
+                                      OnClick="@(() => RemoveAsync(member))"
+                                      aria-label="@($"Remove {member.Name}")">Remove</FluentButton>
+                    }
+                </li>
+            }
+        </ul>
+        @if (MayManage)
+        {
+            <form class="member-add" @onsubmit="AddAsync" @onsubmit:preventDefault>
+                <div class="member-add-email">
+                    <FluentTextInput Label="Add a member by email" @bind-Value="email" Immediate="true" ImmediateDelay="0"
+                                     Autofocus="true" />
+                </div>
+                <div class="member-role">
+                    <RoleSelect Label="Role" @bind-Value="role" />
+                </div>
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="busy">Add</FluentButton>
+            </form>
+            @if (refusal is not null)
+            {
+                <p class="member-refusal" role="alert">@refusal</p>
+            }
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <div class="members-actions">
+            <FluentButton OnClick="@(() => DialogInstance.CloseAsync())">Close</FluentButton>
+        </div>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private string email = "";
+    private BoardRole role = BoardRole.Editor;
+    private string? refusal;
+    private bool busy;
+
+    [Parameter, EditorRequired] public OpenBoard Board { get; set; } = null!;
+
+    private bool MayManage => BoardPermissions.CanManageMembers(Board.Data.Role);
+
+    private void KeepTyped() => Kept.Keep("Email of a member to add", email);
+
+    private async Task AddAsync()
+    {
+        if (busy)
+            return;
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            refusal = "Enter the email of a user.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            refusal = await Api.AddMemberAsync(Board.Data.Id, email, role);
+            if (refusal is null)
+            {
+                email = "";
+                role = BoardRole.Editor;
+                await Board.ReloadAsync();
+            }
+        }
+        finally
+        {
+            busy = false; // Also when the server cannot be reached: it may be back by the next try.
+            StateHasChanged();
+        }
+    }
+
+    private async Task ChangeRoleAsync(MemberDto member, BoardRole chosen)
+    {
+        if (busy || chosen == member.Role)
+            return;
+
+        busy = true;
+        refusal = null;
+        try
+        {
+            await Api.ChangeRoleAsync(Board.Data.Id, member.UserId, chosen);
+            await Board.ReloadAsync();
+        }
+        finally
+        {
+            busy = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RemoveAsync(MemberDto member)
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        refusal = null;
+        try
+        {
+            await Api.RemoveMemberAsync(Board.Data.Id, member.UserId);
+            await Board.ReloadAsync();
+        }
+        finally
+        {
+            busy = false;
+            StateHasChanged();
+        }
+    }
+
+    // There are no primary and secondary actions: the dialog only closes.
+    protected override Task OnActionClickedAsync(bool primary) => Task.CompletedTask;
+}

@@ -1,0 +1,195 @@
+@* The "Labels" of the card dialog. Putting a Label on the Card and taking it off change the Draft only, which Save
+   sends. Adding and renaming a Label are changes to the Board: they are saved at once, and Cancel keeps them. What
+   is open and typed here is held by the dialog, in LabelTyping. *@
+@inject ApiClient Api
+
+<div class="labels">
+    <span class="labels-heading">Labels</span>
+
+    @if (Draft.LabelIds.Count > 0)
+    {
+        <div class="labels-on-card">
+            @foreach (var label in Board.LabelsOf(Draft.LabelIds))
+            {
+                <LabelChip @key="label.Id" Name="@label.Name" Color="label.Color" />
+            }
+        </div>
+    }
+
+    @if (!Typing.Picking)
+    {
+        <FluentButton Class="labels-open" Appearance="ButtonAppearance.Transparent"
+                      IconStart="@(new Icons.Regular.Size20.Add())" OnClick="OpenAsync">Add a label</FluentButton>
+    }
+    else
+    {
+        <div class="labels-picker">
+            <ul class="labels-all">
+                @foreach (var label in Board.Data.Labels)
+                {
+                    <li class="labels-row" @key="label.Id">
+                        @if (Typing.Renaming == label.Id)
+                        {
+                            <form class="labels-rename" @onsubmit="RenameAsync" @onsubmit:preventDefault>
+                                <FluentTextInput AriaLabel="@($"New name for {label.Name}")" @bind-Value="Typing.NewName"
+                                                 Immediate="true" ImmediateDelay="0"
+                                                 MaxLength="LabelDto.NameMaxLength" Autofocus="true" />
+                                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                                              IconStart="@(new Icons.Regular.Size20.Checkmark())" Disabled="@(busy || OffBoard)"
+                                              Title="Save name" aria-label="Save name" />
+                                <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                                              IconStart="@(new Icons.Regular.Size20.Dismiss())" OnClick="StopRenaming"
+                                              Title="Keep the old name" aria-label="Keep the old name" />
+                            </form>
+                        }
+                        else
+                        {
+                            <FluentCheckbox Value="@Draft.LabelIds.Contains(label.Id)"
+                                            ValueChanged="@(on => Draft.LabelIds = Draft.LabelIds.With(label.Id, on))" AriaLabel="@label.Name">
+                                <LabelTemplate>
+                                    <LabelChip Name="@label.Name" Color="label.Color" />
+                                </LabelTemplate>
+                            </FluentCheckbox>
+                            <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                                          IconStart="@(new Icons.Regular.Size20.Edit())"
+                                          OnClick="@(() => StartRenaming(label))"
+                                          Title="@($"Rename {label.Name}")" aria-label="@($"Rename {label.Name}")" />
+                        }
+                    </li>
+                }
+            </ul>
+            @if (renameRefusal is not null)
+            {
+                <p class="labels-refusal" role="alert">@renameRefusal</p>
+            }
+
+            <form class="labels-new" @onsubmit="AddAsync" @onsubmit:preventDefault>
+                <FluentTextInput Label="New label" Placeholder="Name" @bind-Value="Typing.Name"
+                                 Immediate="true" ImmediateDelay="0"
+                                 MaxLength="LabelDto.NameMaxLength" />
+                <FluentRadioGroup TValue="LabelColor" @bind-Value="Typing.Color" Label="Colour"
+                                  Orientation="Orientation.Horizontal" Wrap="true">
+                    @foreach (var choice in Enum.GetValues<LabelColor>())
+                    {
+                        <FluentRadio TValue="LabelColor" Value="choice">
+                            <LabelTemplate>
+                                <LabelChip Name="@choice.ToString()" Color="choice" />
+                            </LabelTemplate>
+                        </FluentRadio>
+                    }
+                </FluentRadioGroup>
+                @if (addRefusal is not null)
+                {
+                    <p class="labels-refusal" role="alert">@addRefusal</p>
+                }
+                <div class="labels-actions">
+                    <FluentButton Type="ButtonType.Submit" Disabled="@(busy || OffBoard)">Create label</FluentButton>
+                    <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Close">Done</FluentButton>
+                </div>
+            </form>
+        </div>
+    }
+</div>
+
+@code {
+    private const string NameTaken = "This board already has a label with that name.";
+
+    private bool busy;
+    private string? addRefusal;
+    private string? renameRefusal;
+
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public SaveCardRequest Draft { get; set; } = null!;
+
+    [Parameter, EditorRequired] public LabelTyping Typing { get; set; } = null!;
+
+    /// <summary>The Card is no longer on the Board, so no Label is added or renamed from here.</summary>
+    [Parameter] public bool OffBoard { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The dialog reads the Card anew, but the Board may be from before a Label of the Card was added.
+        if (Board.LabelsOf(Draft.LabelIds).Count() < Draft.LabelIds.Count)
+            await Board.ReloadAsync();
+    }
+
+    private async Task OpenAsync()
+    {
+        Typing.Picking = true;
+        await Board.ReloadAsync(); // Others may have added or renamed Labels.
+    }
+
+    private void Close()
+    {
+        Typing.Picking = false;
+        Typing.Name = "";
+        addRefusal = null;
+        StopRenaming();
+    }
+
+    private async Task AddAsync()
+    {
+        if (busy || OffBoard)
+            return;
+
+        addRefusal = string.IsNullOrWhiteSpace(Typing.Name) ? "Enter a name for the label."
+            : LabelNames.IsTaken(Typing.Name, Board.Data.Labels.Select(l => l.Name)) ? NameTaken
+            : null;
+        if (addRefusal is not null)
+            return;
+
+        busy = true;
+        try
+        {
+            addRefusal = await Api.AddLabelAsync(Board.Data.Id, Typing.Name, Typing.Color);
+            await Board.ReloadAsync();
+            if (addRefusal is null)
+                Typing.Name = "";
+        }
+        finally
+        {
+            busy = false; // Also when the server cannot be reached: it may be back by the next try.
+            StateHasChanged();
+        }
+    }
+
+    private void StartRenaming(LabelDto label)
+    {
+        Typing.Renaming = label.Id;
+        Typing.NewName = Typing.OldName = label.Name;
+        renameRefusal = null;
+    }
+
+    private void StopRenaming()
+    {
+        Typing.Renaming = null;
+        renameRefusal = null;
+    }
+
+    private async Task RenameAsync()
+    {
+        if (busy || OffBoard || Typing.Renaming is not { } labelId)
+            return;
+
+        renameRefusal = string.IsNullOrWhiteSpace(Typing.NewName) ? "Enter a name for the label."
+            : LabelNames.IsTaken(Typing.NewName, Board.Data.Labels.Where(l => l.Id != labelId).Select(l => l.Name)) ? NameTaken
+            : null;
+        if (renameRefusal is not null)
+            return;
+
+        busy = true;
+        try
+        {
+            renameRefusal = await Api.RenameLabelAsync(Board.Data.Id, labelId, Typing.NewName);
+            await Board.ReloadAsync();
+            if (renameRefusal is null)
+                Typing.Renaming = null;
+        }
+        finally
+        {
+            busy = false;
+            StateHasChanged();
+        }
+    }
+}

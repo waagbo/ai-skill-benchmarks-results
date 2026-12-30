@@ -1,0 +1,79 @@
+@* Around the Lists of the open Board, so that Cards can be dragged among them. ListPanel and ListCards hold the drop
+   zones; this moves the Card where it is dropped, and says so when the server refuses. drag.js draws the dragged
+   Card. *@
+@inject ApiClient Api
+
+@if (refusal is not null)
+{
+    <div class="move-refusal" role="alert">
+        <span>@refusal The card was not moved.</span>
+        <FluentButton OnClick="@(() => refusal = null)">Dismiss</FluentButton>
+    </div>
+}
+<FluentDragContainer TItem="CardSpot" Style="display: contents" OnDragStart="PickUp" OnDragOver="DragOver"
+                     OnDropEnd="Drop" OnDragEnd="@(_ => drag.PutDown())">
+    <CascadingValue Value="drag">
+        @* The zones keep their events to themselves, so what arrives here is over no List. *@
+        <div style="display: contents" @ondragover="@(() => drag.Over = null)">
+            @ChildContent
+        </div>
+    </CascadingValue>
+</FluentDragContainer>
+
+@code {
+    private CardDrag drag = null!;
+    private string? refusal;
+
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
+
+    protected override void OnInitialized() => drag = new CardDrag(Board);
+
+    private void PickUp(FluentDragEventArgs<CardSpot> e) => drag.PickUp(e.Source.Item);
+
+    private void DragOver(FluentDragEventArgs<CardSpot> e) => drag.Over = e.Target.Item;
+
+    // Returns without waiting for the server: the library only ends its side of the drag when this does.
+    private void Drop(FluentDragEventArgs<CardSpot> e)
+    {
+        var from = drag.From;
+        var onto = e.Target.Item;
+        if (from?.CardId is not { } cardId || onto.CardId == cardId)
+        {
+            drag.PutDown();
+            return;
+        }
+
+        var above = drag.AboveIfDroppedOn(onto);
+        drag.PutDown();
+        var move = new MoveCardRequest { FromListId = from.ListId, ToListId = onto.ListId, AboveCardId = above };
+        _ = MoveAsync(cardId, move);
+    }
+
+    /// <summary>Shows the Card in its new place at once, and takes it back if the server refuses.</summary>
+    private async Task MoveAsync(Guid cardId, MoveCardRequest move)
+    {
+        var boardId = Board.Data.Id;
+        if (Board.MoveAhead(cardId, move) is not { } takeBack)
+            return; // Dropped where it was.
+
+        try
+        {
+            refusal = null;
+            using (Board.Hold())
+                refusal = await Api.MoveCardAsync(boardId, cardId, move);
+            if (refusal is not null)
+            {
+                takeBack();
+                StateHasChanged();
+            }
+
+            await Board.ReloadAsync();
+        }
+        catch (Exception exception)
+        {
+            await DispatchExceptionAsync(exception); // As if thrown by the handler, which has already returned.
+        }
+    }
+}

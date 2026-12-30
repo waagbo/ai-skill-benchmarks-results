@@ -1,0 +1,24 @@
+@* At the foot of a List: a button that turns into the form for a new Card. *@
+@inject ApiClient Api
+@inject KeptText Kept
+
+<div class="add-card">
+    <NameForm OpenText="Add a card" OpenClass="add-card-open" OpenAppearance="ButtonAppearance.Subtle"
+              OpenTestId="card-add" FormClass="add-card-form" AriaLabel="Card title" Placeholder="Card title"
+              MaxLength="AddCardRequest.TitleMaxLength" InputTestId="card-title-input" SubmitText="Add card"
+              SubmitTestId="card-add-submit" MissingText="Enter a title for the card." OnAdd="AddAsync" OnSent="Board.ReloadAsync" OnRemoved="Keep" />
+</div>
+
+@code {
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public BoardListDto List { get; set; } = null!;
+
+    private Task<bool> AddAsync(string title) => Api.AddCardAsync(Board.Data.Id, List.Id, title);
+
+    private void Keep(string title)
+    {
+        if (!Board.StillTakes(List.Id))
+            Kept.Keep($"New card in list “{List.Name}”", title);
+    }
+}

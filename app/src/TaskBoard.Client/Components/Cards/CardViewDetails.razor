@@ -1,0 +1,69 @@
+@* The side column of the card dialog for who may only read: the List, Due date, Labels and Assignees. *@
+<section aria-label="List">
+    <h3>List</h3>
+    <p>@Lists.FirstOrDefault(list => list.Id == Card.ListId)?.Name</p>
+</section>
+
+<section aria-label="Due date">
+    <h3>Due date</h3>
+    <p>@(Card.DueDate is { } day ? DueDateText.Of(day) : "None")</p>
+</section>
+
+<section aria-label="Labels">
+    <h3>Labels</h3>
+    @if (Card.LabelIds.Count == 0)
+    {
+        <p>None</p>
+    }
+    else
+    {
+        <div class="view-labels">
+            @foreach (var label in Board.LabelsOf(Card.LabelIds))
+            {
+                <LabelChip @key="label.Id" Name="@label.Name" Color="label.Color" />
+            }
+        </div>
+    }
+</section>
+
+<section aria-label="Assigned to">
+    <h3>Assigned to</h3>
+    @if (Card.AssigneeIds.Count == 0)
+    {
+        <p>Nobody</p>
+    }
+    else
+    {
+        <ul class="view-assignees">
+            @foreach (var member in Members.Where(member => Card.AssigneeIds.Contains(member.UserId)))
+            {
+                <li @key="member.UserId">
+                    <span aria-hidden="true"><UserAvatar Name="@member.Name" Size="AvatarSize.Size24" /></span>
+                    <span>@member.Name</span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+
+    // The Board's, and those of the Card that the Board has since dropped.
+    [Parameter, EditorRequired] public IReadOnlyList<BoardListDto> Lists { get; set; } = null!;
+
+    [Parameter, EditorRequired] public IReadOnlyList<MemberDto> Members { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The dialog reads the Card anew, but the Board may be from before a Label or an Assignee of the Card was
+        // added to it.
+        if (Board.LabelsOf(Card.LabelIds).Count() < Card.LabelIds.Count
+            || Board.MembersOf(Card.AssigneeIds).Count() < Card.AssigneeIds.Count)
+        {
+            await Board.ReloadAsync();
+        }
+    }
+}

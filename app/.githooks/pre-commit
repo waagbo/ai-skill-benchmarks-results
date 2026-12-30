@@ -1,0 +1,12 @@
+#!/bin/sh
+# Turn on once per clone: git config core.hooksPath .githooks
+set -e
+cd "$(git rev-parse --show-toplevel)"
+
+dotnet format TaskBoard.slnx --verify-no-changes || {
+    echo "pre-commit: fix with 'dotnet format TaskBoard.slnx', then stage the changes." >&2
+    exit 1
+}
+# --no-incremental: a project that is not recompiled does not repeat its warnings.
+# --disable-build-servers: leftover build processes would keep the commit's output open.
+dotnet build TaskBoard.slnx --no-incremental -warnaserror --disable-build-servers --nologo -v q

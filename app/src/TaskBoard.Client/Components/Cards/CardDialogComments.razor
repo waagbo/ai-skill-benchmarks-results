@@ -1,0 +1,123 @@
+@* The "Comments" of the card dialog, below the Checklist. Every Member reads them; who may write also gets the field
+   for a new one. A Comment is stored as soon as it is submitted: it is no part of the draft that Save sends. What is
+   typed and not submitted is held in UnsentComments, so that it outlasts the dialog. A Comment is deleted by its own
+   button (CardDialogCommentDelete). *@
+@inject ApiClient Api
+@inject UnsentComments Unsent
+
+@{ var mayWrite = BoardPermissions.CanComment(Board.Data.Role); }
+
+<section class="comments" aria-label="Comments" tabindex="-1" @ref="section">
+    <h3>Comments</h3>
+    @if (comments is { Count: > 0 })
+    {
+        <ol class="comment-list">
+            @foreach (var comment in comments)
+            {
+                <li class="comment" @key="comment.Id" data-testid="comment">
+                    <div class="comment-head">
+                        <span class="comment-author">@comment.AuthorName</span>
+                        <time datetime="@comment.WrittenAt.ToString("O")">@CommentTime.Show(comment.WrittenAt, DateTimeOffset.Now, TimeZoneInfo.Local)</time>
+                        <CardDialogCommentDelete CardId="Card.Id" Comment="comment" Disabled="OffBoard"
+                                                 OnDeleted="ShowDeletionAsync" />
+                    </div>
+                    <p class="comment-text">@comment.Text</p>
+                </li>
+            }
+        </ol>
+    }
+    else if (comments is not null && !mayWrite)
+    {
+        <p class="comment-none">None</p>
+    }
+    @if (mayWrite)
+    {
+        <FluentTextArea Class="comment-field" AriaLabel="New comment" Placeholder="Write a comment" @bind-Value="Text"
+                        Immediate="true" ImmediateDelay="0" ReadOnly="@(Unsent.Sending(Card.Id) is not null)" Resize="TextAreaResize.Vertical"
+                        data-testid="comment-input" />
+        @if (refusal is not null)
+        {
+            <p class="comment-error" role="alert">@refusal</p>
+        }
+        <FluentButton Class="comment-submit" OnClick="SubmitAsync" Disabled="OffBoard"
+                      data-testid="comment-submit">Comment</FluentButton>
+    }
+</section>
+
+@code {
+    private IReadOnlyList<CommentDto>? comments;
+    private ElementReference section;
+    private readonly NewestRead reads = new();
+    private string? refusal;
+
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+
+    /// <summary>The Card is no longer on the Board, so nothing can be submitted.</summary>
+    [Parameter] public bool OffBoard { get; set; }
+
+    private string Text
+    {
+        get => Unsent[Card.Id];
+        set
+        {
+            // As the Board has the Card, if it does: it may have moved since the dialog read it.
+            Unsent.Write(Board.Data.Id, Board.Data.Cards.FirstOrDefault(card => card.Id == Card.Id) ?? Card, value ?? "");
+            refusal = null;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Sent from the dialog before this one, or before the new version was loaded, and not answered yet.
+        var sending = Unsent.Sending(Card.Id);
+        await ReadAsync();
+        if (sending is null)
+            return;
+
+        refusal = await sending;
+        if (refusal is null)
+            await ReadAsync();
+    }
+
+    /// <summary>
+    /// Reads the Card's Comments anew and shows them, leaving what is typed. An answer never replaces that of a read
+    /// started later. Those shown stay when the Card is no longer on the Board.
+    /// </summary>
+    public async Task ReadAsync()
+    {
+        var read = reads.Start();
+        var current = await Api.GetCommentsAsync(Board.Data.Id, Card.Id);
+        if (current is null || reads.IsOutdated(read))
+            return;
+
+        reads.Shown(read);
+        comments = current;
+        StateHasChanged();
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (Unsent.Sending(Card.Id) is not null || OffBoard)
+            return;
+
+        refusal = await Unsent.SendAsync(Card.Id, text => Api.AddCommentAsync(Board.Data.Id, Card.Id, text));
+        if (refusal is null)
+            await ShowChangeAsync();
+    }
+
+    private async Task ShowDeletionAsync()
+    {
+        // The button that had the keyboard's focus goes with its Comment.
+        await section.FocusAsync(preventScroll: true);
+        await ShowChangeAsync();
+    }
+
+    /// <summary>After a Comment has been stored or deleted here.</summary>
+    private async Task ShowChangeAsync()
+    {
+        await ReadAsync();
+        await Board.ReloadAsync(); // For the number on the Card.
+    }
+}

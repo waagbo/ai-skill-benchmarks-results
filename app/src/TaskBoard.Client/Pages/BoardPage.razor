@@ -1,0 +1,168 @@
+@page "/boards/{BoardId:guid}"
+@implements IAsyncDisposable
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+@inject UnsentComments Unsent
+
+<PageTitle>@(board?.Data.Name ?? "Board") · Task board</PageTitle>
+
+@if (board is not null)
+{
+    <CascadingValue Value="board">
+        <div class="board" @key="board">
+            <BoardHeader />
+            <BoardLists />
+        </div>
+    </CascadingValue>
+}
+else if (notFound)
+{
+    <div class="page">
+        <h1>Board not found</h1>
+        <p>It does not exist, or you are not one of its Members.</p>
+        <FluentLink Href="/">Your boards</FluentLink>
+    </div>
+}
+else
+{
+    <FluentSpinner />
+}
+
+@code {
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
+
+    private OpenBoard? board;
+    private bool notFound;
+    private LiveUpdates? live;
+    private readonly NewestRead reads = new();
+    private bool focusKept;
+    private bool left;
+
+    [Parameter] public Guid BoardId { get; set; }
+
+    protected override void OnInitialized() => live = new LiveUpdates(
+        Navigation.ToAbsoluteUri(LiveContract.Path),
+        changed =>
+        {
+            if (changed == BoardId)
+                _ = InvokeAsync(ReadAgainAsync);
+        },
+        () => _ = InvokeAsync(ReadAgainAsync));
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!focusKept)
+            return;
+
+        focusKept = false;
+        ((IJSInProcessRuntime)Js).InvokeVoid("keptFocus.restore");
+    }
+
+    /// <summary>
+    /// Reads the Board and shows it. It waits while the Board is held, and an answer never replaces that of a read
+    /// started later.
+    /// </summary>
+    private async Task LoadAsync()
+    {
+        var id = BoardId;
+        while (true)
+        {
+            if (board is not null)
+                await board.WhenFree;
+            var holds = board?.Holds ?? 0;
+            var read = reads.Start();
+            var data = await Api.GetBoardAsync(id);
+            if (left || id != BoardId || reads.IsOutdated(read))
+                return; // The User has gone elsewhere, or a newer answer is in already.
+            if ((board?.Holds ?? 0) != holds)
+                continue; // A Card was picked up meanwhile, and this may be from before its move.
+
+            reads.Shown(read);
+            Show(data);
+            return;
+        }
+    }
+
+    private void Show(BoardDto? data)
+    {
+        // Redrawing can move what has the keyboard's focus, which loses it.
+        ((IJSInProcessRuntime)Js).InvokeVoid("keptFocus.remember");
+        focusKept = true;
+
+        // Comments are typed in card dialogs that may be closed by now, so it is here that they are shown back.
+        if (data is null)
+        {
+            Unsent.ShowBack(BoardId);
+        }
+        else
+        {
+            Unsent.Follow(data);
+            if (Unsent.HasTextOffBoard(data))
+                _ = FollowArchivedAsync(data); // Not waited for: the Board is not to wait for it.
+        }
+
+        notFound = data is null;
+        if (data is null)
+        {
+            board?.Lose();
+            board = null;
+        }
+        else if (board?.Data.Id == data.Id)
+        {
+            board.Read(data);
+        }
+        else
+        {
+            board = new OpenBoard(data, ReloadAsync, StateHasChanged);
+        }
+    }
+
+    private async Task FollowArchivedAsync(BoardDto data)
+    {
+        try
+        {
+            // Not if the Board has been read anew meanwhile: that read asks again.
+            if (await Api.GetArchivedCardsAsync(data.Id) is { } archived && board?.Data == data)
+                Unsent.Follow(data, archived);
+        }
+        catch (Exception failure) when (failure is HttpRequestException or TaskCanceledException)
+        {
+            // It is asked again when the Board is next read.
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    /// <summary>For what others have changed. It keeps trying, so that the last change is not lost.</summary>
+    private async Task ReadAgainAsync()
+    {
+        var id = BoardId;
+        while (!left && id == BoardId)
+        {
+            try
+            {
+                await ReloadAsync();
+                return;
+            }
+            catch (Exception failure) when (failure is HttpRequestException or TaskCanceledException)
+            {
+                // The server cannot be reached, or the request waited too long for an answer.
+                await Task.Delay(RetryDelay);
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        left = true;
+        if (live is not null)
+            await live.DisposeAsync();
+    }
+}

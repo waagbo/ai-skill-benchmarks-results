@@ -1,0 +1,97 @@
+@* The delete button of one Comment, drawn for who may delete it. It asks first; the Comment then goes at once, apart
+   from the card dialog's Save. *@
+@inject ApiClient Api
+@inject IDialogService Dialogs
+@inject SessionState Session
+
+@if (BoardPermissions.CanDeleteComment(Board.Data.Role, Session.User!.Id, Comment.AuthorId))
+{
+    <FluentButton @ref="button" Class="comment-delete" Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                  IconStart="@(new Icons.Regular.Size16.Delete())" Title="Delete comment"
+                  aria-label="@($"Delete comment by {Comment.AuthorName}")" OnClick="DeleteAsync"
+                  Disabled="Disabled" data-testid="comment-delete" />
+}
+@if (refusal is not null)
+{
+    <p class="comment-delete-error" role="alert">@refusal</p>
+}
+
+@code {
+    /// <summary>How much of a Comment the question quotes: enough to tell which one it is.</summary>
+    private const int QuotedLength = 100;
+
+    private FluentButton? button;
+    private bool busy;
+    private string? refusal;
+
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public Guid CardId { get; set; }
+
+    [Parameter, EditorRequired] public CommentDto Comment { get; set; } = null!;
+
+    /// <summary>The Card is no longer on the Board, so nothing on it can be changed.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter, EditorRequired] public EventCallback OnDeleted { get; set; }
+
+    private async Task DeleteAsync()
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        refusal = null;
+        try
+        {
+            var answer = await Dialogs.ConfirmTextAsync(
+                $"Delete “{Quote(Comment.Text)}”? It disappears for every Member.",
+                "Delete comment", "Delete", "Cancel");
+            if (answer.Cancelled)
+            {
+                await FocusAgainAsync();
+                return;
+            }
+
+            try
+            {
+                refusal = await Api.DeleteCommentAsync(Board.Data.Id, CardId, Comment.Id);
+            }
+            catch (Exception failure) when (failure is HttpRequestException or TaskCanceledException)
+            {
+                refusal = "The comment could not be deleted. Try again.";
+            }
+
+            if (refusal is null)
+                await OnDeleted.InvokeAsync();
+        }
+        finally
+        {
+            busy = false; // Also when the server cannot be reached: it may be back by the next try.
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>The question takes the keyboard's focus and does not give it back.</summary>
+    private async Task FocusAgainAsync()
+    {
+        try
+        {
+            await button!.Element.FocusAsync(preventScroll: true);
+        }
+        catch (JSException)
+        {
+            // The button has gone meanwhile, with the card dialog.
+        }
+    }
+
+    private static string Quote(string text)
+    {
+        if (text.Length <= QuotedLength)
+            return text;
+
+        // Not between the two halves of a character such as an emoji.
+        var end = char.IsHighSurrogate(text[QuotedLength - 1]) ? QuotedLength - 1 : QuotedLength;
+        return text[..end].TrimEnd() + "…";
+    }
+}

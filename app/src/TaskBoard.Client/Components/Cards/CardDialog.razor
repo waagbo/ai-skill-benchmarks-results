@@ -1,0 +1,294 @@
+@* The card dialog. It edits a draft of the Card, which Save sends as one change; Cancel and Escape drop it. Each field
+   that is not title, description or List has a component of its own. Who may not change the Board gets the Card as
+   plain text instead (CardViewText, CardViewDetails). Which of the two is asked on each draw.
+
+   Others change the Board meanwhile. What there is to choose from and the Comments follow. The Card's fields do not:
+   the dialog says that the Card was changed, and loads the new version when asked to. When the fields go, because the
+   User became a Viewer or lost the Board, what was typed in them and not saved is kept (KeptText) and shown here. *@
+@inherits FluentDialogInstance
+@implements IDisposable
+@inject ApiClient Api
+@inject KeptText Kept
+@inject UnsentComments Unsent
+
+<BoardRedraw Board="Board" Dialog="DialogInstance" OnRead="FollowAsync" OnLost="KeepTyped" />
+<CascadingValue Value="Board" IsFixed="true">
+    @* For the styles to reach the box around the buttons, which the library adds. *@
+    <div class="card-dialog-frame">
+    <FluentDialogBody data-testid="card-dialog" data-dialog-name="@($"Card: {card.Title}")">
+        <ChildContent>
+            @* Keyed, so that a reload starts every field afresh. *@
+            <div class="card-dialog" @key="draft">
+                <div class="card-dialog-main">
+                    @if (Board.MayChange)
+                    {
+                        @* The text fields are bound as they are typed in: a field can go while it has the keyboard. *@
+                        <FluentTextInput Class="card-dialog-title" AriaLabel="Title" @bind-Value="draft.Title"
+                                         Immediate="true" ImmediateDelay="0"
+                                         MaxLength="AddCardRequest.TitleMaxLength" data-testid="card-dialog-title" />
+                        @if (titleMissing)
+                        {
+                            <p class="card-dialog-error" role="alert">Enter a title for the card.</p>
+                        }
+                        <FluentTextArea Class="card-dialog-description" Label="Description" @bind-Value="draft.Description"
+                                        Immediate="true" ImmediateDelay="0"
+                                        MaxLength="SaveCardRequest.DescriptionMaxLength" Resize="TextAreaResize.Vertical"
+                                        data-testid="card-dialog-description" />
+                        <CardDialogChecklist Draft="draft" />
+                    }
+                    else
+                    {
+                        <CardViewText Card="card" />
+                    }
+                    <CardDialogComments @ref="comments" Card="card" OffBoard="Gone" />
+                </div>
+                <div class="card-dialog-side">
+                    @if (Board.MayChange)
+                    {
+                        @* The options are written out to carry role="option": the web component gives it to assistive
+                           technology, but not to tools that read the page's attributes. *@
+                        <FluentSelect @key="listPicker" TOption="BoardListDto" TValue="Guid" Label="List"
+                                      @bind-Value="draft.ListId" data-testid="card-dialog-list">
+                            @foreach (var list in lists)
+                            {
+                                <FluentOption @key="list.Id" TValue="Guid" Value="list.Id" Selected="@(list.Id == draft.ListId)"
+                                              role="option">@list.Name</FluentOption>
+                            }
+                        </FluentSelect>
+                        <CardDialogDueDate Draft="draft" />
+                        <CardDialogLabels Draft="draft" Typing="labelTyping" OffBoard="Gone" />
+                        <CardDialogAssignees Draft="draft" Members="members" />
+                    }
+                    else
+                    {
+                        <CardViewDetails Card="card" Lists="lists" Members="members" />
+                    }
+                </div>
+            </div>
+        </ChildContent>
+        <ActionTemplate>
+            <div class="card-dialog-footer">
+                @* Here, so that they are in sight wherever the dialog is scrolled to. *@
+                <KeptTextPanel CardId="card.Id" />
+                @if (Gone)
+                {
+                    <div class="card-dialog-notice" role="alert">
+                        <p>This card is no longer on the board.</p>
+                    </div>
+                }
+                else if (State == OpenCardState.Changed || refusal is not null)
+                {
+                    var changed = State == OpenCardState.Changed;
+                    var message = changed ? "This card was changed by someone else." : refusal;
+                    if (refusal is not null)
+                        message += " Nothing was saved.";
+                    if (Board.MayChange)
+                    {
+                        message += changed ? " Loading the new version replaces the card's fields."
+                            : " Reload shows the card as it is now, replacing its fields.";
+                    }
+
+                    <div class="card-dialog-notice" role="alert">
+                        <p>@message</p>
+                        <FluentButton OnClick="LoadAsync" Disabled="busy">@(changed ? "Load new version" : "Reload")</FluentButton>
+                    </div>
+                }
+                <div class="card-dialog-actions">
+                    @if (Board.MayChange)
+                    {
+                        <CardDialogRemove CardId="card.Id" Version="draft.Version" Disabled="Gone" OnSend="SendAsync" />
+                        <span class="card-dialog-space"></span>
+                        <FluentButton OnClick="@(() => DialogInstance.CancelAsync())">Cancel</FluentButton>
+                        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SaveAsync" Disabled="@(busy || Gone)"
+                                      data-testid="card-dialog-save">Save</FluentButton>
+                    }
+                    else
+                    {
+                        <span class="card-dialog-space"></span>
+                        <FluentButton OnClick="@(() => DialogInstance.CancelAsync())">Close</FluentButton>
+                    }
+                </div>
+            </div>
+        </ActionTemplate>
+    </FluentDialogBody>
+    </div>
+</CascadingValue>
+
+@code {
+    private CardDto card = null!;
+    private SaveCardRequest draft = null!;
+    private bool busy;
+    private bool titleMissing;
+    private string? refusal;
+    private bool fieldsShown; // Whether there are fields to type in, as last seen.
+
+    private CardDialogComments? comments;
+    private readonly LabelTyping labelTyping = new();
+
+    // What there is to choose from: the Board's, and what is chosen that the Board has since dropped.
+    private IReadOnlyList<BoardListDto> lists = [];
+    private IReadOnlyList<MemberDto> members = [];
+    // The List picker does not redraw the name it shows, so a rename of the chosen List makes a new one.
+    private int listPicker;
+
+    /// <summary>Not said while the User's own change is on its way, which is on the Board before the dialog closes.</summary>
+    private OpenCardState State => busy
+        ? OpenCardState.Unchanged
+        : OpenCard.StateOf(card.Version, Board.Data.Cards.FirstOrDefault(c => c.Id == card.Id)?.Version);
+
+    private bool Gone => State == OpenCardState.Gone;
+
+    [Parameter, EditorRequired] public OpenBoard Board { get; set; } = null!;
+
+    /// <summary>The Card as just read from the server.</summary>
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+
+    /// <summary>Opens the dialog, and returns when it has closed.</summary>
+    public static async Task ShowAsync(IDialogService dialogs, OpenBoard board, CardDto card)
+    {
+        // The Card has just been read, but the Board may be from before the List it is now in was added.
+        if (board.Data.Lists.All(list => list.Id != card.ListId))
+            await board.ReloadAsync();
+
+        await dialogs.ShowDialogAsync<CardDialog>(options =>
+        {
+            options.Width = "780px";
+            options.Parameters.Add(nameof(Board), board);
+            options.Parameters.Add(nameof(Card), card);
+        });
+    }
+
+    protected override void OnInitialized()
+    {
+        Open(Card);
+        fieldsShown = Board.MayChange;
+        Unsent.Opened(Card.Id);
+    }
+
+    // A lost Board has shown everything back already.
+    public void Dispose() => Unsent.Closed(Board.IsLost ? null : Board.Data);
+
+    protected override Task OnActionClickedAsync(bool primary) => Task.CompletedTask; // The buttons are our own.
+
+    private void Open(CardDto current)
+    {
+        card = current;
+        draft = SaveCardRequest.From(current);
+        titleMissing = false;
+        refusal = null;
+        TakeChoices();
+    }
+
+    private void TakeChoices()
+    {
+        var chosen = lists.FirstOrDefault(list => list.Id == draft.ListId)?.Name;
+        lists = Choices.Keeping(Board.Data.Lists, lists, list => list.Id,
+            list => list.Id == draft.ListId || list.Id == card.ListId);
+        if (chosen is not null && lists.FirstOrDefault(list => list.Id == draft.ListId)?.Name != chosen)
+            listPicker++;
+        members = Choices.Keeping(Board.Data.Members, members, member => member.UserId,
+            member => draft.AssigneeIds.Contains(member.UserId) || card.AssigneeIds.Contains(member.UserId));
+    }
+
+    /// <summary>
+    /// The fields are about to go, by no doing of the User's own: keeps what is typed in them. The unsent Comment is
+    /// seen to by the Board page, which does so for Cards whose dialog is closed too.
+    /// </summary>
+    private void KeepTyped()
+    {
+        if (!fieldsShown)
+            return;
+
+        fieldsShown = false;
+        foreach (var typed in UnsavedText.Of(card, draft))
+        {
+            var field = typed.Field switch
+            {
+                TypedField.Title => "Title",
+                TypedField.Description => "Description",
+                TypedField.DueDate => "Due date",
+                _ => "Checklist item",
+            };
+            Keep(field, typed.Text);
+        }
+
+        foreach (var (field, text) in labelTyping.NotSent)
+            Keep(field, text);
+
+        void Keep(string field, string text) => Kept.Keep($"{field}, on card “{card.Title}”", text, card.Id);
+    }
+
+    /// <summary>The Board has been read anew.</summary>
+    private async Task FollowAsync()
+    {
+        if (Board.MayChange)
+            fieldsShown = true;
+        else
+            KeepTyped();
+
+        TakeChoices();
+        try
+        {
+            if (comments is not null)
+                await comments.ReadAsync();
+        }
+        catch (HttpRequestException)
+        {
+            // They are read again with the Board, on the next change or reconnection.
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        titleMissing = string.IsNullOrWhiteSpace(draft.Title);
+        var checklistReady = CardDialogChecklist.ReadyToSave(draft);
+        if (!titleMissing && checklistReady)
+            await SendAsync(() => Api.SaveCardAsync(Board.Data.Id, card.Id, draft));
+    }
+
+    /// <summary>Closes the dialog when the server makes the change, else says why not and keeps what was typed.</summary>
+    private async Task SendAsync(Func<Task<string?>> change)
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        var made = false;
+        try
+        {
+            refusal = await change();
+            made = refusal is null;
+        }
+        finally
+        {
+            // Also when the server cannot be reached: it may be back by the next try.
+            busy = made;
+            StateHasChanged();
+        }
+
+        if (made)
+            await DialogInstance.CloseAsync();
+    }
+
+    /// <summary>Replaces the Card's fields with what the server has.</summary>
+    private async Task LoadAsync()
+    {
+        busy = true;
+        CardDto? current;
+        try
+        {
+            await Board.ReloadAsync(); // Its Lists, among others, may have changed too.
+            current = await Api.GetCardAsync(Board.Data.Id, card.Id);
+        }
+        finally
+        {
+            busy = false; // Also when the server cannot be reached: it may be back by the next try.
+            // Blazor does not redraw after a handler that throws, and the notice must not wait for the next read.
+            StateHasChanged();
+        }
+
+        // Without one, the Card has left the Board, which the dialog then says.
+        if (current is not null)
+            Open(current);
+    }
+}

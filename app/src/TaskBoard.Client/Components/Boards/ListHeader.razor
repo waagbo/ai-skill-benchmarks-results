@@ -1,0 +1,173 @@
+@* The name of a List and its "⋯" menu. Rename turns the name into a form. *@
+@implements IDisposable
+@inject ApiClient Api
+@inject KeptText Kept
+
+@if (!renaming || !Board.MayChange)
+{
+    <div class="list-header">
+        <h2>@List.Name <span class="list-count">@Board.CardsIn(List.Id).Count</span></h2>
+        @* A menu stops opening once its element has been moved, so a List that moves gets a new one. *@
+        @if (Board.MayChange)
+        {
+            <div @key="Index">
+                <FluentButton @ref="menuButton" Id="@MenuId" Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                              IconStart="@(new Icons.Regular.Size20.MoreHorizontal())"
+                              Title="@($"Actions for {List.Name}")" aria-label="@($"Actions for {List.Name}")" />
+                <FluentMenu Trigger="@MenuId">
+                    <FluentMenuList>
+                        <FluentMenuItem OnClick="StartRename">Rename</FluentMenuItem>
+                        <FluentMenuItem Disabled="@(!CanMove(ListDirection.Left))"
+                                        OnClick="@(() => MoveAsync(ListDirection.Left))">Move left</FluentMenuItem>
+                        <FluentMenuItem Disabled="@(!CanMove(ListDirection.Right))"
+                                        OnClick="@(() => MoveAsync(ListDirection.Right))">Move right</FluentMenuItem>
+                        <FluentMenuItem Disabled="@(!MayRemove)" OnClick="RemoveAsync">Remove</FluentMenuItem>
+                    </FluentMenuList>
+                </FluentMenu>
+            </div>
+        }
+    </div>
+}
+else
+{
+    <form class="list-form" @onsubmit="RenameAsync" @onsubmit:preventDefault>
+        <FluentTextInput AriaLabel="List name" @bind-Value="newName" Immediate="true" ImmediateDelay="0"
+                         MaxLength="AddListRequest.NameMaxLength" Autofocus="true" />
+        @if (nameMissing)
+        {
+            <p class="list-error" role="alert">Enter a name for the list.</p>
+        }
+        <div class="list-form-actions">
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="busy">Save</FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="StopRenaming">Cancel</FluentButton>
+        </div>
+    </form>
+}
+
+@code {
+    private bool renaming;
+    private bool busy;
+    private bool nameMissing;
+    private string newName = "";
+    private string oldName = ""; // The name when the form opened.
+    private FluentButton? menuButton;
+    private bool focusMenu;
+
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public BoardListDto List { get; set; } = null!;
+
+    /// <summary>The List's place on the Board, counted from the left.</summary>
+    [Parameter, EditorRequired] public int Index { get; set; }
+
+    private string MenuId => $"list-menu-{List.Id}";
+
+    // Not Board.CardsIn, which is what the List shows rather than all it holds. None of the Board's Cards is archived.
+    private bool MayRemove => ListRemoval.CanRemove(Board.Data.Cards.Count(card => card.ListId == List.Id));
+
+    private bool CanMove(ListDirection direction) =>
+        ListPlacement.CanMove(Index, Board.Data.Lists.Count, direction);
+
+    private void StartRename()
+    {
+        newName = oldName = List.Name;
+        nameMissing = false;
+        renaming = true;
+    }
+
+    // The User has become a Viewer: the form goes.
+    protected override void OnParametersSet()
+    {
+        if (renaming && !Board.MayChange)
+        {
+            KeepTyped();
+            renaming = false;
+        }
+    }
+
+    // The List is gone, or the whole Board.
+    public void Dispose()
+    {
+        if (renaming && !Board.StillTakes(List.Id))
+            KeepTyped();
+    }
+
+    private void KeepTyped()
+    {
+        if (newName != oldName)
+            Kept.Keep($"New name for list “{oldName}”", newName);
+    }
+
+    // Renaming took the "⋯" button away and moving made a new one: either way the keyboard would lose its place.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusMenu && !renaming && menuButton is not null && Board.MayChange)
+        {
+            focusMenu = false;
+            await menuButton.FocusAsync();
+        }
+    }
+
+    private void StopRenaming()
+    {
+        renaming = false;
+        focusMenu = true;
+    }
+
+    private async Task RenameAsync()
+    {
+        nameMissing = string.IsNullOrWhiteSpace(newName);
+        if (nameMissing || busy)
+            return;
+
+        busy = true;
+        try
+        {
+            if (await Api.RenameListAsync(Board.Data.Id, List.Id, newName))
+                StopRenaming();
+            await Board.ReloadAsync();
+        }
+        finally
+        {
+            busy = false; // Also when the server cannot be reached: it may be back by the next try.
+            StateHasChanged();
+        }
+    }
+
+    private async Task MoveAsync(ListDirection direction)
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        try
+        {
+            await Api.MoveListAsync(Board.Data.Id, List.Id, direction);
+            await Board.ReloadAsync();
+            focusMenu = true;
+        }
+        finally
+        {
+            busy = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        try
+        {
+            await Api.RemoveListAsync(Board.Data.Id, List.Id);
+            await Board.ReloadAsync();
+        }
+        finally
+        {
+            busy = false;
+            StateHasChanged();
+        }
+    }
+}
