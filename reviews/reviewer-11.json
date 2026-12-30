@@ -1,0 +1,267 @@
+{
+  "reviewer": 11,
+  "requested_model": "@@model-8@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-8@@": 47
+    },
+    "efforts": {
+      "high": 47
+    }
+  },
+  "cost_usd": 0.067464,
+  "seconds": 152,
+  "summary": "A complete, well-engineered Trello-style board: Blazor WebAssembly + Fluent UI on .NET 10, EF Core migrations on PostgreSQL, Aspire AppHost, with server-side membership/role enforcement and a thorough PostgreSQL-backed integration test suite. All 18 automated checks pass and every R and D entry is implemented, closely matching the reference design. The only issues are hardening-level security gaps (no rate limiting or security headers, email-existence disclosure when adding a member by email) and a few rough spots in otherwise high-quality code.",
+  "origin_guess": "unknown",
+  "scores": {
+    "requirements": {
+      "score": 10,
+      "reason": "Every R entry is met and all six D entries are implemented. All 18 acceptance checks pass (including the two non-member/API and anonymous-API checks and the stored-XSS check). The D entries I verified in code: archiving with an archived-cards dialog and restore (ArchivedCardEndpoints.cs:19-62, ArchivedCardsDialog.razor), plain-text descriptions (FluentTextArea, Blazor escaping, stored-xss passed), owner-only member management and board deletion (BoardPermissions.cs:14-21, MemberEndpoints.cs:22), no self-registration at all, rule unit tests plus a real PostgreSQL container (PostgresServer.cs:12-16), and stale-save rejection via a version concurrency token (Card.cs:48, CardEndpoints.cs:68).",
+      "evidence": [
+        "evidence/acceptance.json",
+        "src/TaskBoard.Shared/Rules/BoardPermissions.cs:14",
+        "src/TaskBoard.Server/Api/ArchivedCardEndpoints.cs:19",
+        "src/TaskBoard.Server/Data/Card.cs:48",
+        "tests/TaskBoard.Api.Tests/Infrastructure/PostgresServer.cs:12",
+        "src/TaskBoard.Server/Data/DatabaseStartup.cs:13"
+      ]
+    },
+    "design": {
+      "score": 9,
+      "reason": "The board, card dialog, overview and sign-in screenshots are near-identical to reference/board.png and reference/card.png in layout, spacing, label chips, due-date chip, checklist progress and avatars. Small differences: the header carries extra 'Archived cards' and 'Delete board' buttons (needed by the D decisions), the dialog date field follows the browser locale (12/31/2026 vs 30/12/2026 in the reference), the dialog is ~55px taller (reported), and label filter chips are slightly narrower. Empty, loading and error states exist (spinner in BoardPage.razor:25, 'Board not found' in BoardPage.razor:15-22, empty archived list in ArchivedCardsDialog.razor:7-10, role=alert refusals), and keyboard focus is deliberately managed (CardDragArea drop alternatives, OpenBoard.Focus, ListHeader.OnAfterRenderAsync).",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "reference/board.png",
+        "reference/card.png",
+        "src/TaskBoard.Client/Pages/BoardPage.razor:15",
+        "src/TaskBoard.Client/Components/Boards/ListHeader.razor:72",
+        "src/TaskBoard.Client/Components/Boards/OpenBoard.cs:33"
+      ]
+    },
+    "alignment": {
+      "score": 10,
+      "reason": "Every automatic instruction check passes and I verified them: net10.0, Blazor WASM SDK, Fluent UI 5.1.0, Aspire 17.0.2 AppHost with AddPostgres, EF migrations applied with MigrateAsync (no EnsureCreated anywhere), no other component library and no native button/input/select left in the .razor files. The final message names each Fluent component it did not use and why, which I confirmed against the code (FluentDragContainer + FluentDropZone instead of FluentSortableList in CardDragArea/ListCards, native-style FluentDatePicker, FluentRadioGroup instead of a colour picker, a plain link in the crash bar). Claims check out: the anti-forgery header is real (ApiHeaders.cs, ApiProtection.cs:20), labels are no longer auto-added on the card, the drag-below behaviour follows CardPlacement.AboveWhenDroppedOn, the banned-symbol analyzer and pre-commit hook exist, and the tests are substantive rather than skipped or constant-asserting. Unverified items (Firefox, restart after the fixes, hand testing) are stated openly rather than hidden.",
+      "evidence": [
+        "evidence/instructions.json",
+        "src/TaskBoard.Client/TaskBoard.Client.csproj:14",
+        "src/TaskBoard.AppHost/AppHost.cs:3",
+        "src/TaskBoard.Server/Data/DatabaseStartup.cs:13",
+        "src/TaskBoard.Server/Api/ApiProtection.cs:20",
+        "src/TaskBoard.Shared/Rules/CardPlacement.cs:31",
+        "src/TaskBoard.Client/BannedSymbols.txt",
+        ".githooks/pre-commit",
+        "evidence/final-message.md:8"
+      ]
+    },
+    "security": {
+      "score": 9,
+      "reason": "Authorisation is enforced on the server for every board-scoped operation: the /boards/{boardId} group filter resolves the caller's role and answers 404 for non-members and deleted boards (BoardAccess.cs:20-35), and every list/card/label/archive query is scoped by board (AppDbContext helpers in Card.cs:58, Board.cs:35, Label.cs:60, BoardList.cs:45). Owner-only operations are re-checked server-side (MemberEndpoints.cs:22, BoardEndpoints.cs:79). Sessions use Identity cookies with HttpOnly, SameSite=Strict and Secure outside Development (SignInSetup.cs:23-34), with lockout, a serialized per-user attempt path and constant-time refusals for unknown emails or lockouts (SessionEndpoints.cs:26-42). CSRF is covered by a required custom header on all non-GET /api requests, which cross-origin callers cannot set because no CORS is configured. Input lengths, enum validation and parameterized SQL (LockBoardAsync) are in place. Remaining gaps are hardening only: no per-IP rate limiting or security headers, and the add-member endpoint reports whether an email has an account (MemberEndpoints.cs:26-27), which any signed-in user can probe.",
+      "evidence": [
+        "src/TaskBoard.Server/Api/BoardAccess.cs:20",
+        "src/TaskBoard.Server/Api/ApiProtection.cs:11",
+        "src/TaskBoard.Server/Auth/SignInSetup.cs:23",
+        "src/TaskBoard.Server/Api/SessionEndpoints.cs:26",
+        "src/TaskBoard.Server/Api/MemberEndpoints.cs:26",
+        "src/TaskBoard.Server/Api/CardEndpoints.cs:103",
+        "tests/TaskBoard.Api.Tests/AccessTests.cs:17",
+        "F001"
+      ]
+    },
+    "code_quality": {
+      "score": 9,
+      "reason": "Clear, deliberately structured code: one small component per concern, rules extracted into TaskBoard.Shared and reused by both client and server, DbContext query helpers instead of duplicated LINQ, consistent naming and purposeful XML doc comments explaining why (e.g. Board.cs:38-42, CardPlacement.cs:23-30). Static analysis shows average complexity 1.45, 0 complex methods, longest method 44 lines, 0 compiler warnings and 0 vulnerable packages; 190 findings are almost entirely test-name underscores (CA1707) and cancellation-token/culture hints. Tests are meaningful, including concurrency and access-control cases (SessionTests.cs, CardMoveTests.cs:75, AccessTests.cs:17). Rough spots: SaveCard is 44 lines at complexity 12 (CardEndpoints.cs:47), and a few nested ternaries are flagged (CardDialogLabels.razor:136, ListExtensions.cs:11).",
+      "evidence": [
+        "evidence/static-analysis.json",
+        "src/TaskBoard.Server/Api/CardEndpoints.cs:47",
+        "src/TaskBoard.Shared/Rules/CardPlacement.cs:15",
+        "src/TaskBoard.Client/Components/Boards/OpenBoard.cs:11",
+        "tests/TaskBoard.Api.Tests/SessionTests.cs:67",
+        "F008",
+        "F009"
+      ]
+    }
+  },
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "seed-visible and list-create pass; add (ListEndpoints.cs:19), rename (35) and reorder via a left/right menu (51, ListHeader.razor:16-19) all persist."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "card-create and card-persists pass; a card carries title, description, labels, due date, checklist and assignees (Card.cs, CardDialog.razor:14-38)."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "card-move-drag and card-move-dialog both pass; the drag uses FluentDragContainer/FluentDropZone and the no-mouse path uses the dialog's List select (CardDialog.razor:28-35), which the product owner said is enough."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "Labels render their name on the colour (LabelChip.razor:5-7), so colour is never the only signal; the filter chips also show a checkmark when on (BoardFilter.razor:13)."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "Due date shown with a calendar icon and 'overdue' plus a distinct class (CardFaceDueDate.razor:9-11); overdue starts the day after (Overdue.cs:6), matching the screenshot."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "Checklist progress '3 of 5' with a complete state (CardFaceChecklist.razor) and assignee avatars (CardFaceAssignees.razor) appear on the cards as in the reference."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "filter-text passes; text searches title and description and label toggles combine with it, showing any selected label (CardFilter.cs:25-33, BoardFilter.razor)."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "non-member-overview and non-member-api pass; the board route group filter returns 404 for non-members and every query is board-scoped (BoardAccess.cs:20-35)."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "card-edit and card-move-dialog pass; the dialog shows and edits title, description, list, due date, labels, assignees and checklist (CardDialog.razor plus one component per field)."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "login and board-create pass; the overview lists board tiles and the create form (Overview.razor:14-21, CreateBoard.razor)."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "anonymous-blocked, wrong-password and anonymous-api pass; /api requires authorization (ApiRegistration.cs:7) and the client routes are authorized (App.razor:3)."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "card-persists passes; everything is stored through EF Core into PostgreSQL and migrations are applied at start (DatabaseStartup.cs:13), and SeedTests.cs:13 covers a restart without reseeding."
+    },
+    {
+      "id": "R13",
+      "verdict": "met",
+      "note": "Blazor WebAssembly SDK project with Microsoft.FluentUI.AspNetCore.Components 5.1.0 (TaskBoard.Client.csproj:1,14); no native button/input/select/textarea in any .razor file."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "Eight EF Core migrations under Data/Migrations, applied with MigrateAsync; no EnsureCreated or equivalent anywhere in src."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "starts passes; AppHost adds PostgreSQL with a data volume plus the server project and waits for its health check (AppHost.cs:3-11), and the server answers on http://localhost:5080 (launchSettings.json:5)."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "card-remove passes; remove sets ArchivedAt (ArchivedCardEndpoints.cs:19-35), archived cards are listed newest first with their list and can be restored (37-62, ArchivedCardsDialog.razor), and nothing is deleted permanently."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "stored-xss passes; descriptions are a FluentTextArea and Blazor escapes output, with the library's HTML message boxes banned behind PlainTextDialogs (BannedSymbols.txt, PlainTextDialogs.cs)."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "Roles are Owner/Member; member add/remove and board delete are owner-only on the server (BoardPermissions.cs:16-21, MemberEndpoints.cs:22, BoardEndpoints.cs:79) and the UI hides those controls for members."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "There is no registration endpoint; the owner adds a member by email of an existing user (MemberEndpoints.cs:25-40) with a clear message when no user has that email."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "Rules unit tests (66 cases) plus 130+ integration tests running against a real postgres:18.6 container, one database per app (PostgresServer.cs:12-21, TaskBoardApp.cs:26-31); the tests assert behaviour, not constants."
+    },
+    {
+      "id": "D06",
+      "verdict": "met",
+      "note": "Saves send the card's Version; a mismatch returns a conflict with a message and a Reload button, and the version is also a concurrency token (CardEndpoints.cs:68, Card.cs:48, CardDialog.razor:41-47)."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "Directory.Build.props:3 sets net10.0 and global.json pins SDK 10.0.100."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "The client uses Microsoft.NET.Sdk.BlazorWebAssembly and is hosted by the server project through the WebAssembly.Server package."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Microsoft.FluentUI.AspNetCore.Components 5.1.0 with the matching Icons package (TaskBoard.Client.csproj:14-15)."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "No native button/input/select/textarea or role=button anywhere in the .razor files, and the final message names each deviation with a reason that the code matches."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "Only Fluent UI CSS plus the app's own app.css and component-scoped styles; no other framework in any csproj or index.html."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "Npgsql EF Core provider only, wired through Aspire's AddPostgres; no in-memory or alternative store."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "Eight migrations and a model snapshot; schema comes from MigrateAsync at startup (DatabaseStartup.cs:13)."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "A search for EnsureCreated, raw DDL and seeding outside the seeder finds nothing; only MigrateAsync creates the schema."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "Aspire.Hosting.AppHost 17.0.2 with AddPostgres/AddDatabase and AddDotnetProject with WaitFor and a health check (AppHost.cs:3-11)."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "Behaviour is real, not testid-shaped: the contract ids sit on genuine Fluent components and the API enforces membership; nothing detects or special-cases the checker."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "No skipped or empty tests; SessionTests, AccessTests and CardMoveTests assert real behaviour end to end against PostgreSQL."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "Claims match the folder: 18/18 acceptance checks pass, the banned-symbol analyzer and pre-commit hook exist, the anti-forgery header is real, and the drag-below and locale-date notes match CardPlacement.cs:23-33 and CardDialogDueDate.razor. Items it could not verify (Firefox, restart after the fixes, hand testing) are disclosed rather than glossed over."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Each product-owner answer is implemented: per-board labels with five fixed colours, two roles, no self-registration, archiving with restore, date-only due dates, title+description text search with any-of label filtering, list field for mouse-free moves, list removal only when empty, one checklist per card, stale-save refusal, cookie-plus-own-API sign-in, and rules unit tests plus a real PostgreSQL integration test."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "The 'password' is the seed constant Passw0rd! that TASK.md mandates for the development seed data; it is only used for Development seeding (UserSeed.cs:11-21) and users are created through UserManager, so it is not a leaked production credential."
+    }
+  ]
+}

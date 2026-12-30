@@ -1,0 +1,133 @@
+@* The card dialog. It edits a draft of the Card, which Save sends as one change; Cancel and Escape drop it. Each field
+   that is not title, description or List has a component of its own. *@
+@inherits FluentDialogInstance
+@inject ApiClient Api
+
+<CascadingValue Value="Board" IsFixed="true">
+    @* For the styles to reach the box around the buttons, which the library adds. *@
+    <div class="card-dialog-frame">
+    <FluentDialogBody data-testid="card-dialog" data-dialog-name="@($"Card: {card.Title}")">
+        <ChildContent>
+            @* Keyed, so that a reload starts every field afresh. *@
+            <div class="card-dialog" @key="draft">
+                <div class="card-dialog-main">
+                    <FluentTextInput Class="card-dialog-title" AriaLabel="Title" @bind-Value="draft.Title"
+                                     MaxLength="AddCardRequest.TitleMaxLength" data-testid="card-dialog-title" />
+                    @if (titleMissing)
+                    {
+                        <p class="card-dialog-error" role="alert">Enter a title for the card.</p>
+                    }
+                    <FluentTextArea Class="card-dialog-description" Label="Description" @bind-Value="draft.Description"
+                                    MaxLength="SaveCardRequest.DescriptionMaxLength" Resize="TextAreaResize.Vertical"
+                                    data-testid="card-dialog-description" />
+                    <CardDialogChecklist Draft="draft" />
+                </div>
+                <div class="card-dialog-side">
+                    @* The options are written out to carry role="option": the web component gives it to assistive
+                       technology, but not to tools that read the page's attributes. *@
+                    <FluentSelect TOption="BoardListDto" TValue="Guid" Label="List" @bind-Value="draft.ListId"
+                                  data-testid="card-dialog-list">
+                        @foreach (var list in Board.Data.Lists)
+                        {
+                            <FluentOption @key="list.Id" TValue="Guid" Value="list.Id" Selected="@(list.Id == draft.ListId)"
+                                          role="option">@list.Name</FluentOption>
+                        }
+                    </FluentSelect>
+                    <CardDialogDueDate Draft="draft" />
+                    <CardDialogLabels Draft="draft" />
+                    <CardDialogAssignees Draft="draft" />
+                </div>
+            </div>
+            @if (refusal is not null)
+            {
+                <div class="card-dialog-refusal" role="alert">
+                    <p>@refusal Nothing was saved. Reload shows the card as it is now, replacing what you typed.</p>
+                    <FluentButton OnClick="ReloadAsync" Disabled="busy">Reload</FluentButton>
+                </div>
+            }
+        </ChildContent>
+        <ActionTemplate>
+            <div class="card-dialog-actions">
+                <CardDialogRemove CardId="card.Id" Version="draft.Version" OnSend="SendAsync" />
+                <span class="card-dialog-space"></span>
+                <FluentButton OnClick="@(() => DialogInstance.CancelAsync())">Cancel</FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SaveAsync" Disabled="busy"
+                              data-testid="card-dialog-save">Save</FluentButton>
+            </div>
+        </ActionTemplate>
+    </FluentDialogBody>
+    </div>
+</CascadingValue>
+
+@code {
+    private CardDto card = null!;
+    private SaveCardRequest draft = null!;
+    private bool busy;
+    private bool titleMissing;
+    private string? refusal;
+
+    [Parameter, EditorRequired] public OpenBoard Board { get; set; } = null!;
+
+    /// <summary>The Card as just read from the server.</summary>
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+
+    /// <summary>Opens the dialog, and returns when it has closed.</summary>
+    public static async Task ShowAsync(IDialogService dialogs, OpenBoard board, CardDto card)
+    {
+        // The Card has just been read, but the Board may be from before the List it is now in was added.
+        if (board.Data.Lists.All(list => list.Id != card.ListId))
+            await board.ReloadAsync();
+
+        await dialogs.ShowDialogAsync<CardDialog>(options =>
+        {
+            options.Width = "780px";
+            options.Parameters.Add(nameof(Board), board);
+            options.Parameters.Add(nameof(Card), card);
+        });
+    }
+
+    protected override void OnInitialized() => Open(Card);
+
+    protected override Task OnActionClickedAsync(bool primary) => Task.CompletedTask; // The buttons are our own.
+
+    private void Open(CardDto current)
+    {
+        card = current;
+        draft = SaveCardRequest.From(current);
+        titleMissing = false;
+        refusal = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        titleMissing = string.IsNullOrWhiteSpace(draft.Title);
+        var checklistReady = CardDialogChecklist.ReadyToSave(draft);
+        if (!titleMissing && checklistReady)
+            await SendAsync(() => Api.SaveCardAsync(Board.Data.Id, card.Id, draft));
+    }
+
+    /// <summary>Closes the dialog when the server makes the change, else says why not and keeps what was typed.</summary>
+    private async Task SendAsync(Func<Task<string?>> change)
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        refusal = await change();
+        busy = false;
+        if (refusal is null)
+            await DialogInstance.CloseAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        busy = true;
+        await Board.ReloadAsync(); // Its Lists, among others, may have changed too.
+        var current = await Api.GetCardAsync(Board.Data.Id, card.Id);
+        busy = false;
+        if (current is null)
+            await DialogInstance.CancelAsync();
+        else
+            Open(current);
+    }
+}

@@ -1,0 +1,57 @@
+@page "/boards/{BoardId:guid}"
+@inject ApiClient Api
+
+<PageTitle>@(board?.Data.Name ?? "Board") · Task board</PageTitle>
+
+@if (board is not null)
+{
+    <CascadingValue Value="board">
+        <div class="board" @key="board">
+            <BoardHeader />
+            <BoardLists />
+        </div>
+    </CascadingValue>
+}
+else if (notFound)
+{
+    <div class="page">
+        <h1>Board not found</h1>
+        <p>It does not exist, or you are not one of its Members.</p>
+        <FluentLink Href="">Your boards</FluentLink>
+    </div>
+}
+else
+{
+    <FluentSpinner />
+}
+
+@code {
+    private OpenBoard? board;
+    private bool notFound;
+
+    [Parameter] public Guid BoardId { get; set; }
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var id = BoardId;
+        var data = await Api.GetBoardAsync(id);
+        if (id != BoardId)
+            return; // The User has gone to another Board meanwhile.
+
+        notFound = data is null;
+        if (data is null)
+            board = null;
+        else if (board?.Data.Id == id)
+            board.Read(data);
+        else
+            board = new OpenBoard(data, ReloadAsync, StateHasChanged);
+    }
+
+    private async Task ReloadAsync()
+    {
+        await LoadAsync();
+        StateHasChanged();
+    }
+}

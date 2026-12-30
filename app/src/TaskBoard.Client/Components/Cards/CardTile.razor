@@ -1,0 +1,45 @@
+@* A Card in its List. Clicking it, or Enter or Space on it, opens the card dialog. Each part of its face has a
+   component of its own. *@
+@inject ApiClient Api
+@inject IDialogService Dialogs
+
+<div class="card-tile">
+    <FluentButton @ref="button" Class="card-button" OnClick="OpenAsync" data-testid="card" data-card-title="@Card.Title">
+        <span class="card-face">
+            <CardFaceLabels Card="Card" />
+            <span class="card-title">@Card.Title</span>
+            <span class="card-meta"><CardFaceDueDate Card="Card" /><CardFaceChecklist Card="Card" /><CardFaceAssignees Card="Card" /></span>
+        </span>
+    </FluentButton>
+</div>
+
+@code {
+    private bool open;
+    private FluentButton button = null!;
+
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Board.TakeFocus(Card.Id))
+            await button.Element.FocusAsync();
+    }
+
+    private async Task OpenAsync()
+    {
+        if (open)
+            return;
+
+        open = true;
+        // Read anew: the dialog must open with the Card's current version.
+        var card = await Api.GetCardAsync(Board.Data.Id, Card.Id);
+        if (card is not null)
+            await CardDialog.ShowAsync(Dialogs, Board, card);
+        await Board.ReloadAsync();
+        open = false;
+        // Saving may have moved the Card, so this tile may be gone and another one the Card's.
+        Board.Focus(Card.Id);
+    }
+}

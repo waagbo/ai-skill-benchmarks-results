@@ -1,0 +1,23 @@
+@* "Remove card", at the left of the card dialog's buttons. It archives the Card, at once and without asking. It sends
+   its change through OnSend: the dialog then closes, or shows why the server refused. *@
+@inject ApiClient Api
+
+<span class="card-remove">
+    <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="ArchiveAsync" data-testid="card-dialog-remove">
+        Remove card
+    </FluentButton>
+</span>
+
+@code {
+    [CascadingParameter] private OpenBoard Board { get; set; } = null!;
+
+    [Parameter, EditorRequired] public Guid CardId { get; set; }
+
+    /// <summary>The Card's version when the dialog opened, to be sent along.</summary>
+    [Parameter, EditorRequired] public int Version { get; set; }
+
+    /// <summary>Takes a change that returns null when the server made it, else why it did not.</summary>
+    [Parameter, EditorRequired] public EventCallback<Func<Task<string?>>> OnSend { get; set; }
+
+    private Task ArchiveAsync() => OnSend.InvokeAsync(() => Api.ArchiveCardAsync(Board.Data.Id, CardId, Version));
+}
