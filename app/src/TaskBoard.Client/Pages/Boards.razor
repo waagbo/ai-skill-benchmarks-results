@@ -1,0 +1,109 @@
+@page "/"
+@attribute [Authorize]
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Boards · Task board</PageTitle>
+
+<main class="boards">
+    <h1>Your boards</h1>
+
+    @if (error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@error</FluentMessageBar>
+    }
+
+    @if (boards is null)
+    {
+        if (error is null)
+        {
+            <FluentSpinner aria-label="Loading" />
+        }
+    }
+    else
+    {
+        @if (boards.Count == 0)
+        {
+            <p>You are not a member of any board yet.</p>
+        }
+
+        <div class="board-tiles">
+            @foreach (var board in boards)
+            {
+                <FluentAnchorButton @key="board.Id" Href="@($"boards/{board.Id}")" Class="board-tile" data-testid="board-tile">
+                    @board.Name
+                </FluentAnchorButton>
+            }
+        </div>
+
+        @if (creating)
+        {
+            <form class="inline-form new-board" @onsubmit="CreateAsync">
+                <FluentTextInput @ref="nameInput" @bind-Value="name" AriaLabel="Board name" Placeholder="Board name"
+                                 MaxLength="Limits.BoardName" data-testid="board-name-input" />
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="board-create-submit">
+                    Create
+                </FluentButton>
+                <FluentButton OnClick="() => creating = false">Cancel</FluentButton>
+            </form>
+        }
+        else
+        {
+            <FluentButton IconStart="@(new Icons.Regular.Size20.Add())" OnClick="OpenForm" data-testid="board-create">
+                New board
+            </FluentButton>
+        }
+    }
+</main>
+
+@code {
+    private List<BoardSummaryDto>? boards;
+    private FluentTextInput? nameInput;
+    private string? name;
+    private string? error;
+    private bool creating;
+    private bool focusName;
+    private readonly SubmitOnce form = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            boards = await Api.GetAsync<List<BoardSummaryDto>>("api/boards");
+        }
+        catch (ApiException e)
+        {
+            error = e.Message;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusName && nameInput is not null)
+        {
+            focusName = false;
+            await nameInput.FocusAsync();
+        }
+    }
+
+    private void OpenForm()
+    {
+        name = null;
+        creating = true;
+        focusName = true;
+    }
+
+    private Task CreateAsync() => form.RunAsync(async () =>
+    {
+        error = null;
+        try
+        {
+            var board = await Api.PostAsync<BoardSummaryDto>("api/boards", new CreateBoardRequest(name ?? ""));
+            Navigation.NavigateTo($"boards/{board.Id}");
+        }
+        catch (ApiException e)
+        {
+            error = e.Message;
+        }
+    });
+}

@@ -1,0 +1,88 @@
+<div class="card-slot @(Dragged ? "dragging" : "") @(DropsAfter ? "drops-after" : "")" data-card-id="@Card.Id">
+    <FluentDropZone TItem="DragItem" Item="new DragItem(List.Id, Card.Id)" Draggable="true" Droppable="true"
+                    StopPropagation="true" Class="card-zone">
+    <FluentCard Class="card" Role="button" OnClick="OnOpen" data-testid="card" data-card-title="@Card.Title">
+        @if (Card.LabelIds.Count > 0)
+        {
+            <div class="card-labels">
+                @foreach (var id in Card.LabelIds)
+                {
+                    if (Board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+                    {
+                        <LabelChip @key="id" Label="label" />
+                    }
+                }
+            </div>
+        }
+        <div class="card-title">@Card.Title</div>
+        @if (Card.DueDate is not null || Card.ChecklistTotal > 0 || Card.AssigneeIds.Count > 0)
+        {
+            <div class="card-meta">
+                @if (Card.DueDate is { } due)
+                {
+                    var overdue = DueDates.IsOverdue(due, Today);
+                    <span class="card-due @(overdue ? "overdue" : "")">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CalendarEmpty())" />
+                        <span class="visually-hidden">Due </span>@DueDates.Short(due, Today)@(overdue ? " overdue" : "")
+                    </span>
+                }
+                @if (Card.ChecklistTotal > 0)
+                {
+                    var complete = Card.ChecklistDone == Card.ChecklistTotal;
+                    <span class="card-checklist @(complete ? "complete" : "")">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" />
+                        <span class="visually-hidden">Checklist </span>@Card.ChecklistDone of @Card.ChecklistTotal
+                    </span>
+                }
+                <span class="card-assignees avatar-stack">
+                    @foreach (var id in Card.AssigneeIds)
+                    {
+                        if (Board.Members.FirstOrDefault(m => m.UserId == id) is { } member)
+                        {
+                            <UserAvatar @key="id" Name="@member.Name" Size="AvatarSize.Size24" />
+                        }
+                    }
+                </span>
+            </div>
+        }
+    </FluentCard>
+    </FluentDropZone>
+
+    @* Beside the card, not inside it: opening the menu must not open the card. *@
+    <FluentButton Id="@MenuId" Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" Class="card-menu"
+                  IconOnly="true" IconStart="@(new Icons.Regular.Size16.ArrowSwap())" Title="Move card"
+                  aria-label="@($"Move card {Card.Title}")" />
+    <FluentMenu Trigger="@MenuId">
+        <FluentMenuList>
+            <FluentMenuItem Disabled="IsFirst" OnClick="OnMoveUp">Move up</FluentMenuItem>
+            <FluentMenuItem Disabled="IsLast" OnClick="OnMoveDown">Move down</FluentMenuItem>
+            @foreach (var other in Board.Lists.Where(l => l.Id != List.Id))
+            {
+                <FluentMenuItem @key="other.Id" OnClick="() => OnMoveToList.InvokeAsync(other.Id)">
+                    Move to @other.Name
+                </FluentMenuItem>
+            }
+        </FluentMenuList>
+    </FluentMenu>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CardSummaryDto Card { get; set; } = default!;
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = default!;
+    [Parameter, EditorRequired] public ListDto List { get; set; } = default!;
+    [Parameter] public DateOnly Today { get; set; }
+    /// <summary>This is the card being dragged.</summary>
+    [Parameter] public bool Dragged { get; set; }
+
+    /// <summary>A card dragged here from above lands after this one, not before it.</summary>
+    [Parameter] public bool DropsAfter { get; set; }
+
+    [Parameter] public bool IsFirst { get; set; }
+    [Parameter] public bool IsLast { get; set; }
+    [Parameter] public EventCallback OnOpen { get; set; }
+    [Parameter] public EventCallback OnMoveUp { get; set; }
+    [Parameter] public EventCallback OnMoveDown { get; set; }
+    [Parameter] public EventCallback<Guid> OnMoveToList { get; set; }
+
+    private string MenuId => $"card-menu-{Card.Id}";
+}

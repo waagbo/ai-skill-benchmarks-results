@@ -1,0 +1,75 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject Session Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<main class="login">
+    <div class="login-panel">
+        <h1>Sign in</h1>
+        <form @onsubmit="SignInAsync">
+            <FluentTextInput @bind-Value="email" Label="Email" TextInputType="TextInputType.Email" AutoComplete="username"
+                             Width="100%" data-testid="login-email" />
+            <FluentTextInput @bind-Value="password" Label="Password" TextInputType="TextInputType.Password"
+                             AutoComplete="current-password" Width="100%" data-testid="login-password" />
+            @if (error is not null)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" AriaLive="AriaLive.Assertive">
+                    @error
+                </FluentMessageBar>
+            }
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="busy" data-testid="login-submit">
+                Sign in
+            </FluentButton>
+        </form>
+    </div>
+</main>
+
+@code {
+    private string? email;
+    private string? password;
+    private string? error;
+    private bool busy;
+
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if ((await Authentication).User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo("", replace: true);
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        error = null;
+        busy = true;
+        try
+        {
+            error = await Session.SignInAsync(email ?? "", password ?? "");
+        }
+        catch (HttpRequestException)
+        {
+            error = "The server could not be reached. Try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+
+        if (error is null)
+        {
+            Navigation.NavigateTo(SafeReturnUrl(), replace: true);
+        }
+    }
+
+    /// <summary>Only a board page of this application, so a crafted link cannot send the user elsewhere.</summary>
+    private string SafeReturnUrl() =>
+        ReturnUrl is not null && ReturnUrl.StartsWith("boards/", StringComparison.Ordinal)
+        && Guid.TryParse(ReturnUrl["boards/".Length..], out _)
+            ? ReturnUrl
+            : "";
+}
