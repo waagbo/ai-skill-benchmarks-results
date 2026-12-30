@@ -1,0 +1,86 @@
+@page "/"
+
+<PageTitle>Boards · Task board</PageTitle>
+<div class="page">
+    <h1 tabindex="-1">Your boards</h1>
+    @if (_boards is null)
+    {
+        <Loader Failure="_failure" Retry="Load" />
+    }
+    else
+    {
+        <ErrorMessage Text="@_failure?.Message">
+            <FluentButton OnClick="Load" data-testid="retry">Retry</FluentButton>
+        </ErrorMessage>
+
+        @if (_boards.Count == 0)
+        {
+            <p>You have no boards yet.</p>
+        }
+
+        <ul class="tiles">
+            @foreach (var board in _boards)
+            {
+                <li @key="board.Id">
+                    <div class="tile" role="link" tabindex="0" data-testid="board-tile"
+                         @onclick="() => Show(board.Id)" @onkeydown="e => Key(e, board.Id)">
+                        <FluentCard>@board.Name</FluentCard>
+                    </div>
+                </li>
+            }
+        </ul>
+
+        @if (_creating)
+        {
+            <SaveForm Class="new-board" OnSave="Create" OnSaved="Close" OnCancel="Close" SubmitText="Create" SubmitId="board-create-submit">
+                <NameInput @bind-Value="_name" Label="Board name" TestId="board-name-input" ReadOnly="context" />
+            </SaveForm>
+        }
+        else
+        {
+            <ReturnButton Id="create-board" OnClick="() => _creating = true" TakeFocus="_focusCreate" FocusTaken="() => _focusCreate = false"
+                          IconStart="Icons.Add" data-testid="board-create">
+                Create board
+            </ReturnButton>
+        }
+    }
+</div>
+
+@code {
+    private List<BoardSummaryDto>? _boards;
+    private Failure? _failure;
+    private bool _creating;
+    private bool _focusCreate;
+    private string _name = "";
+
+    [Inject] private Api Api { get; set; } = null!;
+    [Inject] private NavigationManager Navigation { get; set; } = null!;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        _failure = null;
+        var result = await Api.Get<List<BoardSummaryDto>>("api/boards");
+        (_boards, _failure) = (result.Value ?? _boards, result.Failure);
+    }
+
+    private void Show(Guid id) => Navigation.NavigateTo($"boards/{id}");
+
+    private void Key(KeyboardEventArgs e, Guid id)
+    {
+        if (e.Key == "Enter")
+        {
+            Show(id);
+        }
+    }
+
+    private void Close() => (_creating, _name, _focusCreate) = (false, "", true);
+
+    private async Task<Failure?> Create()
+    {
+        var result = await Api.Post("api/boards", new NameRequest(_name));
+        await Load();
+        return result.Failure;
+    }
+}

@@ -1,0 +1,108 @@
+<section class="field">
+    <h3>Labels</h3>
+    <div class="labels" data-testid="card-labels">
+        @foreach (var id in Selected)
+        {
+            if (Board.Labels.Find(l => l.Id == id) is { } label)
+            {
+                <LabelChip @key="id" Label="label" />
+            }
+        }
+    </div>
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="add-link" OnClick="() => _open = !_open"
+                  aria-expanded="@(_open ? "true" : "false")" IconStart="Icons.Add" data-testid="label-picker">
+        Add a label
+    </FluentButton>
+    @if (_open)
+    {
+        <div class="picker">
+            @foreach (var label in Board.Labels)
+            {
+                <div @key="label.Id" class="choice">
+                    @if (_renaming == label.Id)
+                    {
+                        <SaveForm OnSave="Rename" OnSaved="CloseRename" OnCancel="CloseRename" SubmitText="Save" SubmitId="label-rename-submit">
+                            <NameInput @bind-Value="_renamed" Label="Label name" TestId="label-rename-input" ReadOnly="context" />
+                        </SaveForm>
+                    }
+                    else
+                    {
+                        <FluentCheckbox Value="Selected.Contains(label.Id)" ValueChanged="(bool on) => Put(label.Id, on)" Label="@label.Name" data-testid="label-choice" />
+                        <span class="@($"swatch label-{label.Color.ToString().ToLowerInvariant()}")" aria-hidden="true"></span>
+                        <ReturnButton Id="@($"rename-label-{label.Id}")" Appearance="ButtonAppearance.Transparent" OnClick="() => (_renaming, _renamed) = (label.Id, label.Name)"
+                                      TakeFocus="_focused == label.Id" FocusTaken="() => _focused = null"
+                                      aria-label="@($"Rename label {label.Name}")" data-testid="label-rename">Rename</ReturnButton>
+                    }
+                </div>
+            }
+
+            <SaveForm Class="new-label" OnSave="Create" OnSaved="() => _name = string.Empty" SubmitText="Create label" SubmitId="label-create">
+                <FluentTextInput @bind-Value="_name" Label="New label" MaxLength="Limits.Name" Immediate="true" ImmediateDelay="0"
+                                 ReadOnly="context" data-testid="label-name" />
+                <FluentSelect TOption="LabelColor" TValue="LabelColor" Label="Colour" Items="Enum.GetValues<LabelColor>()"
+                              OptionValue="c => c" OptionText="c => c.ToString()" @bind-Value="_color" Disabled="context" data-testid="label-color" />
+            </SaveForm>
+        </div>
+    }
+</section>
+
+@code {
+    private bool _open;
+    private string _name = "";
+    private LabelColor _color = LabelColor.Purple;
+    private Guid? _renaming;
+    private Guid? _focused;
+    private string _renamed = "";
+
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public List<Guid> Selected { get; set; } = null!;
+    [Parameter, EditorRequired] public BoardChange Change { get; set; } = null!;
+
+    /// <summary>Told while a label is being stored.</summary>
+    [Parameter] public EventCallback<bool> OnBusy { get; set; }
+
+    [Inject] private Api Api { get; set; } = null!;
+
+    private void Put(Guid id, bool on)
+    {
+        if (!on)
+        {
+            Selected.Remove(id);
+        }
+        else if (!Selected.Contains(id))
+        {
+            Selected.Add(id);
+        }
+    }
+
+    // New and renamed labels are stored at once. Putting one on the card waits for Save, like every edit of the card.
+    private async Task<Failure?> Create()
+    {
+        LabelDto? created = null;
+        var failure = await Store(async () =>
+        {
+            var result = await Api.Post<LabelDto>($"api/boards/{Board.Id}/labels", new CreateLabelRequest(_name, _color));
+            created = result.Value;
+            return result;
+        });
+        if (created is not null)
+        {
+            Put(created.Id, true);
+        }
+
+        return failure;
+    }
+
+    private void CloseRename() => (_focused, _renaming) = (_renaming, null);
+
+    private Task<Failure?> Rename() =>
+        Store(() => Api.Put($"api/boards/{Board.Id}/labels/{_renaming}", new NameRequest(_renamed)));
+
+    private async Task<Failure?> Store(Func<Task<Result>> send)
+    {
+        await OnBusy.InvokeAsync(true);
+        var failure = await Change(send);
+        await OnBusy.InvokeAsync(false);
+        return failure;
+    }
+}

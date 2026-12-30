@@ -1,0 +1,67 @@
+<Modal @ref="_modal" Label="Archived cards" OnClose="OnClose" Busy="_busy" Class="archive">
+    <div inert="@_busy">
+        <h2>Archived cards</h2>
+        <ErrorMessage Text="@_error" />
+        @if (_cards is not null && _failure is not null)
+        {
+            <ErrorMessage Text="@_failure.Message">
+                <FluentButton OnClick="Load" data-testid="retry">Retry</FluentButton>
+            </ErrorMessage>
+        }
+        @if (_cards is null)
+        {
+            <Loader Failure="_failure" Retry="Load" />
+        }
+        else if (_cards.Count == 0)
+        {
+            <p>No archived cards.</p>
+        }
+        else
+        {
+            <ul class="archived">
+                @foreach (var card in _cards)
+                {
+                    <li @key="card.Id">
+                        <span><strong>@card.Title</strong> <span class="former">from @card.ListName</span></span>
+                        <FluentButton Disabled="_busy" OnClick="() => Restore(card.Id)" aria-label="@($"Restore {card.Title}")" data-testid="restore">Restore</FluentButton>
+                    </li>
+                }
+            </ul>
+        }
+
+        <div class="dialog-buttons">
+            <FluentButton Disabled="_busy" OnClick="() => _modal!.Close()" data-testid="archive-close">Close</FluentButton>
+        </div>
+    </div>
+</Modal>
+
+@code {
+    private Modal? _modal;
+    private List<ArchivedCardDto>? _cards;
+    private Failure? _failure;
+    private string? _error;
+    private bool _busy;
+
+    [Parameter, EditorRequired] public Guid BoardId { get; set; }
+    [Parameter, EditorRequired] public BoardChange Change { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    [Inject] private Api Api { get; set; } = null!;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        _failure = null;
+        var result = await Api.Get<List<ArchivedCardDto>>($"api/boards/{BoardId}/archive");
+        (_cards, _failure) = (result.Value ?? _cards, result.Failure);
+    }
+
+    private async Task Restore(Guid cardId)
+    {
+        (_busy, _error) = (true, null);
+        _error = (await Change(() => Api.Post($"api/boards/{BoardId}/cards/{cardId}/restore")))?.Message;
+        await Load();
+        _busy = false;
+    }
+}

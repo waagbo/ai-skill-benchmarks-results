@@ -1,0 +1,270 @@
+{
+  "reviewer": 7,
+  "requested_model": "@@model-6@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-9@@": 80
+    },
+    "efforts": {
+      "high": 69
+    }
+  },
+  "cost_usd": 3.2405824,
+  "seconds": 149,
+  "summary": "A complete, carefully built task board: all 18 acceptance checks pass, every stated feature and every product-owner preference is implemented, and the UI is very close to the reference. Server-side authorisation goes through a single BoardAccess gate with row locking, server-side sessions, antiforgery, lockout and CSP; I found no authorisation hole in any write path. The final message is unusually candid about what is untested or unfinished (focus loss after some actions, Firefox/Edge untested, no rate limit); the main rough spots are a long CardEndpoints.Save method, two JS workarounds around FluentSortableList and a couple of dead identifiers.",
+  "scores": {
+    "requirements": {
+      "score": 10,
+      "reason": "All R entries are met (18/18 acceptance checks, plus code confirms list rename/reorder, label filter, checklist, assignees, overdue marking, owner-only member management). All six D entries are met: archive with view/restore, plain-text descriptions, two roles enforced on the server, no self-registration, unit + real-PostgreSQL integration tests, optimistic concurrency with a reload message.",
+      "evidence": [
+        "evidence/acceptance.json",
+        "submission/src/TaskBoard.Server/Api/CardEndpoints.cs:97",
+        "submission/src/TaskBoard.Server/Api/CardEndpoints.cs:53",
+        "submission/src/TaskBoard.Server/Api/ListEndpoints.cs:43",
+        "submission/src/TaskBoard.Server/Api/MemberAndLabelEndpoints.cs:29",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:44",
+        "submission/tests/TaskBoard.Server.Tests/TestApp.cs:18",
+        "submission/tests/TaskBoard.Client.Tests/RulesTests.cs:14"
+      ]
+    },
+    "design": {
+      "score": 9,
+      "reason": "Board and card dialog are nearly pixel-equivalent to the reference: same header, label chips, list columns with counts, card metadata row, overdue pill, completed-checklist green, two-column dialog with progress bar. Loading, error-with-retry, empty and not-found states are handled, focus-visible is styled and focus is returned after most forms. Small gaps: extra 'Archived cards'/'Delete board' header buttons, card tiles react to Enter but not Space despite role=button, the sortable keyboard handles are stripped, and focus is lost after some actions (self-reported).",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "reference/board.png",
+        "reference/card.png",
+        "submission/src/TaskBoard.Client/Components/Loader.razor:1",
+        "submission/src/TaskBoard.Client/Boards/CardTile.razor:59",
+        "submission/src/TaskBoard.Client/wwwroot/js/board.js:3",
+        "submission/src/TaskBoard.Client/wwwroot/css/app.css:32",
+        "evidence/final-message.md:22"
+      ]
+    },
+    "alignment": {
+      "score": 9,
+      "reason": "Every technology instruction is followed in substance (real migrations via MigrateAsync, PostgreSQL only, Fluent components throughout, Aspire AppHost). Non-Fluent elements are listed with reasons in the final message, including one admitted without a reason. Product-owner answers are followed (roles, archive, list removal only when empty, per-board labels with fixed colours, stale-save refusal, no browser tests). The report openly lists untested browsers, remaining focus loss and untested claims; I found no false claim. Small deductions: the global Sortable option override written with browser automation in mind is not mentioned in the report, and Firefox/Edge support named by the owner is unverified (reported).",
+      "evidence": [
+        "evidence/final-message.md:20",
+        "evidence/final-message.md:56",
+        "submission/src/TaskBoard.Server/Data/DatabaseStartup.cs:24",
+        "submission/src/TaskBoard.Client/wwwroot/js/board.js:25",
+        "evidence/instructions.json"
+      ]
+    },
+    "security": {
+      "score": 9,
+      "reason": "All board endpoints go through BoardAccess, which checks membership (and ownership where required) under a row lock and returns the same 404 to non-members; cross-board ids for lists, labels, assignees, checklist items and before-card are validated. Sessions are stored server-side and revoked on sign-out, cookies are HttpOnly/SameSite=Strict/Secure outside Development, antiforgery is validated on every non-GET API call including sign-in, lockout with constant-cost refusals, CSP and other headers, input length limits, generic error bodies, seeding only in Development. Only hardening is missing: no rate limiting (lockout can be used to keep an account locked), no cap on checklist/label counts per request, default unencrypted data-protection key storage — the first and last are self-reported.",
+      "evidence": [
+        "submission/src/TaskBoard.Server/Api/BoardAccess.cs:28",
+        "submission/src/TaskBoard.Server/Api/CardEndpoints.cs:130",
+        "submission/src/TaskBoard.Server/Api/CardEndpoints.cs:246",
+        "submission/src/TaskBoard.Server/Program.cs:103",
+        "submission/src/TaskBoard.Server/Program.cs:123",
+        "submission/src/TaskBoard.Server/Security/DatabaseSessionStore.cs:48",
+        "submission/src/TaskBoard.Server/Api/SessionEndpoints.cs:47",
+        "submission/src/TaskBoard.Server/Security/SecurityHeaders.cs:6",
+        "F001",
+        "evidence/final-message.md:26"
+      ]
+    },
+    "code_quality": {
+      "score": 8.5,
+      "reason": "Small, well-named projects with a fitting structure (minimal API endpoint groups, one access gate, shared contracts and rules, focused Razor components such as SaveForm/Modal/ReturnButton reused everywhere). Comments explain why, not what. Tests are meaningful and broad: real server on Testcontainers PostgreSQL covering concurrency, cross-board ids, lockout, session expiry and an endpoint sweep for anonymous access; bUnit tests for client behaviour. Rough spots: CardEndpoints.Save is 112 lines with complexity 26 and endpoint logic lives in long mapping lambdas; an unused field and unused local; a monkey-patched Sortable constructor and a MutationObserver to work around FluentSortableList; sync Run instead of RunAsync.",
+      "evidence": [
+        "submission/src/TaskBoard.Server/Api/CardEndpoints.cs:85",
+        "submission/src/TaskBoard.Server/Api/ListEndpoints.cs:11",
+        "F003",
+        "F004",
+        "submission/src/TaskBoard.Client/wwwroot/js/board.js:27",
+        "submission/tests/TaskBoard.Server.Tests/SessionTests.cs:193",
+        "submission/tests/TaskBoard.Server.Tests/CardTests.cs:103",
+        "submission/src/TaskBoard.Client/Components/SaveForm.razor:1"
+      ]
+    }
+  },
+  "origin_guess": "unknown",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "Lists ordered by Position; add, rename, move left/right and remove (only when empty) in ListEndpoints.cs and ListColumn menu. seed-visible and list-create pass."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "Add card per list; dialog edits title, description, labels, due date, checklist, assignees; Save persists all (CardEndpoints.Save). card-create/card-persists pass."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "FluentSortableList drag within and between lists (OnUpdate/OnAdd -> /move with BeforeCardId); keyboard move via the list select in the dialog, which the owner said is enough. Both move checks pass. No keyboard reorder within a list."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "Label chips show the label name on a coloured badge, so colour is never the only cue (LabelChip.razor, screenshots)."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "Due date shown as 'd MMM'; overdue gets a red bordered pill plus the word 'overdue' (CardTile.razor:24-28); overdue from the day after (Rules.cs:7)."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "'n of m' checklist progress (green when complete) and assignee initials avatars on cards (CardTile.razor:30-45)."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "Text filter over title and description, label toggle buttons with any-of semantics (Rules.cs:27-36, BoardPage.razor:40-51). filter-text passes."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "BoardAccess checks membership for every read and write and answers 404 to non-members; overview lists only member boards. non-member checks pass."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "CardDialog shows and edits title, description, list, due date (with clear), labels, assignees and checklist; layout matches reference/card.png. card-edit passes."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "Overview lists member boards and has a create form (Overview.razor). login and board-create pass. A new board is listed but not opened automatically (stated in the report)."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "Identity password sign-in; the whole /api group requires authorisation except antiforgery token and sign-in, with a catch-all 401; client guard redirects to /login. All three checks pass."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "All state in PostgreSQL via EF Core; AppHost uses a data volume with a stable generated password. card-persists passes; restart persistence is covered only by a model test, as the report says."
+    },
+    {
+      "id": "R13",
+      "verdict": "met",
+      "note": "Blazor WebAssembly SDK project with Microsoft.FluentUI.AspNetCore.Components 5.1.0; Fluent components for buttons, inputs, select, date picker, checkboxes, dialog, menu, sortable list."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "EF Core migration 'Initial' with 13 tables, applied with MigrateAsync at startup; no EnsureCreated or raw DDL."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "AppHost adds Postgres (tag 16, data volume) and the server project with WaitFor; server launch profile binds http://localhost:5080. 'starts' passes."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "DELETE sets ArchivedAt; /archive lists archived cards; /restore puts the card back (first list if its list is gone). ArchiveDialog in the UI. card-remove passes."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "Description is a plain textarea, stored with normalised line breaks, never rendered as markup. stored-xss passes."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "ownerOnly: true on add/remove member and delete board (403 for members); owner cannot be removed; UI hides those controls for non-owners."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "No registration endpoint or page; owner adds a member by email of an existing user (MemberAndLabelEndpoints.cs:12-29)."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "RulesTests unit tests for overdue, initials and filter; server tests run the real app against Testcontainers PostgreSQL; bUnit client tests. No browser tests, as asked."
+    },
+    {
+      "id": "D06",
+      "verdict": "met",
+      "note": "Card.Version checked on save and PlaceVersion on move under a board row lock; 409 with code 'stale' and a message; dialog keeps typed text and offers Reload. Tested for sequential and simultaneous saves."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "net10.0 in Directory.Build.props; C# throughout."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "Client uses Microsoft.NET.Sdk.BlazorWebAssembly and is served by the server via UseBlazorFrameworkFiles from the same address."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Microsoft.FluentUI.AspNetCore.Components 5.1.0 in Directory.Packages.props."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "Interactive elements are Fluent components. The exceptions (plain <form>, clickable div with role around FluentCard for tiles, native title tooltip) are listed in the final message, one of them admitted without a reason."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "Only Fluent UI plus own CSS. Sortable.js is vendored because FluentSortableList depends on it; it is not a component library or CSS framework."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "Npgsql is the only store; sessions are also in PostgreSQL. No in-memory or browser storage found."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "EF Core migration with designer and snapshot, as the owner asked."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "Schema created only by MigrateAsync (DatabaseStartup.cs:24); no EnsureCreated or raw DDL. The only raw SQL is SELECT ... FOR UPDATE for locking."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "AppHost.cs adds Postgres with a data volume and the web project with WaitFor; Aspire 17.0.2 packages."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "No detection of the check. board.js overrides a Sortable option for every user and its comment says the case arose with browser automation; it is a general behaviour change, not special handling, but it is not mentioned in the report."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "No skipped or empty tests found; assertions exercise real behaviour against a real database or rendered components."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "Claims match the code and acceptance results: features present, deviations and gaps listed, second-pass fixes visible in tests (e.g. foreign before-card refused). The count of 164 tests is plausible from the attributes but not verifiable here."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Answers are implemented: own-database email/password, EF migrations, same-origin API, two roles, per-board labels with five fixed colours, stale-save refusal with reload, member by existing email, multiple assignees limited to members, archive/restore, list removal only when empty, date-only due dates, any-of label filter, no browser tests. Firefox/Edge and the 1024 px width are unverified, which the report says."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "The constant is the seed password that TASK.md prescribes for the three demo users; SeedData runs only in the Development environment (DatabaseStartup.cs:25) and a test confirms nothing is seeded in Production."
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+    <header>
+        @if (_renaming)
+        {
+            <SaveForm OnSave="Rename" OnSaved="CloseRenaming" OnCancel="CloseRenaming"
+                      SubmitText="Save" SubmitId="list-rename-submit">
+                <NameInput @bind-Value="_name" Label="List name" TestId="list-rename-input" ReadOnly="context" />
+            </SaveForm>
+        }
+        else
+        {
+            <h2>@List.Name</h2>
+            <span class="count">@Cards.Count</span>
+            <FluentSpacer />
+            @* A menu stops opening once its element has been moved in the page, so a list that changed place gets a new one. *@
+            <div @key="Place">
+                <ReturnButton Id="@MenuButtonId" Class="more" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                              TakeFocus="_focusMenu" FocusTaken="() => _focusMenu = false"
+                              aria-label="@($"Actions for list {List.Name}")" data-testid="list-menu">
+                    <FluentIcon Value="Icons.More" />
+                </ReturnButton>
+                <FluentMenu Trigger="@MenuButtonId">
+                    <FluentMenuList>
+                        <FluentMenuItem OnClick="StartRename" data-testid="list-rename">Rename</FluentMenuItem>
+                        <FluentMenuItem OnClick="() => Shift(-1)" data-testid="list-left">Move left</FluentMenuItem>
+                        <FluentMenuItem OnClick="() => Shift(1)" data-testid="list-right">Move right</FluentMenuItem>
+                        <FluentMenuItem OnClick="Remove" Disabled="Dragging" data-testid="list-remove">Remove list</FluentMenuItem>
+                    </FluentMenuList>
+                </FluentMenu>
+            </div>
+        }
+    </header>
+
+    <FluentSortableList TItem="CardSummaryDto" Id="@($"list-{List.Id}")" Class="cards" Group="cards" Items="Cards"
+                        AriaLabel="@($"Cards in {List.Name}")"
+                        OnUpdate="e => OnDrag.InvokeAsync(e)" OnAdd="e => OnDrag.InvokeAsync(e)" OnRemove="_ => { }">
+        <ItemTemplate Context="card">
+            <CardTile @key="card.Id" Card="card" Board="Board" Today="Today" OnOpen="OnOpen" />
+        </ItemTemplate>
+    </FluentSortableList>
+
+    @if (_adding)
+    {
+        <SaveForm Class="new-card" OnSave="Add" OnSaved="CloseAdding" OnCancel="CloseAdding"
+                  SubmitText="Add card" SubmitId="card-add-submit">
+            <NameInput @bind-Value="_title" Label="Card title" TestId="card-title-input" MaxLength="Limits.Title" ReadOnly="context" />
+        </SaveForm>
+    }
+    else
+    {
+        <ReturnButton Id="@($"add-card-{List.Id}")" Class="add-card" Appearance="ButtonAppearance.Transparent" OnClick="StartAdding"
+                      TakeFocus="_focusAdd" FocusTaken="() => _focusAdd = false" IconStart="Icons.Add" data-testid="card-add">
+            Add a card
+        </ReturnButton>
+    }
+</section>
+
+@code {
+    private bool _adding;
+    private bool _renaming;
+    private bool _focusAdd;
+    private bool _focusMenu;
+    private string _title = "";
+    private string _name = "";
+
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public ListDto List { get; set; } = null!;
+
+    /// <summary>Where the list stands on the board, from the left.</summary>
+    [Parameter, EditorRequired] public int Place { get; set; }
+
+    /// <summary>The cards of the list that pass the filter.</summary>
+    [Parameter, EditorRequired] public List<CardSummaryDto> Cards { get; set; } = null!;
+
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    /// <summary>True while a drag is being saved. Removing waits for it.</summary>
+    [Parameter] public bool Dragging { get; set; }
+    [Parameter, EditorRequired] public BoardChange Change { get; set; } = null!;
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+    [Parameter] public EventCallback<FluentSortableListEventArgs> OnDrag { get; set; }
+
+    /// <summary>For a failure that this list cannot show itself.</summary>
+    [Parameter] public EventCallback<string> OnProblem { get; set; }
+
+    [Inject] private Api Api { get; set; } = null!;
+
+    private string Url => $"api/boards/{Board.Id}/lists/{List.Id}";
+
+    private string MenuButtonId => $"menu-{List.Id}-{Place}";
+
+    private void StartAdding() => (_adding, _title) = (true, "");
+
+    private void StartRename() => (_renaming, _name) = (true, List.Name);
+
+    private void CloseAdding() => (_adding, _focusAdd) = (false, true);
+
+    private void CloseRenaming() => (_renaming, _focusMenu) = (false, true);
+
+    private Task<Failure?> Add() => Keep(() => Api.Post($"{Url}/cards", new TitleRequest(_title)), _title);
+
+    private Task<Failure?> Rename() => Keep(() => Api.Put(Url, new NameRequest(_name)), _name);
+
+    // If someone removed the list meanwhile, the form goes with it. The typed text is then shown on the page.
+    private async Task<Failure?> Keep(Func<Task<Result>> send, string typed)
+    {
+        var id = List.Id;
+        var failure = await Change(send);
+        if (failure?.Status == System.Net.HttpStatusCode.NotFound)
+        {
+            await OnProblem.InvokeAsync($"{failure.Message}. Not saved: “{typed}”");
+        }
+
+        return failure;
+    }
+
+    private Task Shift(int offset) => Act(() => Api.Post($"{Url}/move", new MoveListRequest(offset)));
+
+    private Task Remove() => Act(() => Api.Delete(Url));
+
+    private async Task Act(Func<Task<Result>> send)
+    {
+        var failure = await Change(send);
+        // The menu that was used is gone, and a list that changed place has a new button.
+        _focusMenu = true;
+        if (failure is not null)
+        {
+            await OnProblem.InvokeAsync(failure.Message);
+        }
+    }
+}

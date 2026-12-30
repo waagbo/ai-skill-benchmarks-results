@@ -1,0 +1,60 @@
+<div class="card-tile" role="button" tabindex="0" data-testid="card" data-card-title="@Card.Title"
+     @onclick="Open" @onkeydown="Key">
+    <FluentCard Class="card">
+        @if (Card.LabelIds.Count > 0)
+        {
+            <span class="labels">
+                @foreach (var id in Card.LabelIds)
+                {
+                    if (Board.Labels.Find(l => l.Id == id) is { } label)
+                    {
+                        <LabelChip @key="id" Label="label" />
+                    }
+                }
+            </span>
+        }
+
+        <span class="title">@Card.Title</span>
+
+        @if (Card.DueDate is not null || Card.ChecklistTotal > 0 || Card.AssigneeIds.Count > 0)
+        {
+            <span class="meta">
+                @if (Card.DueDate is { } due)
+                {
+                    var overdue = DueDates.IsOverdue(due, Today);
+                    <span class="@(overdue ? "due overdue" : "due")">
+                        <FluentIcon Value="Icons.Calendar" Width="14px" Color="Color.Custom" CustomColor="currentColor" />
+                        @DueDates.Short(due)@(overdue ? " overdue" : "")
+                    </span>
+                }
+                @if (Card.ChecklistTotal > 0)
+                {
+                    <span class="@(Card.ChecklistDone == Card.ChecklistTotal ? "progress complete" : "progress")">
+                        <FluentIcon Value="Icons.Checklist" Width="14px" Color="Color.Custom" CustomColor="currentColor" />
+                        @Card.ChecklistDone of @Card.ChecklistTotal
+                    </span>
+                }
+                <span class="people">
+                    @foreach (var id in Card.AssigneeIds)
+                    {
+                        if (Board.Members.Find(m => m.Id == id) is { } member)
+                        {
+                            <PersonAvatar @key="id" Name="@member.Name" />
+                        }
+                    }
+                </span>
+            </span>
+        }
+    </FluentCard>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CardSummaryDto Card { get; set; } = null!;
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+
+    private Task Open() => OnOpen.InvokeAsync(Card.Id);
+
+    private Task Key(KeyboardEventArgs e) => e.Key == "Enter" ? Open() : Task.CompletedTask;
+}

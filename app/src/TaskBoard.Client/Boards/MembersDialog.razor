@@ -1,0 +1,65 @@
+<Modal @ref="_modal" Label="Members" OnClose="OnClose" Busy="_busy" Class="members">
+    <div inert="@_busy">
+        <h2>Members</h2>
+        <ul class="people-list">
+            @foreach (var member in Board.Members)
+            {
+                <li @key="member.Id" data-testid="member">
+                    <PersonAvatar Name="@member.Name" />
+                    <span>@member.Name</span>
+                    @if (member.IsOwner)
+                    {
+                        <FluentBadge Class="owner">Owner</FluentBadge>
+                    }
+                    else if (Board.IsOwner)
+                    {
+                        <FluentButton Disabled="_busy" OnClick="() => Remove(member.Id)" aria-label="@($"Remove {member.Name}")" data-testid="member-remove">Remove</FluentButton>
+                    }
+                </li>
+            }
+        </ul>
+        <ErrorMessage Text="@_error" />
+
+        @if (Board.IsOwner)
+        {
+            <SaveForm OnSave="Add" OnSaved="() => _email = string.Empty" SubmitText="Add member" SubmitId="member-add">
+                <FluentTextInput @bind-Value="_email" Label="Email of an existing user" TextInputType="TextInputType.Email"
+                                 Immediate="true" ImmediateDelay="0" ReadOnly="context" data-testid="member-email" />
+            </SaveForm>
+        }
+
+        <div class="dialog-buttons">
+            <FluentButton Disabled="_busy" OnClick="() => _modal!.Close()" data-testid="members-close">Close</FluentButton>
+        </div>
+    </div>
+</Modal>
+
+@code {
+    private Modal? _modal;
+    private bool _busy;
+    private string _email = "";
+    private string? _error;
+
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public BoardChange Change { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    [Inject] private Api Api { get; set; } = null!;
+
+    private async Task<Failure?> Add()
+    {
+        (_busy, _error) = (true, null);
+        StateHasChanged();
+        var failure = await Change(() => Api.Post($"api/boards/{Board.Id}/members", new AddMemberRequest(_email)));
+        _busy = false;
+        StateHasChanged();
+        return failure;
+    }
+
+    private async Task Remove(Guid userId)
+    {
+        (_busy, _error) = (true, null);
+        _error = (await Change(() => Api.Delete($"api/boards/{Board.Id}/members/{userId}")))?.Message;
+        _busy = false;
+    }
+}

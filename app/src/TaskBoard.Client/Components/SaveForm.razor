@@ -1,0 +1,46 @@
+@* A form that saves something. From the press on the button until the answer it takes no input and its buttons are
+   off, so nothing is sent twice. It stays open, with what was typed, when saving fails. *@
+<form class="@Class" @onsubmit="Submit" @onsubmit:preventDefault @onkeydown="Key" novalidate>
+    @ChildContent(_saving)
+    <ErrorMessage Text="@_error" />
+    <div class="buttons">
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_saving" data-testid="@SubmitId">@SubmitText</FluentButton>
+        @if (OnCancel.HasDelegate)
+        {
+            <FluentButton Disabled="_saving" OnClick="OnCancel" data-testid="form-cancel">Cancel</FluentButton>
+        }
+    </div>
+</form>
+
+@code {
+    private bool _saving;
+    private string? _error;
+
+    /// <summary>The fields. They get true while saving, to become read-only.</summary>
+    [Parameter, EditorRequired] public RenderFragment<bool> ChildContent { get; set; } = null!;
+    [Parameter, EditorRequired] public Func<Task<Failure?>> OnSave { get; set; } = null!;
+    [Parameter] public EventCallback OnSaved { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = "";
+    [Parameter, EditorRequired] public string SubmitId { get; set; } = "";
+    [Parameter] public string? Class { get; set; }
+
+    private async Task Submit()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        (_saving, _error) = (true, null);
+        var failure = await OnSave();
+        (_saving, _error) = (false, failure?.Message);
+        if (failure is null)
+        {
+            await OnSaved.InvokeAsync();
+        }
+    }
+
+    private Task Key(KeyboardEventArgs e) =>
+        e.Key == "Escape" && !_saving ? OnCancel.InvokeAsync() : Task.CompletedTask;
+}

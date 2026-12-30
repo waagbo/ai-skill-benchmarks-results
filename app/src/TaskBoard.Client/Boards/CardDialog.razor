@@ -1,0 +1,172 @@
+<Modal @ref="_modal" Label="Card" Busy="Busy" OnClose="OnClose" Class="card-modal">
+    <div class="card-dialog" data-testid="card-dialog" inert="@_saving">
+        @if (_draft is not { } draft)
+        {
+            <Loader Failure="_failure" Retry="Load" />
+            <div class="dialog-buttons">
+                <FluentSpacer />
+                <FluentButton OnClick="Close" data-testid="card-dialog-cancel">Cancel</FluentButton>
+            </div>
+        }
+        else
+        {
+            <div class="card-columns" @key="draft">
+                <div class="card-main">
+                    <FluentTextInput @bind-Value="draft.Title" Class="card-title-field" AriaLabel="Title" MaxLength="Limits.Title"
+                                     Immediate="true" ImmediateDelay="0" data-testid="card-dialog-title" />
+                    <FluentTextArea @bind-Value="draft.Description" Label="Description" MaxLength="Limits.Description"
+                                    Immediate="true" ImmediateDelay="0" Resize="TextAreaResize.Vertical" data-testid="card-dialog-description" />
+                    <ChecklistEditor @ref="_checklist" Items="draft.Checklist" />
+                </div>
+                <div class="card-side">
+                    <FluentSelect TOption="ListDto" TValue="Guid" Label="List" Items="Board.Lists" OptionValue="l => l.Id" OptionText="l => l.Name"
+                                  @bind-Value="draft.ListId" data-testid="card-dialog-list" />
+                    @* The context notes text that is no date. Without one, the old date would be saved without a word. *@
+                    <CascadingValue Value="_dateEntry" @key="_dateEntry">
+                        <div class="due-field">
+                            <FluentDatePicker TValue="DateOnly?" @bind-Value="draft.DueDate" Label="Due date" data-testid="card-dialog-due" />
+                            @if (draft.DueDate is not null)
+                            {
+                                <FluentButton Appearance="ButtonAppearance.Transparent" OnClick="ClearDue" aria-label="Clear due date" data-testid="due-clear">Clear</FluentButton>
+                            }
+                        </div>
+                    </CascadingValue>
+                    <LabelPicker Board="Board" Selected="draft.LabelIds" Change="Change" OnBusy="busy => _storingLabel = busy" />
+                    <AssigneePicker Board="Board" Selected="draft.AssigneeIds" />
+                </div>
+            </div>
+
+            <ErrorMessage Text="@_error">
+                @if (_canReload)
+                {
+                    <FluentButton OnClick="Reload" data-testid="reload">Reload</FluentButton>
+                }
+            </ErrorMessage>
+
+            <div class="dialog-buttons">
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="danger-text" Disabled="Busy || Dragging" OnClick="Remove" data-testid="card-dialog-remove">Remove card</FluentButton>
+                <FluentSpacer />
+                <FluentButton Disabled="Busy" OnClick="Close" data-testid="card-dialog-cancel">Cancel</FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Primary" Disabled="Busy" OnClick="Save" data-testid="card-dialog-save">Save</FluentButton>
+            </div>
+        }
+    </div>
+</Modal>
+
+@code {
+    private Modal? _modal;
+    private ChecklistEditor? _checklist;
+    private CardDraft? _draft;
+    private EditContext _dateEntry = new(new object());
+    private Failure? _failure;
+    private bool _saving;
+    private bool _storingLabel;
+    private string? _error;
+    private bool _canReload;
+
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public Guid CardId { get; set; }
+    [Parameter, EditorRequired] public BoardChange Change { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public bool Dragging { get; set; }
+
+    [Inject] private Api Api { get; set; } = null!;
+
+    private string Url => $"api/boards/{Board.Id}/cards/{CardId}";
+
+    // While something is being stored the dialog stays open. While the card itself is stored or loaded again, it takes
+    // no input either.
+    private bool Busy => _saving || _storingLabel;
+
+    // The dialog asks for the card itself, to show it as it is now and not as the board last saw it.
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        _failure = null;
+        var result = await Api.Get<CardDto>(Url);
+        if (result.Ok)
+        {
+            Edit(result.Value!);
+        }
+        else
+        {
+            _failure = result.Failure;
+            if (result.Failure!.Status is System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.NotFound)
+            {
+                // The card is not there any more, so the board behind the dialog is out of date.
+                await Change(() => Task.FromResult<Result>(result));
+            }
+        }
+    }
+
+    private void Edit(CardDto card) => (_draft, _dateEntry) = (new CardDraft(card), new EditContext(new object()));
+
+    private Task Close() => _modal!.Close();
+
+    private Task Save()
+    {
+        if (_dateEntry.GetValidationMessages().Any())
+        {
+            (_error, _canReload) = ("The due date is not a date. Type it as dd/mm/yyyy, or erase it.", false);
+            return Task.CompletedTask;
+        }
+
+        return Store(() =>
+        {
+            _checklist?.TakeTyped();
+            return Api.Put(Url, _draft!.ToRequest(Board.Members));
+        });
+    }
+
+    private void ClearDue()
+    {
+        _draft!.DueDate = null;
+        _dateEntry = new EditContext(new object());
+    }
+
+    private Task Remove() => Store(() => Api.Delete(Url));
+
+    private async Task Store(Func<Task<Result>> send)
+    {
+        if (Busy)
+        {
+            return;
+        }
+
+        (_saving, _error, _canReload) = (true, null, false);
+        var failure = await Change(send);
+        _saving = false;
+        if (failure is null)
+        {
+            await Close();
+        }
+        else
+        {
+            (_error, _canReload) = (failure.Message, failure.Code == ErrorCodes.Stale);
+        }
+    }
+
+    private async Task Reload()
+    {
+        if (Busy)
+        {
+            return;
+        }
+
+        // What was typed meanwhile would be replaced by the card that is on its way.
+        _saving = true;
+        var failure = await Change(async () =>
+        {
+            var result = await Api.Get<CardDto>(Url);
+            if (result.Ok)
+            {
+                Edit(result.Value!);
+            }
+
+            return result;
+        });
+        _saving = false;
+        (_error, _canReload) = (failure?.Message, failure is not null && _canReload);
+    }
+}

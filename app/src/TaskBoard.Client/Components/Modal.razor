@@ -1,0 +1,38 @@
+@* A dialog over the page. Escape closes it, unless it is busy saving. A click outside does nothing. *@
+<FluentDialog @ref="_dialog" Modal="true" PreventDismissOnEscape="Busy" OnStateChange="StateChanged" Class="@Class" aria-label="@Label" data-busy="@(Busy ? "true" : null)">
+    <FluentDialogBody>
+        @ChildContent
+    </FluentDialogBody>
+</FluentDialog>
+
+@code {
+    private FluentDialog? _dialog;
+
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _dialog is not null)
+        {
+            await _dialog.ShowAsync();
+        }
+    }
+
+    /// <summary>Closes the dialog. The browser then puts the focus back where it was.</summary>
+    public async Task Close()
+    {
+        if (_dialog is not null)
+        {
+            await _dialog.HideAsync();
+        }
+
+        await OnClose.InvokeAsync();
+    }
+
+    private Task StateChanged(DialogEventArgs e) =>
+        e.State == DialogState.Closed ? OnClose.InvokeAsync() : Task.CompletedTask;
+}

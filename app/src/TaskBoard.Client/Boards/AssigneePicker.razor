@@ -1,0 +1,48 @@
+<section class="field">
+    <h3>Assigned to</h3>
+    <ul class="people-list">
+        @foreach (var id in Selected)
+        {
+            if (Board.Members.Find(m => m.Id == id) is { } member)
+            {
+                <li @key="id">
+                    <PersonAvatar Name="@member.Name" />
+                    <span>@member.Name</span>
+                </li>
+            }
+        }
+    </ul>
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="add-link" OnClick="() => _open = !_open"
+                  aria-expanded="@(_open ? "true" : "false")" IconStart="Icons.Add" data-testid="member-picker">
+        Assign a member
+    </FluentButton>
+    @if (_open)
+    {
+        <div class="picker">
+            @foreach (var member in Board.Members)
+            {
+                <FluentCheckbox @key="member.Id" Value="Selected.Contains(member.Id)" ValueChanged="(bool on) => Put(member.Id, on)"
+                                Label="@member.Name" data-testid="member-choice" />
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private bool _open;
+
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public List<Guid> Selected { get; set; } = null!;
+
+    private void Put(Guid id, bool on)
+    {
+        if (!on)
+        {
+            Selected.Remove(id);
+        }
+        else if (!Selected.Contains(id))
+        {
+            Selected.Add(id);
+        }
+    }
+}

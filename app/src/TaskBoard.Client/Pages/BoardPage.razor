@@ -1,0 +1,317 @@
+@page "/boards/{BoardId:guid}"
+
+<PageTitle>@(_board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (_board is not { } board)
+{
+    <div class="page">
+        @if (_failure?.Status == System.Net.HttpStatusCode.NotFound)
+        {
+            <h1 tabindex="-1">Board not found</h1>
+            <p><FluentButton OnClick="ToOverview">Go to your boards</FluentButton></p>
+        }
+        else
+        {
+            <Loader Failure="_failure" Retry="Load" />
+        }
+    </div>
+}
+else
+{
+    var today = DateOnly.FromDateTime(Clock.GetLocalNow().DateTime);
+    <div class="board-header">
+        <h1 tabindex="-1" data-testid="board-title">@board.Name</h1>
+        <span class="people">
+            @foreach (var member in board.Members)
+            {
+                <PersonAvatar @key="member.Id" Name="@member.Name" />
+            }
+        </span>
+        <FluentButton OnClick="() => _showMembers = true" IconStart="Icons.Person" data-testid="members">
+            Members
+        </FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="() => _showArchive = true" data-testid="archive-open">Archived cards</FluentButton>
+        @if (board.IsOwner)
+        {
+            <FluentButton Appearance="ButtonAppearance.Subtle" Disabled="_dragging > 0" OnClick="() => (_confirmDelete, _deleteError) = (true, null)" data-testid="board-delete">Delete board</FluentButton>
+        }
+        <FluentSpacer />
+        <div class="filters">
+            <div class="label-filters" role="group" aria-label="Filter by label">
+                @foreach (var label in board.Labels)
+                {
+                    var selected = _filterLabels.Contains(label.Id);
+                    <FluentToggleButton @key="label.Id" Class="@($"label label-{label.Color.ToString().ToLowerInvariant()}")" Pressed="selected"
+                                        aria-pressed="@(selected ? "true" : "false")" OnClick="() => Toggle(label.Id)" data-testid="label-filter">@label.Name</FluentToggleButton>
+                }
+            </div>
+            <FluentTextInput @bind-Value="_filterText" Class="filter-text" Immediate="true" ImmediateDelay="0" Placeholder="Filter cards"
+                             AriaLabel="Filter cards" TextInputType="TextInputType.Search" data-testid="filter-text">
+                <StartTemplate><FluentIcon Value="Icons.Search" /></StartTemplate>
+            </FluentTextInput>
+        </div>
+    </div>
+
+    <ErrorMessage Text="@(_gone ? "Board not found" : _error)">
+        @if (_gone)
+        {
+            <FluentButton OnClick="ToOverview">Go to your boards</FluentButton>
+        }
+        else if (_stale)
+        {
+            <FluentButton OnClick="Reload" data-testid="reload">Reload</FluentButton>
+        }
+    </ErrorMessage>
+
+    <div class="lists">
+        @foreach (var list in board.Lists)
+        {
+            <ListColumn @key="list.Id" Board="board" List="list" Place="board.Lists.IndexOf(list)" Dragging="_dragging > 0" Cards="Shown(list)" Today="today" Change="Change"
+                        OnOpen="id => _openCard = id" OnDrag="Drag" OnProblem="Report" />
+        }
+        <div class="add-list">
+            @if (_addingList)
+            {
+                <SaveForm OnSave="AddList" OnSaved="CloseAddingList" OnCancel="CloseAddingList"
+                          SubmitText="Add list" SubmitId="list-add-submit">
+                    <NameInput @bind-Value="_listName" Label="List name" TestId="list-name-input" ReadOnly="context" />
+                </SaveForm>
+            }
+            else
+            {
+                <ReturnButton Id="add-list" Appearance="ButtonAppearance.Transparent" OnClick="() => (_addingList, _listName) = (true, string.Empty)"
+                              TakeFocus="_focusAddList" FocusTaken="() => _focusAddList = false" IconStart="Icons.Add" data-testid="list-add">
+                    Add a list
+                </ReturnButton>
+            }
+        </div>
+    </div>
+
+    @if (_openCard is { } cardId)
+    {
+        <CardDialog @key="cardId" Board="board" CardId="cardId" Dragging="_dragging > 0" Change="Change" OnClose="() => _openCard = null" />
+    }
+    @if (_showMembers)
+    {
+        <MembersDialog Board="board" Change="Change" OnClose="() => _showMembers = false" />
+    }
+    @if (_showArchive)
+    {
+        <ArchiveDialog BoardId="BoardId" Change="Change" OnClose="() => _showArchive = false" />
+    }
+    @if (_confirmDelete)
+    {
+        <Modal @ref="_confirm" Label="Delete board" OnClose="() => _confirmDelete = false" Busy="_deleting">
+            <h2>Delete “@board.Name”?</h2>
+            <p>The board disappears for everyone, and the application offers no way to restore it.</p>
+            <ErrorMessage Text="@_deleteError" />
+            <div class="dialog-buttons">
+                <FluentButton Disabled="_deleting" OnClick="() => _confirm!.Close()" data-testid="board-delete-cancel">Cancel</FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Primary" Class="danger" Disabled="_deleting" OnClick="Delete" data-testid="board-delete-confirm">Delete board</FluentButton>
+            </div>
+        </Modal>
+    }
+}
+
+@code {
+    [Parameter] public Guid BoardId { get; set; }
+
+    [Inject] private Api Api { get; set; } = null!;
+    [Inject] private TimeProvider Clock { get; set; } = null!;
+    [Inject] private NavigationManager Navigation { get; set; } = null!;
+
+    private readonly SemaphoreSlim _moves = new(1, 1);
+    private readonly List<Drop> _drops = [];
+    private readonly HashSet<Guid> _filterLabels = [];
+    private Guid _loaded;
+    private int _loads;
+    private int _dragging;
+    // The board as the server last sent it, and the board as shown: with the drags that are not yet stored.
+    private BoardDto? _stored;
+    private BoardDto? _board;
+    private Failure? _failure;
+    private bool _gone;
+    private string? _error;
+    private bool _stale;
+    private string _filterText = "";
+    private Guid? _openCard;
+    private bool _showMembers;
+    private bool _showArchive;
+    private bool _addingList;
+    private bool _focusAddList;
+    private Modal? _confirm;
+    private string _listName = "";
+    private bool _confirmDelete;
+    private bool _deleting;
+    private string? _deleteError;
+
+    private string Url => $"api/boards/{BoardId}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded != BoardId)
+        {
+            _loaded = BoardId;
+            (_stored, _board, _openCard, _error, _gone, _filterText) = (null, null, null, null, false, "");
+            _drops.Clear();
+            _filterLabels.Clear();
+            await Load();
+        }
+    }
+
+    /// <summary>Loads the board. What is on the screen stays when that fails, so that nothing typed is lost.</summary>
+    private async Task Load()
+    {
+        _failure = null;
+        var load = ++_loads;
+        var result = await Api.Get<BoardDto>(Url);
+        // An answer that was asked for before another one is older, whenever it arrives.
+        if (load != _loads)
+        {
+            return;
+        }
+
+        if (result.Ok)
+        {
+            (_stored, _gone) = (result.Value, false);
+            ShowDrops();
+        }
+        else
+        {
+            _failure = result.Failure;
+            _gone = result.Failure!.Status == System.Net.HttpStatusCode.NotFound;
+        }
+    }
+
+    private Task Reload()
+    {
+        (_error, _stale) = (null, false);
+        return Refresh();
+    }
+
+    // Loads the board again. If that fails, the screen says that it may be out of date and offers to try again.
+    private async Task Refresh()
+    {
+        await Load();
+        if (_failure is not null && !_gone)
+        {
+            (_error, _stale) = (_failure.Message, true);
+        }
+    }
+
+    private async Task<Failure?> Change(Func<Task<Result>> send)
+    {
+        (_error, _stale) = (null, false);
+        var result = await send();
+        // A failed change has its own message where it was made, so only a successful one reports a failed load.
+        await (result.Ok ? Refresh() : Load());
+        StateHasChanged();
+        return result.Failure;
+    }
+
+    private void Report(string problem) => _error = problem;
+
+    private void ToOverview() => Navigation.NavigateTo("");
+
+    private void CloseAddingList() => (_addingList, _focusAddList) = (false, true);
+
+    private Task<Failure?> AddList() => Change(() => Api.Post($"{Url}/lists", new NameRequest(_listName)));
+
+    private void Toggle(Guid labelId)
+    {
+        if (!_filterLabels.Remove(labelId))
+        {
+            _filterLabels.Add(labelId);
+        }
+    }
+
+    private List<CardSummaryDto> Shown(ListDto list) =>
+        [.. list.Cards.Where(c => CardFilter.Matches(c, _filterText, _filterLabels))];
+
+    private async Task Delete()
+    {
+        (_deleting, _deleteError) = (true, null);
+        var result = await Api.Delete(Url);
+        _deleting = false;
+        if (result.Ok)
+        {
+            ToOverview();
+        }
+        else
+        {
+            _deleteError = result.Failure!.Message;
+            await Load();
+        }
+    }
+
+    // The list reports places among the cards it shows. The server is told which card to land before.
+    private Task Drag(FluentSortableListEventArgs e)
+    {
+        var from = _board!.Lists.Find(l => $"list-{l.Id}" == e.FromListId);
+        var to = _board.Lists.Find(l => $"list-{l.Id}" == e.ToListId);
+        if (from is null || to is null || Shown(from).ElementAtOrDefault(e.OldIndex) is not { } card)
+        {
+            return Task.CompletedTask;
+        }
+
+        var before = Shown(to).Where(c => c.Id != card.Id).ElementAtOrDefault(e.NewIndex)?.Id;
+        return from.Id == to.Id && Shown(from).IndexOf(card) == e.NewIndex
+            ? Task.CompletedTask
+            : Move(card, to.Id, before);
+    }
+
+    // A drag shows its result before the answer, and is taken back if it fails. Drags are sent one at a time.
+    private async Task Move(CardSummaryDto card, Guid listId, Guid? before)
+    {
+        var drop = new Drop(card.Id, listId, before, card.PlaceVersion);
+        _drops.Add(drop);
+        ShowDrops();
+        (_error, _stale) = (null, false);
+        _dragging++;
+        StateHasChanged();
+
+        await _moves.WaitAsync();
+        try
+        {
+            // Not there any more when an earlier drag of the same card failed.
+            if (!_drops.Contains(drop))
+            {
+                return;
+            }
+
+            var result = await Api.Post($"{Url}/cards/{card.Id}/move", new MoveCardRequest(listId, before, card.PlaceVersion));
+            // Another board was opened meanwhile.
+            if (!_drops.Contains(drop))
+            {
+                return;
+            }
+
+            if (result.Ok)
+            {
+                _drops.Remove(drop);
+                _stored = drop.ApplyTo(_stored!);
+                await Refresh();
+            }
+            else
+            {
+                // A later drag of this card started from a place that it never reached.
+                _drops.RemoveAll(d => d.CardId == drop.CardId);
+                ShowDrops();
+                _error = $"The card was not moved. {result.Failure!.Message}";
+                _stale = result.Failure.Code == ErrorCodes.Stale;
+                if (!_stale)
+                {
+                    await Load();
+                }
+            }
+        }
+        finally
+        {
+            _moves.Release();
+            _dragging--;
+            StateHasChanged();
+        }
+    }
+
+    private void ShowDrops() => _board = _drops.Aggregate(_stored!, (board, drop) => drop.ApplyTo(board));
+}

@@ -1,0 +1,127 @@
+<section class="checklist" aria-label="Checklist">
+    <header>
+        <h3>Checklist</h3>
+        @if (Items.Count > 0)
+        {
+            <FluentSpacer />
+            <span>@Done of @Items.Count</span>
+        }
+    </header>
+    @if (Items.Count > 0)
+    {
+        <FluentProgressBar Min="0" Max="Items.Count" Value="Done" aria-label="Checklist progress" />
+    }
+    <ul>
+        @foreach (var item in Items)
+        {
+            <li @key="item" data-testid="item">
+                <FluentCheckbox @bind-Value="item.Done" AriaLabel="@item.Text" />
+                @if (_renaming == item)
+                {
+                    <div class="grow" @onkeydown="RenameKey">
+                        <NameInput @bind-Value="_renamed" Label="Item text" TestId="item-rename" MaxLength="Limits.Title" />
+                    </div>
+                    <FluentButton OnClick="CloseRename">Done</FluentButton>
+                }
+                else
+                {
+                    <ReturnButton Id="@($"item-{item.Key}")" Appearance="ButtonAppearance.Transparent" Class="@(item.Done ? "item-text done" : "item-text")"
+                                  TakeFocus="_focused == item" FocusTaken="() => _focused = null"
+                                  title="Rename" OnClick="() => StartRename(item)" data-testid="item-text">@item.Text</ReturnButton>
+                }
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="item-remove" IconOnly="true"
+                              aria-label="@($"Remove item {item.Text}")" OnClick="() => Remove(item)" data-testid="item-remove">
+                    <FluentIcon Value="Icons.Close" />
+                </FluentButton>
+            </li>
+        }
+    </ul>
+    @if (_adding)
+    {
+        <div class="item-add" @onkeydown="AddKey">
+            <NameInput @ref="_input" @bind-Value="_new" Label="New item" TestId="item-new" MaxLength="Limits.Title" />
+            <FluentButton OnClick="Add">Add</FluentButton>
+        </div>
+    }
+    else
+    {
+        <FluentButton Appearance="ButtonAppearance.Transparent" Class="add-link" OnClick="() => _adding = true" IconStart="Icons.Add" data-testid="item-add">
+            Add an item
+        </FluentButton>
+    }
+</section>
+
+@code {
+    private NameInput? _input;
+    private bool _adding;
+    private string _new = "";
+    private CardDraft.Item? _renaming;
+    private string _renamed = "";
+    private CardDraft.Item? _focused;
+
+    [Parameter, EditorRequired] public List<CardDraft.Item> Items { get; set; } = null!;
+
+    private int Done => Items.Count(i => i.Done);
+
+    /// <summary>Takes in what is typed but not yet confirmed, so that Save does not lose it.</summary>
+    public void TakeTyped()
+    {
+        FinishRename();
+        Add();
+    }
+
+    private void Add()
+    {
+        if (!string.IsNullOrWhiteSpace(_new))
+        {
+            Items.Add(new CardDraft.Item { Text = _new.Trim() });
+            _new = "";
+        }
+    }
+
+    private void Remove(CardDraft.Item item)
+    {
+        Items.Remove(item);
+        _renaming = _renaming == item ? null : _renaming;
+    }
+
+    private void StartRename(CardDraft.Item item)
+    {
+        FinishRename();
+        (_renaming, _renamed) = (item, item.Text);
+    }
+
+    private void FinishRename()
+    {
+        // A blank text leaves the item as it was.
+        if (_renaming is not null && !string.IsNullOrWhiteSpace(_renamed))
+        {
+            _renaming.Text = _renamed.Trim();
+        }
+
+        _renaming = null;
+    }
+
+    // Ends the rename where the person asked for it, so the focus goes back to the item.
+    private void CloseRename()
+    {
+        _focused = _renaming;
+        FinishRename();
+    }
+
+    private void RenameKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            CloseRename();
+        }
+    }
+
+    private void AddKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            Add();
+        }
+    }
+}

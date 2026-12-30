@@ -1,0 +1,87 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+
+@if (Session.User is { } user)
+{
+    <header class="top-bar">
+        <FluentButton Class="brand" Appearance="ButtonAppearance.Transparent" OnClick="@(() => Navigation.NavigateTo(""))">
+            <FluentIcon Value="Icons.Board" Color="Color.Custom" CustomColor="currentColor" />
+            <span>Task board</span>
+        </FluentButton>
+        <FluentSpacer />
+        <PersonAvatar Name="@user.Name" Ring="true" />
+        <FluentButton Class="sign-out" Appearance="ButtonAppearance.Transparent" Disabled="_signingOut" OnClick="SignOut" data-testid="logout">Sign out</FluentButton>
+    </header>
+    <ErrorMessage Text="@_signOutError" />
+}
+
+<main>
+    @if (!Session.Known)
+    {
+        <Loader Failure="_failure" Retry="Load" />
+    }
+    else if (Session.User is not null || OnSignInPage)
+    {
+        @Body
+    }
+</main>
+
+@code {
+    private Failure? _failure;
+    private bool _signingOut;
+    private string? _signOutError;
+
+    [Inject] private Session Session { get; set; } = null!;
+    [Inject] private Api Api { get; set; } = null!;
+    [Inject] private NavigationManager Navigation { get; set; } = null!;
+
+    private bool OnSignInPage => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0] == "login";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += SessionChanged;
+        Api.SessionEnded += Session.End;
+        if (!Session.Known)
+        {
+            await Load();
+        }
+    }
+
+    protected override void OnParametersSet() => Guard();
+
+    public void Dispose()
+    {
+        Session.Changed -= SessionChanged;
+        Api.SessionEnded -= Session.End;
+    }
+
+    private async Task Load()
+    {
+        _failure = null;
+        _failure = await Session.Load();
+    }
+
+    private void SessionChanged()
+    {
+        Guard();
+        StateHasChanged();
+    }
+
+    // Without a session there is only the sign-in page, and with one there is no use for it.
+    private void Guard()
+    {
+        if (!Session.Known || (Session.User is null) == OnSignInPage)
+        {
+            return;
+        }
+
+        Navigation.NavigateTo(Session.User is null ? "login" : "", replace: true);
+    }
+
+    private async Task SignOut()
+    {
+        _signingOut = true;
+        _signOutError = (await Session.SignOut())?.Message;
+        _signingOut = false;
+    }
+}
