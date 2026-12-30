@@ -1,0 +1,88 @@
+<div class="card-wrap" draggable="true" data-card-id="@Card.Id">
+    <FluentCard Class="card" role="button" tabindex="0" data-testid="card" data-card-title="@Card.Title"
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
+                @onclick="() => OnOpen.InvokeAsync()" @onkeydown="OnKeyDownAsync">
+        @if (Card.LabelIds.Count > 0)
+        {
+            <div class="chips">
+                @foreach (var label in Board.Labels.Where(l => Card.LabelIds.Contains(l.Id)))
+                {
+                    <LabelChip @key="label.Id" Label="label" />
+                }
+            </div>
+        }
+        <div class="card-title">@Card.Title</div>
+        @if (Card.DueDate is not null || Card.Checklist.Count > 0 || Card.AssigneeIds.Count > 0)
+        {
+            <div class="card-meta">
+                @if (Card.DueDate is { } due)
+                {
+                    var overdue = due < Today;
+                    <span class="meta due @(overdue ? "overdue" : "")" title="Due @due.ToString("d MMMM yyyy")">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CalendarLtr())" Color="Color.Custom" CustomColor="currentColor" />
+                        <span>@Formatting.ShortDate(due, Today)@(overdue ? " overdue" : "")</span>
+                    </span>
+                }
+                @if (Card.Checklist.Count > 0)
+                {
+                    var done = Card.Checklist.Count(i => i.Done);
+                    <span class="meta @(done == Card.Checklist.Count ? "complete" : "")" title="Checklist">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+                        <span>@done of @Card.Checklist.Count</span>
+                    </span>
+                }
+                <span class="avatars">
+                    @foreach (var member in Board.Members.Where(m => Card.AssigneeIds.Contains(m.Id)))
+                    {
+                        <Avatar @key="member.Id" User="member" Class="small" />
+                    }
+                </span>
+            </div>
+        }
+    </FluentCard>
+    <FluentButton Id="@MenuId" Class="card-menu" Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" IconOnly="true"
+                  IconStart="@(new Icons.Regular.Size16.ArrowSort())" Title="Move card" aria-label="@($"Move card {Card.Title}")" />
+    <FluentMenu Trigger="@MenuId">
+        <FluentMenuList>
+            <FluentMenuItem Disabled="@(Index == 0)" OnClick="() => OnStep.InvokeAsync(-1)">Move up</FluentMenuItem>
+            <FluentMenuItem Disabled="@(Index == List.Cards.Count - 1)" OnClick="() => OnStep.InvokeAsync(1)">Move down</FluentMenuItem>
+            @foreach (var other in Board.Lists.Where(l => l.Id != List.Id))
+            {
+                <FluentMenuItem @key="other.Id" OnClick="() => OnMoveToList.InvokeAsync(other.Id)">Move to @other.Name</FluentMenuItem>
+            }
+        </FluentMenuList>
+    </FluentMenu>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public ListDto List { get; set; } = null!;
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+    [Parameter] public EventCallback OnOpen { get; set; }
+    /// <summary>One place up (-1) or down (1) within the list.</summary>
+    [Parameter] public EventCallback<int> OnStep { get; set; }
+    [Parameter] public EventCallback<Guid> OnMoveToList { get; set; }
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+    private string MenuId => $"card-menu-{Card.Id}";
+    private int Index => List.Cards.Select(c => c.Id).ToList().IndexOf(Card.Id);
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (!e.AltKey)
+        {
+            if (e.Key is "Enter" or " ")
+                await OnOpen.InvokeAsync();
+            return;
+        }
+        var listIndex = Board.Lists.Select(l => l.Id).ToList().IndexOf(List.Id);
+        if (e.Key == "ArrowUp" && Index > 0)
+            await OnStep.InvokeAsync(-1);
+        else if (e.Key == "ArrowDown" && Index < List.Cards.Count - 1)
+            await OnStep.InvokeAsync(1);
+        else if (e.Key == "ArrowLeft" && listIndex > 0)
+            await OnMoveToList.InvokeAsync(Board.Lists[listIndex - 1].Id);
+        else if (e.Key == "ArrowRight" && listIndex < Board.Lists.Count - 1)
+            await OnMoveToList.InvokeAsync(Board.Lists[listIndex + 1].Id);
+    }
+}

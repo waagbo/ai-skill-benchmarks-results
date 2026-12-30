@@ -1,0 +1,88 @@
+@inherits FluentDialogInstance
+@inject Api Api
+
+<div class="members">
+    <h2>Members</h2>
+    @if (board is null)
+    {
+        <FluentSpinner />
+    }
+    else
+    {
+        var isOwner = board.OwnerId == Api.User?.Id;
+        <ul>
+            @foreach (var member in board.Members)
+            {
+                <li @key="member.Id">
+                    <Avatar User="member" />
+                    <span class="grow">@member.Name<br /><small>@member.Email</small></span>
+                    @if (member.Id == board.OwnerId)
+                    {
+                        <small>Owner</small>
+                    }
+                    else if (isOwner)
+                    {
+                        <FluentButton OnClick="() => RemoveAsync(member.Id)"
+                                      aria-label="@($"Remove {member.Name}")">Remove</FluentButton>
+                    }
+                </li>
+            }
+        </ul>
+        @if (isOwner)
+        {
+            <form class="row" @onsubmit="AddAsync" @onsubmit:preventDefault>
+                <FluentTextInput @bind-Value="email" Immediate="true" AriaLabel="Email of the new member" Placeholder="Email address"
+                                 TextInputType="TextInputType.Email" Class="grow" />
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Add member</FluentButton>
+            </form>
+        }
+        else
+        {
+            <p>Only the owner of the board can add or remove members.</p>
+        }
+    }
+    @if (error is not null)
+    {
+        <p class="error" role="alert">@error</p>
+    }
+    <div class="row">
+        <span class="spacer"></span>
+        <FluentButton OnClick="() => DialogInstance.CloseAsync()">Close</FluentButton>
+    </div>
+</div>
+
+@code {
+    [Parameter] public Guid BoardId { get; set; }
+
+    private BoardDto? board;
+    private string? email;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override Task OnActionClickedAsync(bool primary) => Task.CompletedTask;
+
+    protected override void OnInitializeDialog(DialogOptionsHeader header, DialogOptionsFooter footer)
+    {
+        footer.PrimaryAction.Visible = false;
+        footer.SecondaryAction.Visible = false;
+    }
+
+    private async Task LoadAsync() => board = await Api.GetAsync<BoardDto>($"api/boards/{BoardId}");
+
+    private Task RemoveAsync(string userId) => ChangeAsync(HttpMethod.Delete, $"/{userId}", null);
+
+    private async Task AddAsync()
+    {
+        if (await ChangeAsync(HttpMethod.Post, "", new AddMemberRequest(email ?? "")))
+            email = null;
+    }
+
+    private async Task<bool> ChangeAsync(HttpMethod method, string suffix, object? body)
+    {
+        error = await Api.SendAsync(method, $"api/boards/{BoardId}/members{suffix}", body);
+        var succeeded = error is null;
+        await LoadAsync();
+        return succeeded;
+    }
+}

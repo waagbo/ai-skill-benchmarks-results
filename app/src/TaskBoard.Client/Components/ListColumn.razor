@@ -1,0 +1,114 @@
+@inject Api Api
+
+<section class="list" data-testid="list" data-list-name="@List.Name" data-list-id="@List.Id" aria-label="@List.Name">
+    <div class="list-header">
+        @if (renaming)
+        {
+            <form class="stack" @onsubmit="RenameAsync" @onsubmit:preventDefault>
+                <FluentTextInput @bind-Value="newName" Immediate="true" AriaLabel="List name" MaxLength="Limits.Name" Autofocus="true" Width="100%" />
+                <div class="row">
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Rename</FluentButton>
+                    <FluentButton OnClick="() => renaming = false">Cancel</FluentButton>
+                </div>
+            </form>
+        }
+        else
+        {
+            <h2>@List.Name <span class="count">@VisibleCards.Count</span></h2>
+            <FluentButton Id="@MenuId" Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                          IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" Title="List actions" aria-label="@($"Actions for list {List.Name}")" />
+            <FluentMenu Trigger="@MenuId">
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="StartRename">Rename</FluentMenuItem>
+                    <FluentMenuItem Disabled="@(Index == 0)" OnClick="() => MoveAsync(Index - 1)">Move left</FluentMenuItem>
+                    <FluentMenuItem Disabled="@(Index == Board.Lists.Count - 1)" OnClick="() => MoveAsync(Index + 1)">Move right</FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        }
+    </div>
+
+    <div class="cards">
+        @foreach (var card in VisibleCards)
+        {
+            <CardTile @key="card.Id" Board="Board" List="List" Card="card"
+                      OnOpen="() => OnOpenCard.InvokeAsync(card)"
+                      OnStep="step => StepAsync(card, step)"
+                      OnMoveToList="listId => OnMoveCard.InvokeAsync((card.Id, listId, null))" />
+        }
+    </div>
+
+    @if (adding)
+    {
+        <form class="stack" @onsubmit="AddCardAsync" @onsubmit:preventDefault>
+            <FluentTextInput @key="formNumber" @bind-Value="title" Immediate="true" AriaLabel="Card title" Placeholder="Card title"
+                             MaxLength="Limits.Title" Autofocus="true" Width="100%" data-testid="card-title-input" />
+            <div class="row">
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="card-add-submit">Add card</FluentButton>
+                <FluentButton OnClick="() => adding = false">Cancel</FluentButton>
+            </div>
+        </form>
+    }
+    else
+    {
+        <FluentButton Class="add-card" Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size20.Add())"
+                      OnClick="() => adding = true" data-testid="card-add">Add a card</FluentButton>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public ListDto List { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<CardDto> VisibleCards { get; set; } = [];
+    [Parameter] public EventCallback<CardDto> OnOpenCard { get; set; }
+    [Parameter] public EventCallback<(Guid CardId, Guid ListId, Guid? BeforeCardId)> OnMoveCard { get; set; }
+    /// <summary>Sends a change to the server and reloads the board. Returns whether it succeeded.</summary>
+    [Parameter, EditorRequired] public Func<HttpMethod, string, object?, Task<bool>> Change { get; set; } = null!;
+
+    private bool adding;
+    private bool renaming;
+    private bool busy;
+    private int formNumber;
+    private string? title;
+    private string? newName;
+
+    private string MenuId => $"list-menu-{List.Id}";
+    private string Url => $"api/boards/{Board.Id}/lists/{List.Id}";
+    private int Index => Board.Lists.Select(l => l.Id).ToList().IndexOf(List.Id);
+
+    private void StartRename() => (renaming, newName) = (true, List.Name);
+
+    private async Task RenameAsync()
+    {
+        if (await Change(HttpMethod.Put, Url, new NameRequest(newName ?? "")))
+            renaming = false;
+    }
+
+    private Task MoveAsync(int position) => Change(HttpMethod.Post, $"{Url}/move", new MoveListRequest(position));
+
+    private async Task AddCardAsync()
+    {
+        if (busy || string.IsNullOrWhiteSpace(title))
+            return;
+        busy = true;
+        if (await Change(HttpMethod.Post, $"{Url}/cards", new CreateCardRequest(title)))
+        {
+            // A new input, empty and focused, ready for the next card.
+            title = null;
+            formNumber++;
+        }
+        busy = false;
+    }
+
+    // Steps over the neighbour the user can see, which matters while a filter hides cards.
+    private async Task StepAsync(CardDto card, int step)
+    {
+        var visible = VisibleCards.ToList();
+        var target = visible.FindIndex(c => c.Id == card.Id) + step;
+        if (target < 0 || target >= visible.Count)
+            return;
+        var all = List.Cards.ToList();
+        var targetInAll = all.FindIndex(c => c.Id == visible[target].Id);
+        Guid? before = step < 0 ? visible[target].Id : all.ElementAtOrDefault(targetInAll + 1)?.Id;
+        await OnMoveCard.InvokeAsync((card.Id, List.Id, before));
+    }
+}

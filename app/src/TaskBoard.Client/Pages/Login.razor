@@ -1,0 +1,56 @@
+@page "/login"
+@inject Api Api
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<main class="login">
+    <form class="panel" @onsubmit="SignInAsync" @onsubmit:preventDefault>
+        <h1>Sign in to Task board</h1>
+        <FluentTextInput @bind-Value="email" Immediate="true" Label="Email" TextInputType="TextInputType.Email"
+                         AutoComplete="username" Width="100%" data-testid="login-email" />
+        <FluentTextInput @bind-Value="password" Immediate="true" Label="Password" TextInputType="TextInputType.Password"
+                         AutoComplete="current-password" Width="100%" data-testid="login-password" />
+        @if (error is not null)
+        {
+            <p class="error" role="alert">@error</p>
+        }
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="busy" data-testid="login-submit">
+            Sign in
+        </FluentButton>
+    </form>
+</main>
+
+@code {
+    private string? email;
+    private string? password;
+    private string? error;
+    private bool busy;
+
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+
+    private async Task SignInAsync()
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (await Api.SignInAsync(email ?? "", password ?? ""))
+                // Only paths within this application: never follow a link to another site.
+                Navigation.NavigateTo(ReturnUrl is { Length: > 0 } url && url.StartsWith("boards/") ? url : "", replace: true);
+            else
+                error = "The email or password is not correct. After many failed attempts, sign-in is paused for a few minutes.";
+        }
+        catch (HttpRequestException)
+        {
+            error = "The server cannot be reached. Please try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

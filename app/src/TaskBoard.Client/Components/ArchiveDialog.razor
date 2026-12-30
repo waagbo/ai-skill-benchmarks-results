@@ -1,0 +1,72 @@
+@inherits FluentDialogInstance
+@inject Api Api
+
+<div class="panel-dialog">
+    <h2>Archived cards</h2>
+    @if (cards is null)
+    {
+        <FluentSpinner />
+    }
+    else if (cards.Count == 0)
+    {
+        <p>No cards have been removed from this board.</p>
+    }
+    else
+    {
+        <ul class="archive">
+            @foreach (var card in cards)
+            {
+                <li @key="card.Id" data-card-title="@card.Title">
+                    <div class="grow">
+                        <div class="chips">
+                            @foreach (var label in card.Labels)
+                            {
+                                <LabelChip @key="label.Id" Label="label" />
+                            }
+                        </div>
+                        <strong>@card.Title</strong>
+                        @if (card.Description.Length > 0)
+                        {
+                            <p class="description">@card.Description</p>
+                        }
+                        <small>From @card.ListName, removed @card.ArchivedAt.ToLocalTime().ToString("d MMM yyyy, HH:mm")</small>
+                    </div>
+                    <FluentButton OnClick="() => RestoreAsync(card.Id)" aria-label="@($"Restore {card.Title}")">Restore</FluentButton>
+                </li>
+            }
+        </ul>
+    }
+    @if (error is not null)
+    {
+        <p class="error" role="alert">@error</p>
+    }
+    <div class="row">
+        <span class="spacer"></span>
+        <FluentButton OnClick="() => DialogInstance.CloseAsync()">Close</FluentButton>
+    </div>
+</div>
+
+@code {
+    [Parameter] public Guid BoardId { get; set; }
+
+    private List<ArchivedCardDto>? cards;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override Task OnActionClickedAsync(bool primary) => Task.CompletedTask;
+
+    protected override void OnInitializeDialog(DialogOptionsHeader header, DialogOptionsFooter footer)
+    {
+        footer.PrimaryAction.Visible = false;
+        footer.SecondaryAction.Visible = false;
+    }
+
+    private async Task LoadAsync() => cards = await Api.GetAsync<List<ArchivedCardDto>>($"api/boards/{BoardId}/archive");
+
+    private async Task RestoreAsync(Guid cardId)
+    {
+        error = await Api.SendAsync(HttpMethod.Post, $"api/boards/{BoardId}/cards/{cardId}/restore");
+        await LoadAsync();
+    }
+}

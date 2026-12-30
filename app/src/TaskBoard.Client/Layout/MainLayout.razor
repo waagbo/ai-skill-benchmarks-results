@@ -1,0 +1,65 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject Api Api
+@inject NavigationManager Navigation
+
+<FluentProviders />
+
+@if (ready)
+{
+    if (Api.User is { } user && !OnLoginPage)
+    {
+        <header class="app-bar">
+            <a class="app-name" href="">
+                <FluentIcon Value="@(new Icons.Regular.Size20.Board())" Color="Color.Custom" CustomColor="#ffffff" />
+                <span>Task board</span>
+            </a>
+            <span class="spacer"></span>
+            <Avatar User="user" Class="avatar-ring" />
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="sign-out" OnClick="Api.SignOutAsync" data-testid="logout">
+                Sign out
+            </FluentButton>
+        </header>
+    }
+    @if (Api.User is not null || OnLoginPage)
+    {
+        @Body
+    }
+}
+else
+{
+    <div class="loading"><FluentSpinner /></div>
+}
+
+@code {
+    private bool ready;
+
+    private bool OnLoginPage =>
+        Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0].TrimEnd('/').Equals("login", StringComparison.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        await Api.LoadUserAsync();
+        ready = true;
+        RequireSignIn();
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        if (ready)
+            RequireSignIn();
+        StateHasChanged();
+    }
+
+    private void RequireSignIn()
+    {
+        if (Api.User is null && !OnLoginPage)
+        {
+            var target = Navigation.ToBaseRelativePath(Navigation.Uri);
+            Navigation.NavigateTo(target.Length == 0 ? "login" : $"login?returnUrl={Uri.EscapeDataString(target)}", replace: true);
+        }
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

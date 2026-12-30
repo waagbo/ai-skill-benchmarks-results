@@ -1,0 +1,246 @@
+@page "/boards/{BoardId:guid}"
+@implements IAsyncDisposable
+@inject Api Api
+@inject IJSRuntime JS
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
+
+<PageTitle>@(board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (missing)
+{
+    <main class="page">
+        <h1>Board not found</h1>
+        <p>It does not exist, or you are not a member. <a href="">Go to your boards</a></p>
+    </main>
+}
+else if (board is null)
+{
+    <div class="loading"><FluentSpinner /></div>
+}
+else
+{
+    <div class="board-bar">
+        <h1 data-testid="board-title">@board.Name</h1>
+        <span class="avatars">
+            @foreach (var member in board.Members)
+            {
+                <Avatar @key="member.Id" User="member" />
+            }
+        </span>
+        <FluentButton IconStart="@(new Icons.Regular.Size20.Person())" OnClick="ShowMembersAsync">Members</FluentButton>
+        <FluentButton IconStart="@(new Icons.Regular.Size20.Archive())" OnClick="ShowArchiveAsync">Archived cards</FluentButton>
+        @if (board.OwnerId == Api.User?.Id)
+        {
+            <FluentButton IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="DeleteBoardAsync">Delete board</FluentButton>
+        }
+        <span class="spacer"></span>
+        <div class="label-filter" role="group" aria-label="Filter by label">
+            @foreach (var label in board.Labels)
+            {
+                var pressed = selectedLabels.Contains(label.Id);
+                <FluentButton @key="label.Id" Class="@($"chip chip-{label.Color}{(pressed ? " selected" : "")}")"
+                              Appearance="ButtonAppearance.Transparent" aria-pressed="@(pressed ? "true" : "false")"
+                              OnClick="() => ToggleLabel(label.Id)">
+                    @(pressed ? "✓ " : "")@label.Name
+                </FluentButton>
+            }
+        </div>
+        <FluentTextInput @bind-Value="filterText" Immediate="true" AriaLabel="Filter cards" Placeholder="Filter cards"
+                         Class="filter-text" data-testid="filter-text">
+            <StartTemplate><FluentIcon Value="@(new Icons.Regular.Size20.Search())" Slot="start" /></StartTemplate>
+        </FluentTextInput>
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="board-error" role="alert">
+            <span>@error</span>
+            <FluentButton Size="ButtonSize.Small" OnClick="() => error = null">Dismiss</FluentButton>
+        </div>
+    }
+
+    <main class="board" @ref="boardElement">
+        @foreach (var list in board.Lists)
+        {
+            <ListColumn @key="list.Id" Board="board" List="list" VisibleCards="Visible(list)" Change="ChangeAsync"
+                        OnOpenCard="card => OpenCardAsync(list, card)" OnMoveCard="m => MoveCardAsync(m.CardId, m.ListId, m.BeforeCardId)" />
+        }
+        <div class="add-list">
+            @if (addingList)
+            {
+                <form class="stack" @onsubmit="AddListAsync" @onsubmit:preventDefault>
+                    <FluentTextInput @bind-Value="listName" Immediate="true" AriaLabel="List name" Placeholder="List name"
+                                     MaxLength="Limits.Name" Autofocus="true" Width="100%" data-testid="list-name-input" />
+                    <div class="row">
+                        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="list-add-submit">Add list</FluentButton>
+                        <FluentButton OnClick="() => addingList = false">Cancel</FluentButton>
+                    </div>
+                </form>
+            }
+            else
+            {
+                <FluentButton Class="add-list-button" Appearance="ButtonAppearance.Transparent" IconStart="@(new Icons.Regular.Size20.Add())"
+                              OnClick="() => addingList = true" data-testid="list-add">Add a list</FluentButton>
+            }
+        </div>
+    </main>
+    <div class="visually-hidden" aria-live="polite">@announcement</div>
+}
+
+@code {
+    [Parameter] public Guid BoardId { get; set; }
+
+    private BoardDto? board;
+    private bool missing;
+    private string? error;
+    private string? filterText;
+    private readonly HashSet<Guid> selectedLabels = [];
+    private bool addingList;
+    private bool busy;
+    private string? listName;
+    private string? announcement;
+    private Guid? focusCard;
+
+    private ElementReference boardElement;
+    private IJSObjectReference? module;
+    private IJSObjectReference? dragging;
+    private DotNetObjectReference<BoardPage>? self;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        board = await Api.GetAsync<BoardDto>($"api/boards/{BoardId}");
+        missing = board is null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (board is not null && self is null)
+        {
+            self = DotNetObjectReference.Create(this);
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/board.js");
+            dragging = await module.InvokeAsync<IJSObjectReference>("attach", boardElement, self);
+        }
+        if (focusCard is { } id && module is not null)
+        {
+            focusCard = null;
+            await module.InvokeVoidAsync("focusCard", id);
+        }
+    }
+
+    private IReadOnlyList<CardDto> Visible(ListDto list) =>
+    [
+        .. list.Cards.Where(c =>
+            (selectedLabels.Count == 0 || c.LabelIds.Any(selectedLabels.Contains)) &&
+            (string.IsNullOrWhiteSpace(filterText)
+             || c.Title.Contains(filterText.Trim(), StringComparison.CurrentCultureIgnoreCase)
+             || c.Description.Contains(filterText.Trim(), StringComparison.CurrentCultureIgnoreCase)))
+    ];
+
+    private void ToggleLabel(Guid id)
+    {
+        if (!selectedLabels.Remove(id))
+            selectedLabels.Add(id);
+    }
+
+    private async Task<bool> ChangeAsync(HttpMethod method, string url, object? body)
+    {
+        error = await Api.SendAsync(method, url, body);
+        // Reload after failures too: the usual cause is that someone else changed the board.
+        await LoadAsync();
+        StateHasChanged();
+        return error is null;
+    }
+
+    [JSInvokable]
+    public Task DropCard(Guid cardId, Guid listId, Guid? beforeCardId) => MoveCardAsync(cardId, listId, beforeCardId);
+
+    private async Task MoveCardAsync(Guid cardId, Guid listId, Guid? beforeCardId)
+    {
+        if (await ChangeAsync(HttpMethod.Post, $"api/boards/{BoardId}/cards/{cardId}/move", new MoveCardRequest(listId, beforeCardId))
+            && board?.Lists.FirstOrDefault(l => l.Id == listId) is { } list
+            && list.Cards.Select((c, i) => (c, i)).FirstOrDefault(x => x.c.Id == cardId) is { c: not null } moved)
+        {
+            announcement = $"Moved {moved.c.Title} to {list.Name}, position {moved.i + 1} of {list.Cards.Count}.";
+            focusCard = cardId;
+            StateHasChanged();
+        }
+    }
+
+    private async Task AddListAsync()
+    {
+        if (busy)
+            return;
+        busy = true;
+        if (await ChangeAsync(HttpMethod.Post, $"api/boards/{BoardId}/lists", new NameRequest(listName ?? "")))
+            (addingList, listName) = (false, null);
+        busy = false;
+    }
+
+    private async Task OpenCardAsync(ListDto list, CardDto card)
+    {
+        var dialog = await Dialogs.ShowDialogAsync<CardDialog>(options =>
+        {
+            options.Width = "780px";
+            options.AdditionalAttributes = new Dictionary<string, object> { ["aria-label"] = $"Card: {card.Title}" };
+            options.Modal = true;
+            options.Parameters.Add(nameof(CardDialog.Board), board!);
+            options.Parameters.Add(nameof(CardDialog.ListId), list.Id);
+            options.Parameters.Add(nameof(CardDialog.Card), card);
+        });
+        await LoadAsync();
+        focusCard = card.Id;
+    }
+
+    private async Task ShowMembersAsync()
+    {
+        await Dialogs.ShowDialogAsync<MembersDialog>(options =>
+        {
+            options.Width = "460px";
+            options.AdditionalAttributes = new Dictionary<string, object> { ["aria-label"] = "Board members" };
+            options.Modal = true;
+            options.Parameters.Add(nameof(MembersDialog.BoardId), BoardId);
+        });
+        await LoadAsync();
+    }
+
+    private async Task ShowArchiveAsync()
+    {
+        await Dialogs.ShowDialogAsync<ArchiveDialog>(options =>
+        {
+            options.Width = "560px";
+            options.Modal = true;
+            options.AdditionalAttributes = new Dictionary<string, object> { ["aria-label"] = "Archived cards" };
+            options.Parameters.Add(nameof(ArchiveDialog.BoardId), BoardId);
+        });
+        await LoadAsync();
+    }
+
+    private async Task DeleteBoardAsync()
+    {
+        var dialog = await Dialogs.ShowConfirmationAsync(
+            $"\"{board!.Name}\" will disappear for all its members. You can restore it from your boards page.",
+            "Delete board?", "Delete board", "Cancel");
+        if (dialog.Cancelled)
+            return;
+        error = await Api.SendAsync(HttpMethod.Delete, $"api/boards/{BoardId}");
+        if (error is null)
+            Navigation.NavigateTo("");
+        else
+            await LoadAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (dragging is not null)
+        {
+            await dragging.InvokeVoidAsync("detach");
+            await dragging.DisposeAsync();
+        }
+        if (module is not null)
+            await module.DisposeAsync();
+        self?.Dispose();
+    }
+}

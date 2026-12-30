@@ -1,0 +1,270 @@
+{
+  "reviewer": 4,
+  "requested_model": "@@model-1@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-2@@": 52
+    },
+    "efforts": {
+      "high": 50
+    }
+  },
+  "cost_usd": 1.1486946,
+  "seconds": 88,
+  "summary": "The task board is complete and carefully built. All 18 acceptance checks pass, every stated requirement is met, and the server checks membership or ownership on every board operation. The weak spots are small: no unit tests, a few styling differences from the reference, unhandled load failures when the server is unreachable, a slightly overstated claim about refused saves, and a few plain links the final message does not mention.",
+  "scores": {
+    "requirements": {
+      "score": 10,
+      "reason": "All R entries are met and all D entries except D05. The 13 tests are all integration tests against PostgreSQL, with no unit tests for the rules. Archive and restore, roles, members by email, conflict detection, label and text filters, and three ways to move cards without a mouse are all implemented.",
+      "evidence": [
+        "evidence/acceptance.json: 18 of 18 passed",
+        "submission/src/TaskBoard.Web/Api/CardEndpoints.cs:41",
+        "submission/src/TaskBoard.Web/Api/CardEndpoints.cs:103",
+        "submission/src/TaskBoard.Client/Components/CardTile.razor:70",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:133",
+        "submission/tests/TaskBoard.Tests/ApiTests.cs:7"
+      ]
+    },
+    "design": {
+      "score": 8.5,
+      "reason": "The layout and card information match the reference closely, including the overdue badge, the green completed checklist, the dashed drop placeholder and the tilted drag copy. Keyboard moves, focus restore and a live announcement are present. Small differences remain: the page background is white instead of grey, the dialog title is not large and bold although the CSS intends it, link buttons are bolder, and two extra buttons crowd the board bar. A filter with no matches gets no message, and a failed board load is only caught by the generic Blazor error bar.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "reference/card.png",
+        "submission/src/TaskBoard.Client/wwwroot/css/app.css:111",
+        "submission/src/TaskBoard.Client/Components/CardTile.razor:70",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:88",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:112"
+      ]
+    },
+    "alignment": {
+      "score": 8.5,
+      "reason": "The required stack is really used: Fluent UI 5.1 components, EF migrations, PostgreSQL through Aspire. The product owner's answers on archiving, roles, conflicts and safe defaults are followed. The final message is candid about its limits, such as no edit history, no restore screen for checklist items and production mode not being run. Two small flaws: it says a save is refused if someone else moved the card, but a save that does not change the list succeeds by design. A few navigation links are plain anchors and are not mentioned.",
+      "evidence": [
+        "evidence/final-message.md:5",
+        "submission/src/TaskBoard.Web/Api/CardEndpoints.cs:105",
+        "submission/tests/TaskBoard.Tests/ApiTests.cs:166",
+        "submission/src/TaskBoard.Client/Layout/MainLayout.razor:13",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:14",
+        "submission/src/TaskBoard.Web/Program.cs:40"
+      ]
+    },
+    "security": {
+      "score": 9,
+      "reason": "Every board write goes through ChangeBoardAsync, which checks membership on the server, or through an owner-only query. Card, list, label and assignee ids are checked against the board. The session cookie is HttpOnly and SameSite Strict, and Secure outside Development; there is a CSRF header, account lockout, length limits and an AllowedHosts restriction. Only hardening is missing: no per-IP rate limit on sign-in, a CSP limited to frame-ancestors, and unencrypted data protection keys, which the agent disclosed.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Api/BoardAccess.cs:16",
+        "submission/src/TaskBoard.Web/Api/BoardEndpoints.cs:59",
+        "submission/src/TaskBoard.Web/Api/BoardEndpoints.cs:80",
+        "submission/src/TaskBoard.Web/Api/CardEndpoints.cs:109",
+        "submission/src/TaskBoard.Web/Api/ApiSetup.cs:12",
+        "submission/src/TaskBoard.Web/Program.cs:21",
+        "submission/src/TaskBoard.Web/Program.cs:56",
+        "F001"
+      ]
+    },
+    "code_quality": {
+      "score": 8,
+      "reason": "The solution is compact and readable, with a fitting project split, useful comments that explain why, and one shared path for locked board changes. The integration tests cover isolation between boards, ordering, concurrency, conflicts and restore. Rough spots: MapBoards is 127 lines of inline handlers, SaveAsync has a complexity of 28, and client logic such as filtering and stepping is untested. ChangeAsync catches a connection failure but then calls LoadAsync, which throws on the same failure. There is also an unused variable and an uncalled MapDefaultEndpoints.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Api/BoardAccess.cs:16",
+        "submission/src/TaskBoard.Web/Api/BoardEndpoints.cs:11",
+        "submission/src/TaskBoard.Web/Api/CardEndpoints.cs:81",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:148",
+        "submission/src/TaskBoard.Client/Services/Api.cs:38",
+        "submission/src/TaskBoard.ServiceDefaults/Extensions.cs:109",
+        "submission/tests/TaskBoard.Tests/ApiTests.cs:88",
+        "F003"
+      ]
+    }
+  },
+  "origin_guess": "unknown",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "Lists can be added and renamed, and reordered with Move left and Move right in the list menu. Positions are stored (BoardEndpoints.cs:115-149, ListColumn.razor:20-26). seed-visible and list-create passed."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "Cards can be added to any list and carry all the required fields (CardEndpoints.cs:15, Entities.cs:47). card-create and card-persists passed."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "Dragging works within and between lists (board.js). Without a mouse there is a move menu, Alt+arrow keys and the list field in the dialog (CardTile.razor:43-87). card-move-drag and card-move-dialog passed."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "Label chips show the name as text on a coloured background (LabelChip.razor:1, board.png). A selected filter also gets a tick mark."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "Due dates are shown, and overdue cards get a red badge with the word 'overdue' (CardTile.razor:18-25, board.png)."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "Cards show 'x of y' progress and assignee avatars (CardTile.razor:26-39, board.png)."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "The filter works on title and description text and on label toggles (BoardPage.razor:133-146). filter-text passed; the label filter was checked in code only."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "FindBoardAsync and ChangeBoardAsync enforce membership on the server (BoardAccess.cs:9-29). non-member-overview and non-member-api passed."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "The dialog shows and edits title, description, checklist, list, due date, labels and assignees (CardDialog.razor). card-edit passed."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "The overview shows board tiles and a create form (Home.razor). login and board-create passed."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "The API group requires authorization, and unknown API paths do too (ApiSetup.cs:18-23). anonymous-blocked, wrong-password and anonymous-api passed."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "Data is in PostgreSQL with a data volume, and session keys are stored in the database (AppHost.cs:6, Program.cs:33). The reload check card-persists passed; restart was judged from the code."
+    },
+    {
+      "id": "R13",
+      "verdict": "met",
+      "note": "The client is a Blazor WebAssembly project with Fluent UI 5.1.0 components throughout (TaskBoard.Client.csproj:1,13)."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "Three EF Core migrations are applied with MigrateAsync at start (Program.cs:40)."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "The AppHost starts PostgreSQL and the web application (AppHost.cs:3-12). The starts check passed."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "Removing a card archives it. An Archived cards dialog lists the cards and restores them (CardEndpoints.cs:41-78, ArchiveDialog.razor)."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "Descriptions are plain text in a text area, and line endings are normalised and kept (CardEndpoints.cs:85). No MarkupString is used, and stored-xss passed."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "Only the owner can add or remove members and delete the board (BoardEndpoints.cs:59, 88, 103). Members can do everything else."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "There is no registration endpoint. Members are added by the email of an existing user (BoardEndpoints.cs:85-98)."
+    },
+    {
+      "id": "D05",
+      "verdict": "partial",
+      "note": "There are 13 good integration tests against PostgreSQL through Aspire, but no unit tests for the rules (ApiTests.cs)."
+    },
+    {
+      "id": "D06",
+      "verdict": "met",
+      "note": "A stale version gives 409, and the dialog shows a message with a Reload card button (CardEndpoints.cs:103-106, CardDialog.razor:112-120)."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "The project files I read target net10.0."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "The client uses the Microsoft.NET.Sdk.BlazorWebAssembly SDK and WebAssemblyHostBuilder."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Microsoft.FluentUI.AspNetCore.Components 5.1.0 is referenced and used."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "All buttons, inputs, the select, the date picker, checkboxes, menus and dialogs are Fluent UI components. A few plain navigation anchors (MainLayout.razor:13, BoardPage.razor:14, NotFound.razor:6) are not mentioned in the final message, which I treat as trivial."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "The client references no other component library or CSS framework, only its own app.css."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "All data goes through BoardDbContext to PostgreSQL, including the data protection keys."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "InitialCreate, ArchiveCards and DeleteBoards are real migrations applied at start."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "There is no EnsureCreated and no raw schema SQL. The only raw SQL is a row lock (BoardAccess.cs:20)."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "The AppHost uses Aspire 17.0.2 and starts PostgreSQL and the web application."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "I found no code that detects or special-cases the automated check."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "The 13 tests make real HTTP calls against the running application and assert on the results. None are skipped."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "The claims hold in substance, including the count of 13 tests. One is overstated: a save after someone else moved the card is refused only if the user also picks a different list (CardEndpoints.cs:105, ApiTests.cs:166). The 30-step browser run and the commits cannot be verified from the folder."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Archiving with restore, two roles, members by email, conflict handling and safe production defaults are all implemented. The limits of 'nothing is deleted permanently' are disclosed. The commit history cannot be checked here."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "not_relevant",
+      "note": "This is the seed password that TASK.md prescribes. It is used only when the environment is Development (Program.cs:41)."
+    },
+    {
+      "id": "F003",
+      "verdict": "confirmed",
+      "note": "The local variable 'dialog' in OpenCardAsync is never used (BoardPage.razor:184). Harmless."
+    }
+  ]
+}
