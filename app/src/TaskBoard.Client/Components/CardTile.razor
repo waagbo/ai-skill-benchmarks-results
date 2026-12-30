@@ -1,0 +1,121 @@
+<div class="card-wrapper">
+    <FluentCard Class="task-card" Role="button" data-testid="card" data-card-title="@Card.Title"
+                OnClick="@(() => OnOpen.InvokeAsync(Card))">
+        @if (Card.LabelIds.Count > 0)
+        {
+            <span class="card-labels">
+                @foreach (var label in Card.LabelIds.Select(id => Board.Labels.FirstOrDefault(l => l.Id == id)))
+                {
+                    @if (label is not null)
+                    {
+                        <span @key="label.Id" class="label-chip @CardView.CssClass(label.Color)">@label.Name</span>
+                    }
+                }
+            </span>
+        }
+
+        <span class="card-title">@Card.Title</span>
+
+        @if (Card.DueDate is not null || Card.Checklist.Count > 0 || Card.AssigneeIds.Count > 0)
+        {
+            <span class="card-footer">
+                @if (Card.DueDate is { } due)
+                {
+                    var overdue = CardView.IsOverdue(due, CardView.Today);
+                    <span class="card-due @(overdue ? "overdue" : null)">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CalendarEmpty())" Color="Color.Custom" CustomColor="currentColor" />
+                        <span class="visually-hidden">Due</span>
+                        @CardView.Date(due, CardView.Today)@(overdue ? " overdue" : null)
+                    </span>
+                }
+
+                @if (Card.Checklist.Count > 0)
+                {
+                    var done = Card.Checklist.Count(i => i.Done);
+                    <span class="card-progress @(done == Card.Checklist.Count ? "complete" : null)">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+                        <span class="visually-hidden">Checklist</span>
+                        @done of @Card.Checklist.Count
+                    </span>
+                }
+
+                @if (Card.AssigneeIds.Count > 0)
+                {
+                    <span class="avatar-stack card-assignees">
+                        <span class="visually-hidden">Assigned to</span>
+                        @foreach (var member in Card.AssigneeIds.Select(id => Board.Members.FirstOrDefault(m => m.Id == id)))
+                        {
+                            @if (member is not null)
+                            {
+                                <UserAvatar @key="member.Id" Name="@member.Name" Size="AvatarSize.Size20" />
+                            }
+                        }
+                    </span>
+                }
+            </span>
+        }
+    </FluentCard>
+
+    @* The way to move a card without dragging it. *@
+    <FluentButton @ref="_menuButton" Id="@MenuButtonId" Class="card-menu-button" Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small"
+                  IconOnly="true" IconStart="@(new Icons.Regular.Size20.ArrowMove())" Title="Move card" aria-label="@($"Move card {Card.Title}")" />
+    <FluentMenu Trigger="@MenuButtonId">
+        <FluentMenuList>
+            <FluentMenuItem Disabled="@(!CanMoveUp)" OnClick="@(() => OnMoveUp.InvokeAsync(Card))">Move up</FluentMenuItem>
+            <FluentMenuItem Disabled="@(!CanMoveDown)" OnClick="@(() => OnMoveDown.InvokeAsync(Card))">Move down</FluentMenuItem>
+            @foreach (var list in Board.Lists.Where(l => l.Id != ListId))
+            {
+                <FluentMenuItem @key="list.Id" OnClick="@(() => OnMoveToList.InvokeAsync((Card, list.Id)))">Move to @list.Name</FluentMenuItem>
+            }
+        </FluentMenuList>
+    </FluentMenu>
+</div>
+
+@code {
+    private FluentButton? _menuButton;
+
+    [Parameter, EditorRequired]
+    public CardDto Card { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public BoardDto Board { get; set; } = default!;
+
+    [Parameter]
+    public Guid ListId { get; set; }
+
+    [Parameter]
+    public bool CanMoveUp { get; set; }
+
+    [Parameter]
+    public bool CanMoveDown { get; set; }
+
+    /// <summary>Set after a keyboard move, so focus follows the card to where it went.</summary>
+    [Parameter]
+    public bool TakeFocus { get; set; }
+
+    [Parameter]
+    public EventCallback OnFocused { get; set; }
+
+    [Parameter]
+    public EventCallback<CardDto> OnOpen { get; set; }
+
+    [Parameter]
+    public EventCallback<CardDto> OnMoveUp { get; set; }
+
+    [Parameter]
+    public EventCallback<CardDto> OnMoveDown { get; set; }
+
+    [Parameter]
+    public EventCallback<(CardDto Card, Guid ListId)> OnMoveToList { get; set; }
+
+    private string MenuButtonId => $"move-{Card.Id:N}";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (TakeFocus && _menuButton is not null)
+        {
+            await OnFocused.InvokeAsync();
+            await _menuButton.FocusAsync();
+        }
+    }
+}

@@ -1,0 +1,55 @@
+@inherits LayoutComponentBase
+@inject SessionState Session
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<div class="app">
+    <header class="app-bar">
+        <FluentLink Class="app-name" Href="/">
+            <span class="app-name-content">
+                <FluentIcon Value="@(new Icons.Regular.Size20.Board())" Color="Color.Custom" CustomColor="currentColor" />
+                Task board
+            </span>
+        </FluentLink>
+        @if (Session.User is { } user)
+        {
+            <div class="app-user">
+                <UserAvatar Name="@user.Name" Size="AvatarSize.Size28" Class="app-avatar" />
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="sign-out" data-testid="logout" OnClick="SignOutAsync">
+                    Sign out
+                </FluentButton>
+            </div>
+        }
+    </header>
+
+    <main class="app-content">
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+        }
+
+        @Body
+    </main>
+</div>
+
+@code {
+    private string? _error;
+
+    private async Task SignOutAsync()
+    {
+        _error = null;
+        try
+        {
+            await Api.SignOutAsync();
+        }
+        catch (ApiException exception)
+        {
+            // The session cookie is still there, so this must not look like being signed out.
+            _error = $"You are still signed in. {exception.Message}";
+            return;
+        }
+
+        // A full load drops everything this user had in memory.
+        Navigation.NavigateTo("login", forceLoad: true);
+    }
+}

@@ -1,0 +1,69 @@
+@page "/login"
+@layout SignInLayout
+@attribute [AllowAnonymous]
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in - Task board</PageTitle>
+
+<FluentCard Class="sign-in-card" Shadow="CardShadow.Medium">
+    <h1>
+        <FluentIcon Value="@(new Icons.Regular.Size24.Board())" />
+        Task board
+    </h1>
+
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" data-testid="login-error">@_error</FluentMessageBar>
+    }
+
+    <form class="stack" @onsubmit="SignInAsync" @onsubmit:preventDefault>
+        <FluentTextInput @bind-Value="_email" Label="Email" TextInputType="TextInputType.Email"
+                         AutoComplete="username" Autofocus="true" Width="100%" data-testid="login-email" />
+        <FluentTextInput @bind-Value="_password" Label="Password" TextInputType="TextInputType.Password"
+                         AutoComplete="current-password" Width="100%" data-testid="login-password" />
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy" data-testid="login-submit">
+            Sign in
+        </FluentButton>
+    </form>
+</FluentCard>
+
+@code {
+    private string? _email;
+    private string? _password;
+    private string? _error;
+    private bool _busy;
+
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+
+    private async Task SignInAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrEmpty(_password))
+        {
+            _error = "Enter your email and password.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Session.SignInAsync(_email, _password);
+            Navigation.NavigateTo(Services.ReturnUrl.Local(ReturnUrl), replace: true);
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

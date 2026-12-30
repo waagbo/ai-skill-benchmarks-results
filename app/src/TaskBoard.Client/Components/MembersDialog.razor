@@ -1,0 +1,92 @@
+@inherits BoardDialog
+@inject ApiClient Api
+
+<FluentDialogBody>
+    <TitleTemplate>Members</TitleTemplate>
+    <ChildContent>
+        <div class="members">
+            @if (_error is not null)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" Layout="MessageBarLayout.MultiLine">@_error</FluentMessageBar>
+            }
+
+            <ul>
+                @foreach (var member in Current.Members)
+                {
+                    <li @key="member.Id">
+                        <UserAvatar Name="@member.Name" Size="AvatarSize.Size32" />
+                        <span class="member-name">
+                            <span>@member.Name</span>
+                            <span class="member-email">@member.Email</span>
+                        </span>
+                        @if (member.Role == BoardRole.Owner)
+                        {
+                            <span class="member-role">Owner</span>
+                        }
+                        else if (Current.IsOwner)
+                        {
+                            <FluentButton Appearance="ButtonAppearance.Subtle" aria-label="@($"Remove {member.Name}")" Disabled="_busy"
+                                          OnClick="@(() => ChangeAsync(() => Api.RemoveMemberAsync(Current.Id, member.Id)))">
+                                Remove
+                            </FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+
+            @if (Current.IsOwner)
+            {
+                <form class="member-new" @onsubmit="AddAsync" @onsubmit:preventDefault>
+                    <FluentTextInput @bind-Value="_email" Label="Add a member by email" TextInputType="TextInputType.Email" Width="100%" />
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy">Add</FluentButton>
+                </form>
+            }
+            else
+            {
+                <p class="member-hint">Only the owner of the board can add or remove members.</p>
+            }
+        </div>
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="@(() => Dialog.CancelAsync())">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private string? _email;
+    private string? _error;
+    private bool _busy;
+
+    private async Task AddAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_email) && await ChangeAsync(() => Api.AddMemberAsync(Current.Id, _email)))
+        {
+            _email = null;
+        }
+    }
+
+    private async Task<bool> ChangeAsync(Func<Task<BoardDto>> change)
+    {
+        if (_busy)
+        {
+            return false;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await UseAsync(await change());
+            return true;
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+            return false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

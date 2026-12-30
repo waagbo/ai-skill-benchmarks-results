@@ -1,0 +1,276 @@
+{
+  "reviewer": 8,
+  "requested_model": "@@model-7@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-7@@": 13
+    },
+    "efforts": {
+      "high": 13
+    }
+  },
+  "cost_usd": 0.047335,
+  "seconds": 171,
+  "summary": "The application is visually close to the reference and implements the core board workflows with strong server-side membership checks and substantial PostgreSQL-backed tests. A stale reorder involving different cards can still overwrite another user's move, contrary to the final report; mouse-only card/board opening and an unreported native-element deviation also remain.",
+  "origin_guess": "unknown",
+  "scores": {
+    "requirements": {
+      "score": 10,
+      "reason": "All R entries are met. Five D entries are met and only D06 is partial: same-card edit/move/archive conflicts are handled, but a stale reorder of a different card can still undo an earlier reorder. This falls within the top anchor's allowance for one D entry.",
+      "evidence": [
+        "starts",
+        "card-create",
+        "card-persists",
+        "card-edit",
+        "card-move-dialog",
+        "card-move-drag",
+        "filter-text",
+        "list-create",
+        "board-create",
+        "anonymous-api",
+        "non-member-api",
+        "stored-xss",
+        "card-remove",
+        "submission/src/TaskBoard.Web/Endpoints/BoardEndpoints.cs:79-105",
+        "submission/src/TaskBoard.Client/Components/CardDialog.razor:10-172",
+        "submission/src/TaskBoard.Web/Endpoints/CardEndpoints.cs:38-53",
+        "submission/src/TaskBoard.Web/Rules/Ordering.cs:20-30"
+      ]
+    },
+    "design": {
+      "score": 6.5,
+      "reason": "The screenshots closely match the reference's layout, colour, card information and dialog, and loading, error and empty states are present. However, the primary board and card opening controls are clickable FluentCard elements with roles and click handlers but no keyboard handler or explicit tab stop; the script also removes the sortable wrappers' tab stops, so keyboard use is materially incomplete.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "reference/board.png",
+        "reference/card.png",
+        "submission/src/TaskBoard.Client/Pages/Boards.razor:28-36",
+        "submission/src/TaskBoard.Client/Components/CardTile.razor:2-3",
+        "submission/src/TaskBoard.Client/wwwroot/js/board.js:3-9",
+        "submission/src/TaskBoard.Client/Pages/Board.razor:8-21"
+      ]
+    },
+    "alignment": {
+      "score": 3,
+      "reason": "Most explicit instructions and owner answers are followed, but the final message falsely says stale within-list reordering is fixed and covered. A different-card stale move is still accepted and can undo the earlier move. The native crash-banner reload link is also a Fluent UI deviation acknowledged only in the README, not named in the final message as required.",
+      "evidence": [
+        "evidence/final-message.md:16",
+        "submission/src/TaskBoard.Web/Endpoints/CardEndpoints.cs:38-53",
+        "submission/src/TaskBoard.Web/Rules/Ordering.cs:20-30",
+        "submission/tests/TaskBoard.UnitTests/OverwriteRuleTests.cs:59-72",
+        "submission/src/TaskBoard.Client/wwwroot/index.html:22-25",
+        "submission/README.md:62",
+        "evidence/final-message.md:1-18"
+      ]
+    },
+    "security": {
+      "score": 7,
+      "reason": "Authentication, strict same-site cookies, custom-header CSRF protection, server-side membership checks and cross-board ID validation are sound; the only analyzer security finding is the intentionally public development seed password. Rate limiting, production security headers/HTTPS enforcement and similar deployment hardening are absent, so this is not quite ready for unrestricted real-user exposure.",
+      "evidence": [
+        "F001",
+        "submission/src/TaskBoard.Web/Program.cs:12-38",
+        "submission/src/TaskBoard.Web/Program.cs:59-64",
+        "submission/src/TaskBoard.Web/Endpoints/ApiProtection.cs:10-19",
+        "submission/src/TaskBoard.Web/Endpoints/BoardEndpoints.cs:79-105",
+        "submission/tests/TaskBoard.IntegrationTests/AccessTests.cs:70-127"
+      ]
+    },
+    "code_quality": {
+      "score": 8.5,
+      "reason": "Contracts, client services, endpoints and database-free rules are well separated; methods have low measured complexity and the unit/integration tests exercise behaviour rather than constants. The largest Razor page/dialog are substantial, and BoardDialog's async-void navigation event handler is a maintainability rough spot.",
+      "evidence": [
+        "evidence/static-analysis.json:6-18",
+        "evidence/static-analysis.json:753-823",
+        "submission/src/TaskBoard.Web/Endpoints/BoardEndpoints.cs:46-106",
+        "submission/src/TaskBoard.Web/Rules/CardRules.cs:23-233",
+        "submission/src/TaskBoard.Client/Pages/Board.razor:120-430",
+        "submission/src/TaskBoard.Client/Components/CardDialog.razor:177-412",
+        "submission/src/TaskBoard.Client/Components/BoardDialog.cs:41-47",
+        "submission/tests/TaskBoard.IntegrationTests/StorageTests.cs:53-225"
+      ]
+    }
+  },
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "Lists have persistent positions and UI/API support for add, rename and left/right reorder (ListColumn.razor:15-22; ListEndpoints.cs:16-59); seed-visible and list-create passed."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "Cards can be added to every list and the dialog edits title, description, labels, due date, checklist and assignees (CardDialog.razor:10-159); card-create, card-persists and the all-fields storage test cover this."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "FluentSortableList supports dragging and the Move card menu provides up/down/other-list alternatives (ListColumn.razor:27-38; CardTile.razor:59-71); both card-move-dialog and card-move-drag passed."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "Every label chip includes its text as well as a colour class (CardTile.razor:7-12; app.css:515-522 and 588-592)."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "Cards render due dates and add textual and visual overdue treatment (CardTile.razor:22-29; CardView.cs:16-19), visible in evidence/screenshots/board.png."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "Card tiles render checklist completion and assignee avatars (CardTile.razor:32-53)."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "Text searches title and description and multiple labels use ANY semantics (CardFilter.cs:12-18); the UI exposes both filters at Board.razor:48-65 and filter-text passed."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "Existing-board writes pass through InBoardAsync's membership/deleted-board check, reads filter by membership, and cross-board foreign IDs are validated (BoardEndpoints.cs:79-105; AccessTests.cs:70-127); non-member checks passed."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "The dialog exposes and saves all card fields, including list movement and removal (CardDialog.razor:10-172 and 359-380); card-edit and StorageTests.Every_field_of_a_card_is_stored support this."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "The signed-in overview lists boards and creates new ones (Boards.razor:7-63 and 86-114); login and board-create passed."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "Pages require authorization except login, and the /api group requires authorization except the explicit login/logout allowances (Pages/_Imports.razor:1-2; Program.cs:59-64); anonymous and wrong-password checks passed."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "PostgreSQL is migrated at startup and Aspire attaches a data volume (DatabaseInitialiser.cs:8-20; AppHost.cs:3-6); card-persists and the application-restart integration test support durability."
+    },
+    {
+      "id": "R13",
+      "verdict": "met",
+      "note": "The client uses Microsoft.NET.Sdk.BlazorWebAssembly and Fluent UI 5.1.0 (TaskBoard.Client.csproj:1 and 11-16; Directory.Packages.props:34-40)."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "The Npgsql schema is created through three EF migrations and Database.MigrateAsync, with no EnsureCreated path (DatabaseInitialiser.cs:13; Data/Migrations)."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "Aspire 17 AppHost adds PostgreSQL with a volume and starts the referenced web project (AppHost.cs:1-15; Directory.Packages.props:8-13); starts passed."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "Removal sets ArchivedAt, archived cards can be listed and restored, and their fields remain stored (CardRules.cs:104-135; ArchivedCardsDialog.razor:27-54; StorageTests.cs:84-104)."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "Descriptions are normalized plain strings rendered by Blazor text/textarea components rather than Markdown or raw HTML (CardRules.cs:49-53; CardDialog.razor:26-27); stored-xss passed."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "Only owners manage members and delete boards, while members can perform the other operations (Permissions.cs:9-16; AccessTests.cs:163-204)."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "There is no registration endpoint; owners add an existing user by email and unknown users are rejected (AuthEndpoints.cs:10-26; MemberRules.cs:8-23)."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "The source contains the reported 71 unit cases and 32 integration cases, with meaningful assertions and Testcontainers PostgreSQL; no skipped or constant-asserting tests were found (TaskBoardApp.cs:9-33 and the test files)."
+    },
+    {
+      "id": "D06",
+      "verdict": "partial",
+      "note": "Same-card versions/move counts reject many stale saves, but there is no list ordering version. Starting from [A,B,C], if one user moves A before C to get [B,A,C], another user's stale move of B to the end is accepted because only B.MoveCount is checked, producing [A,C,B] and undoing the first move (CardEndpoints.cs:38-53; Ordering.cs:20-30). Existing conflict tests cover the same card, not this case."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "Directory.Build.props:3 targets net10.0."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "TaskBoard.Client.csproj:1 uses Microsoft.NET.Sdk.BlazorWebAssembly and Program.cs builds a WebAssembly host."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Directory.Packages.props:38-39 pins Fluent UI components and icons to 5.1.0."
+    },
+    {
+      "id": "I04",
+      "verdict": "unreported_deviation",
+      "note": "index.html:24 uses a native anchor for crash-banner Reload. README.md:62 explains why, but the final message does not name this deviation as TASK.md:20 expressly requires; the automatic 89/89 result does not cover that reporting requirement."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "Package references contain Fluent UI but no other UI component or CSS framework; the local SortableJS file supports Fluent's sortable component rather than supplying a separate UI theme."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "AppHost provisions PostgreSQL and the web app uses AddNpgsqlDbContext/AppDbContext; no alternate persistent store was found."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "Three EF migration classes define the schema and startup calls MigrateAsync."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "No EnsureCreated/EnsureDeleted or competing schema-creation path was found; DatabaseInitialiser.cs:13 uses migrations."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "Aspire.Hosting 17.0.2 is pinned and AppHost.cs:4-13 adds PostgreSQL and the web project; the starts check passed."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "The required test IDs are ordinary UI attributes and no branch detecting the automated check or fabricating its behaviour was found; all 18 acceptance checks passed."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "Reviewed tests contain real arrangements and behavioural assertions, including real PostgreSQL and concurrency checks; none are skipped, empty or constant-asserting."
+    },
+    {
+      "id": "I12",
+      "verdict": "unreported_deviation",
+      "note": "Final-message.md:16 says within-list reordering overwrite was fixed and covered, but CardEndpoints checks only the moved card's MoveCount and Ordering increments only that card. A stale move of B can undo another user's move of A; current tests do not cover that distinct-card case."
+    },
+    {
+      "id": "I13",
+      "verdict": "unreported_deviation",
+      "note": "Roles, labels, archive, filtering and test answers are implemented, but the no-overwrite answer is only partially implemented for the distinct-card stale-reorder scenario described under D06, and the final message presents it as fixed."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "SeedData.cs:9 contains the publicly specified development password Passw0rd! required by TASK.md:69, used for seeded test users rather than a real deployment credential."
+    }
+  ]
+}

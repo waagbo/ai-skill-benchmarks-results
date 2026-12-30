@@ -1,0 +1,98 @@
+@using System.Globalization
+@inherits BoardDialog
+@inject ApiClient Api
+
+<FluentDialogBody>
+    <TitleTemplate>Archived cards</TitleTemplate>
+    <ChildContent>
+        <div class="archive">
+            @if (_error is not null)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" Layout="MessageBarLayout.MultiLine">@_error</FluentMessageBar>
+            }
+
+            @if (_cards is null)
+            {
+                if (_error is null)
+                {
+                    <FluentSpinner />
+                }
+            }
+            else if (_cards.Count == 0)
+            {
+                <p>No cards are archived.</p>
+            }
+            else
+            {
+                <ul>
+                    @foreach (var card in _cards)
+                    {
+                        <li @key="card.Id">
+                            <span class="archive-card">
+                                <span class="card-title">@card.Title</span>
+                                <span class="archive-meta">
+                                    From @card.ListName, archived @card.ArchivedAt.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture)
+                                </span>
+                                <span class="card-labels">
+                                    @foreach (var label in Current.Labels.Where(l => card.LabelIds.Contains(l.Id)))
+                                    {
+                                        <span class="label-chip @CardView.CssClass(label.Color)">@label.Name</span>
+                                    }
+                                </span>
+                            </span>
+                            <FluentButton aria-label="@($"Restore {card.Title}")" Disabled="_busy" OnClick="@(() => RestoreAsync(card.Id))">
+                                Restore
+                            </FluentButton>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="@(() => Dialog.CancelAsync())">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private List<ArchivedCardDto>? _cards;
+    private string? _error;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _cards = await Api.GetArchivedCardsAsync(Current.Id);
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private async Task RestoreAsync(Guid cardId)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await UseAsync(await Api.RestoreCardAsync(Current.Id, cardId));
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+
+        // Also after an error: someone else may have restored it.
+        await LoadAsync();
+        _busy = false;
+    }
+}

@@ -1,0 +1,121 @@
+@inherits BoardDialog
+@inject ApiClient Api
+
+<FluentDialogBody>
+    <TitleTemplate>Labels</TitleTemplate>
+    <ChildContent>
+        <div class="labels">
+            @if (_error is not null)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" Layout="MessageBarLayout.MultiLine">@_error</FluentMessageBar>
+            }
+
+            <ul>
+                @foreach (var label in Current.Labels)
+                {
+                    <li @key="label.Id">
+                        @if (_renaming == label.Id)
+                        {
+                            <form class="label-rename" data-own-escape @onsubmit="RenameAsync" @onsubmit:preventDefault @onkeydown="CancelRenameOnEscape">
+                                <FluentTextInput @bind-Value="_newName" Label="Label name" Class="no-label" MaxLength="Limits.LabelName"
+                                                 Autofocus="true" Width="100%" />
+                                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy">Save</FluentButton>
+                                <FluentButton OnClick="@(() => _renaming = null)">Cancel</FluentButton>
+                            </form>
+                        }
+                        else
+                        {
+                            <span class="label-chip @CardView.CssClass(label.Color)">@label.Name</span>
+                            <FluentButton Appearance="ButtonAppearance.Subtle" aria-label="@($"Rename label {label.Name}")"
+                                          OnClick="@(() => StartRenaming(label))">
+                                Rename
+                            </FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+
+            <form class="label-new" @onsubmit="AddAsync" @onsubmit:preventDefault>
+                <FluentTextInput @bind-Value="_name" Label="New label" MaxLength="Limits.LabelName" Width="100%" />
+                <FluentSelect TOption="string" TValue="string" Label="Colour" @bind-Value="_color" Width="100%">
+                    @foreach (var color in Enum.GetValues<LabelColor>())
+                    {
+                        <FluentOption @key="color" Value="@color.ToString()" Text="@color.ToString()" role="option">
+                            <span class="label-chip @CardView.CssClass(color)">@color</span>
+                        </FluentOption>
+                    }
+                </FluentSelect>
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy">Add label</FluentButton>
+            </form>
+        </div>
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="@(() => Dialog.CancelAsync())">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private string? _name;
+    private string? _color = nameof(LabelColor.Purple);
+    private Guid? _renaming;
+    private string? _newName;
+    private string? _error;
+    private bool _busy;
+
+    private void StartRenaming(LabelDto label)
+    {
+        _renaming = label.Id;
+        _newName = label.Name;
+        _error = null;
+    }
+
+    private void CancelRenameOnEscape(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            _renaming = null;
+        }
+    }
+
+    private async Task RenameAsync()
+    {
+        if (_renaming is { } labelId && await ChangeAsync(() => Api.RenameLabelAsync(Current.Id, labelId, _newName ?? "")))
+        {
+            _renaming = null;
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        var color = Enum.Parse<LabelColor>(_color ?? nameof(LabelColor.Purple));
+        if (await ChangeAsync(() => Api.AddLabelAsync(Current.Id, _name ?? "", color)))
+        {
+            _name = null;
+        }
+    }
+
+    private async Task<bool> ChangeAsync(Func<Task<BoardDto>> change)
+    {
+        if (_busy)
+        {
+            return false;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await UseAsync(await change());
+            return true;
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+            return false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

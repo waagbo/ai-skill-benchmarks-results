@@ -1,0 +1,130 @@
+@page "/"
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Your boards - Task board</PageTitle>
+
+<div class="overview">
+    <h1>Your boards</h1>
+
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+    }
+
+    @if (_boards is null)
+    {
+        if (_error is null)
+        {
+            <FluentSpinner />
+        }
+    }
+    else
+    {
+        <ul class="board-grid">
+            @foreach (var board in _boards)
+            {
+                <li @key="board.Id">
+                    <FluentCard Class="board-tile" Role="link" data-testid="board-tile" OnClick="@(() => Open(board.Id))">
+                        <span class="board-tile-name">@board.Name</span>
+                        <span class="avatar-stack">
+                            @foreach (var member in board.Members)
+                            {
+                                <UserAvatar @key="member.Id" Name="@member.Name" />
+                            }
+                        </span>
+                    </FluentCard>
+                </li>
+            }
+
+            <li>
+                @if (_creating)
+                {
+                    <form class="board-form" @onsubmit="CreateAsync" @onsubmit:preventDefault @onkeydown="CancelOnEscape">
+                        <FluentTextInput @bind-Value="_name" Label="Board name" MaxLength="Limits.BoardName" Autofocus="true"
+                                         Width="100%" data-testid="board-name-input" />
+                        <div class="form-actions">
+                            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy" data-testid="board-create-submit">
+                                Create
+                            </FluentButton>
+                            <FluentButton OnClick="Cancel">Cancel</FluentButton>
+                        </div>
+                    </form>
+                }
+                else
+                {
+                    <FluentButton Class="add-tile board-add" IconStart="@(new Icons.Regular.Size20.Add())" data-testid="board-create" OnClick="@(() => _creating = true)">
+                        Create a board
+                    </FluentButton>
+                }
+            </li>
+        </ul>
+    }
+</div>
+
+@code {
+    private List<BoardSummaryDto>? _boards;
+    private string? _error;
+    private string? _name;
+    private bool _creating;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _boards = await Api.GetBoardsAsync();
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private void Open(Guid boardId) => Navigation.NavigateTo($"boards/{boardId}");
+
+    private async Task CreateAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_name))
+        {
+            _error = "A board name is required.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            var board = await Api.CreateBoardAsync(_name);
+            Open(board.Id);
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel()
+    {
+        _creating = false;
+        _name = null;
+        _error = null;
+    }
+
+    private void CancelOnEscape(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            Cancel();
+        }
+    }
+}

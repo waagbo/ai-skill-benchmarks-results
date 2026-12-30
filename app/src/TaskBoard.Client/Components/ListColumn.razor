@@ -1,0 +1,205 @@
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+    <header class="list-header">
+        @if (_renaming)
+        {
+            <form class="list-rename" @onsubmit="RenameAsync" @onsubmit:preventDefault @onkeydown="CancelRenameOnEscape">
+                <FluentTextInput @bind-Value="_name" Label="List name" Class="no-label" MaxLength="Limits.ListName" Autofocus="true" Width="100%" />
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Size="ButtonSize.Small">Save</FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" IconOnly="true"
+                              IconStart="@(new Icons.Regular.Size16.Dismiss())" aria-label="Cancel renaming" OnClick="@(() => _renaming = false)" />
+            </form>
+        }
+        else
+        {
+            <h2>@List.Name <span class="list-count">@CountText</span></h2>
+            <FluentButton Id="@MenuButtonId" Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" IconOnly="true"
+                          IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" aria-label="@($"Actions for list {List.Name}")" />
+            <FluentMenu Trigger="@MenuButtonId">
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="StartRename">Rename list</FluentMenuItem>
+                    <FluentMenuItem Disabled="@(Position == 0)" OnClick="@(() => OnMove.InvokeAsync(Position - 1))">Move list left</FluentMenuItem>
+                    <FluentMenuItem Disabled="@(Position == Board.Lists.Count - 1)" OnClick="@(() => OnMove.InvokeAsync(Position + 1))">Move list right</FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        }
+    </header>
+
+    <div class="list-cards">
+        @* A copy is handed over because the component reorders the list it is given. *@
+        <FluentSortableList TItem="CardDto" Id="@DomId(List.Id)" Items="@Cards.ToList()" Group="board-cards"
+                            OnUpdate="OnDrop" OnAdd="OnDrop" AriaLabel="@($"Cards in {List.Name}")">
+            <ItemTemplate Context="card">
+                <CardTile @key="card.Id" Card="card" Board="Board" ListId="List.Id"
+                          CanMoveUp="@(card.Id != Cards[0].Id)" CanMoveDown="@(card.Id != Cards[^1].Id)"
+                          TakeFocus="@(card.Id == FocusCardId)" OnFocused="OnFocused"
+                          OnOpen="OnOpenCard" OnMoveUp="MoveUp" OnMoveDown="MoveDown"
+                          OnMoveToList="@(move => OnMoveCard.InvokeAsync((move.Card.Id, move.ListId, null)))" />
+            </ItemTemplate>
+        </FluentSortableList>
+    </div>
+
+    @if (IsAddingCard)
+    {
+        <form class="card-form" @onsubmit="AddCardAsync" @onsubmit:preventDefault @onkeydown="CancelCardOnEscape">
+            <FluentTextInput @bind-Value="_title" Label="Card title" Class="no-label" Placeholder="Card title" MaxLength="Limits.CardTitle"
+                             Autofocus="true" Width="100%" data-testid="card-title-input" />
+            <div class="form-actions">
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy" data-testid="card-add-submit">
+                    Add card
+                </FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="@(() => OnAddingCard.InvokeAsync(false))">Cancel</FluentButton>
+            </div>
+        </form>
+    }
+    else
+    {
+        <FluentButton Class="card-add" Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size20.Add())"
+                      data-testid="card-add" OnClick="@(() => OnAddingCard.InvokeAsync(true))">
+            Add a card
+        </FluentButton>
+    }
+</section>
+
+@code {
+    private bool _renaming;
+    private bool _busy;
+    private string? _name;
+    private string? _title;
+
+    [Parameter, EditorRequired]
+    public BoardDto Board { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ListDto List { get; set; } = default!;
+
+    /// <summary>The cards of the list that the filter lets through.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<CardDto> Cards { get; set; } = default!;
+
+    [Parameter]
+    public int Position { get; set; }
+
+    [Parameter]
+    public bool IsFiltering { get; set; }
+
+    [Parameter]
+    public bool IsAddingCard { get; set; }
+
+    [Parameter]
+    public Guid? FocusCardId { get; set; }
+
+    [Parameter]
+    public EventCallback OnFocused { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OnAddingCard { get; set; }
+
+    /// <summary>Adds a card and says whether that worked.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, Task<bool>> AddCard { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback<string> OnRename { get; set; }
+
+    [Parameter]
+    public EventCallback<int> OnMove { get; set; }
+
+    [Parameter]
+    public EventCallback<CardDto> OnOpenCard { get; set; }
+
+    [Parameter]
+    public EventCallback<(Guid CardId, Guid ListId, Guid? BeforeCardId)> OnMoveCard { get; set; }
+
+    [Parameter]
+    public EventCallback<FluentSortableListEventArgs> OnDrop { get; set; }
+
+    /// <summary>The id of the sortable element, which is how a drop says which lists were involved.</summary>
+    public static string DomId(Guid listId) => $"cards-{listId:N}";
+
+    private string MenuButtonId => $"list-menu-{List.Id:N}";
+
+    private string CountText => IsFiltering ? $"{Cards.Count} of {List.Cards.Count}" : $"{List.Cards.Count}";
+
+    private void StartRename()
+    {
+        _name = List.Name;
+        _renaming = true;
+    }
+
+    private async Task RenameAsync()
+    {
+        _renaming = false;
+        if (!string.IsNullOrWhiteSpace(_name) && _name.Trim() != List.Name)
+        {
+            await OnRename.InvokeAsync(_name);
+        }
+    }
+
+    private void CancelRenameOnEscape(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            _renaming = false;
+        }
+    }
+
+    private async Task AddCardAsync()
+    {
+        if (_busy || string.IsNullOrWhiteSpace(_title))
+        {
+            return;
+        }
+
+        _busy = true;
+        var added = await AddCard(_title);
+        _busy = false;
+
+        if (added)
+        {
+            _title = null;
+            await OnAddingCard.InvokeAsync(false);
+        }
+    }
+
+    private async Task CancelCardOnEscape(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            _title = null;
+            await OnAddingCard.InvokeAsync(false);
+        }
+    }
+
+    // Up and down are relative to what is visible, so a filtered list behaves as it looks.
+    private Task MoveUp(CardDto card)
+    {
+        var index = IndexOf(Cards, card.Id);
+        return index > 0 ? OnMoveCard.InvokeAsync((card.Id, List.Id, Cards[index - 1].Id)) : Task.CompletedTask;
+    }
+
+    private Task MoveDown(CardDto card)
+    {
+        var index = IndexOf(Cards, card.Id);
+        if (index < 0 || index >= Cards.Count - 1)
+        {
+            return Task.CompletedTask;
+        }
+
+        // In front of whatever follows the next visible card.
+        var after = IndexOf(List.Cards, Cards[index + 1].Id) + 1;
+        return OnMoveCard.InvokeAsync((card.Id, List.Id, after < List.Cards.Count ? List.Cards[after].Id : null));
+    }
+
+    private static int IndexOf(IReadOnlyList<CardDto> cards, Guid id)
+    {
+        for (var i = 0; i < cards.Count; i++)
+        {
+            if (cards[i].Id == id)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}
