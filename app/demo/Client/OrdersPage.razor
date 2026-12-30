@@ -1,0 +1,50 @@
+@using System.Net.Http.Json
+@using System.Text.Json
+@using System.Web
+@using DataTable.Blazor
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<h1>Orders</h1>
+
+<DataTable TRow="Order" Label="Orders" Columns="OrderTable.Columns" Nested="OrderTable.Shipments"
+           Rows="orders" Source="source" Loading="loading" Error="error" OnRetry="LoadOrdersAsync" />
+
+@code {
+    private Func<DataTableQuery, CancellationToken, Task<DataTablePage<Order>>>? source;
+    private List<Order>? orders;
+    private bool loading;
+    private bool error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var parameters = HttpUtility.ParseQueryString(new Uri(Navigation.Uri).Query);
+        if (parameters["source"] == "server") source = LoadPageAsync;
+        else await LoadOrdersAsync();
+    }
+
+    /// <summary>All orders, for the table that does its work in the browser.</summary>
+    private async Task LoadOrdersAsync()
+    {
+        loading = true;
+        error = false;
+        try
+        {
+            orders = await Http.GetFromJsonAsync<List<Order>>("/data/orders.json");
+        }
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or OperationCanceledException)
+        {
+            error = true;
+        }
+
+        loading = false;
+    }
+
+    /// <summary>One page of orders from the server.</summary>
+    private async Task<DataTablePage<Order>> LoadPageAsync(DataTableQuery query, CancellationToken cancellation)
+    {
+        using var response = await Http.PostAsJsonAsync("/api/orders", query, cancellation);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<DataTablePage<Order>>(cancellation))!;
+    }
+}

@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data table</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/docs.css">
+  <script type="module" src="/data-table.js"></script>
+  <script type="module" src="/docs.js"></script>
+</head>
+<body>
+<nav aria-label="Contents">
+  <p class="title">Data table</p>
+  <ul>
+    <li><a href="#getting-started">Getting started</a></li>
+    <li><a href="#live-example">Live example</a></li>
+    <li><a href="#columns">Columns</a></li>
+    <li><a href="#nested-tables">Nested tables</a></li>
+    <li><a href="#server">Rows from a server</a></li>
+    <li><a href="#theme">Colours and theme</a></li>
+    <li><a href="#api">API</a></li>
+  </ul>
+  <p class="group">Demos</p>
+  <ul>
+    <li><a href="/demo/html">Plain HTML</a></li>
+    <li><a href="/demo/react">React</a></li>
+    <li><a href="/demo/blazor">Blazor</a></li>
+  </ul>
+</nav>
+
+<main>
+  <h1>Data table</h1>
+  <p class="lead">A table with search, sorting, filters, paging and nested tables. One web component
+    without dependencies, ready to use in plain HTML, React and Blazor.</p>
+
+  <section id="getting-started">
+    <h2>Getting started</h2>
+    <p><code>npm ci</code> and <code>npm run build</code> in the repository make the web component
+      (<code>packages/data-table/dist/data-table.js</code>) and both packages (in <code>dist/packages</code>).</p>
+    <div class="platforms">
+      <div>
+        <h3>Plain HTML</h3>
+        <p>Copy <a href="/data-table.js" download>data-table.js</a> to your site. It is one ES module,
+          and loading it defines <code>&lt;data-table&gt;</code>.</p>
+<pre tabindex="0"><code>&lt;script type="module"
+  src="/data-table.js"&gt;&lt;/script&gt;
+
+&lt;data-table&gt;&lt;/data-table&gt;
+
+&lt;script type="module"&gt;
+  const table = document
+    .querySelector('data-table');
+  table.columns = columns;
+  table.rows = orders;
+&lt;/script&gt;</code></pre>
+        <p><a href="/demo/html">Open the demo</a></p>
+      </div>
+      <div>
+        <h3>React</h3>
+        <p>Needs React 19. Install the package file. It has types, and the web component is in it.</p>
+<pre tabindex="0"><code>npm install \
+  ./data-table-react-1.0.0.tgz</code></pre>
+<pre tabindex="0"><code>import { DataTable }
+  from 'data-table-react';
+
+&lt;DataTable
+  columns={columns}
+  rows={orders} /&gt;</code></pre>
+        <p><a href="/demo/react">Open the demo</a></p>
+      </div>
+      <div>
+        <h3>Blazor</h3>
+        <p>Needs .NET 10. Add the folder with the NuGet package as a source, and add the package.
+          You need no script tag.</p>
+<pre tabindex="0"><code>dotnet nuget add source \
+  /path/to/dist/packages
+dotnet add package \
+  DataTable.Blazor</code></pre>
+<pre tabindex="0"><code>@using DataTable.Blazor
+
+&lt;DataTable TRow="Order"
+  Columns="columns"
+  Rows="orders" /&gt;</code></pre>
+        <p><a href="/demo/blazor">Open the demo</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="live-example">
+    <h2>Live example</h2>
+    <p>10,000 orders, all in the browser. Try the search, sort by a heading, open a filter, or open a row.</p>
+    <data-table id="example-orders" label="Orders"></data-table>
+  </section>
+
+  <section id="columns">
+    <h2>Columns</h2>
+    <p>Set <code>columns</code> to a list of objects, and <code>rows</code> to a list of plain objects.
+      <code>field</code> names the property that a column shows.</p>
+<pre tabindex="0"><code>table.columns = [
+  { field: 'name', header: 'Name' },
+  { field: 'stock', header: 'Stock', type: 'status',
+    choices: [{ value: 'in', label: 'In stock', color: 'green' },
+              { value: 'out', label: 'Sold out', color: 'red' }] },
+  { field: 'since', header: 'Since', type: 'date' },
+  { field: 'price', header: 'Price', type: 'number', decimals: 2 },
+];
+table.rows = [
+  { name: 'Desk lamp', stock: 'in', since: '2026-03-13', price: 349 },
+  { name: 'Notebook', stock: 'out', since: null, price: 49 },
+];</code></pre>
+    <data-table id="example-columns" label="Products"></data-table>
+    <div class="wide" tabindex="0" role="region" aria-label="Column types">
+      <table>
+        <thead><tr><th scope="col">Type</th><th scope="col">Value in a row</th><th scope="col">Shown as</th><th scope="col">Filter</th><th scope="col">Sort order</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>text</code> (default)</th><td>Any value</td><td>Text</td><td>Text that it contains</td><td>By the alphabet. Å sorts with A, and Ö with O.</td></tr>
+          <tr><th scope="row"><code>number</code></th><td>A number</td><td><code>19,974.00</code>, to the right</td><td>From and to</td><td>By value</td></tr>
+          <tr><th scope="row"><code>date</code></th><td><code>'2026-03-13'</code>, a time may follow; or a <code>Date</code>, read in UTC</td><td><code>13 Mar 2026</code></td><td>From and to</td><td>By day</td></tr>
+          <tr><th scope="row"><code>status</code></th><td>One of the choices</td><td>A coloured dot and the label</td><td>One or more choices</td><td>In the order of <code>choices</code>, or by the alphabet without them</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul>
+      <li><strong>Search</strong> looks in all text columns and ignores upper and lower case.</li>
+      <li><strong>Sorting:</strong> a click on a heading sorts ascending, a second descending, and a third
+        brings back the original order. Rows with the same value keep their original order.</li>
+      <li><strong>Empty values</strong> (<code>null</code>, <code>undefined</code> or <code>''</code>) show as –.
+        They come last in both directions, and a filter of their column leaves them out.</li>
+      <li><strong>Ranges</strong> include both ends.</li>
+      <li>A row has to match the search and all filters.</li>
+    </ul>
+  </section>
+
+  <section id="nested-tables">
+    <h2>Nested tables</h2>
+    <p><code>nested</code> names the property of a row that holds more rows, and their columns.
+      A nested table can have a <code>nested</code> table of its own. A row without nested rows has
+      nothing to open. Nested tables can be sorted, and have no search, filters or paging.</p>
+<pre tabindex="0"><code>table.nested = {
+  field: 'shipments',
+  label: 'Shipments',
+  columns: [{ field: 'id', header: 'Shipment' }, { field: 'carrier', header: 'Carrier' }],
+  nested: {
+    field: 'items',
+    label: 'Items',
+    columns: [{ field: 'product', header: 'Product' }],
+  },
+};</code></pre>
+    <data-table id="example-nested" label="Orders with shipments"></data-table>
+  </section>
+
+  <section id="server">
+    <h2>Rows from a server</h2>
+    <p>Set <code>source</code> in place of <code>rows</code>. The table calls it for one page at a time,
+      with the query and an <code>AbortSignal</code>. It answers with the rows of the page and the number of
+      rows that match. A thrown error shows the error state, with a button to try again. The table sets no
+      time limit, so give a request one, for example with <code>AbortSignal.timeout</code>. Give a status
+      column its <code>choices</code>: without them, its filter lists only the values that the table has seen.</p>
+<pre tabindex="0"><code>table.source = async (query, { signal }) =&gt; {
+  const response = await fetch('/api/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(query),
+    signal,
+  });
+  if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+  return response.json(); // { rows: [...], total: 246 }
+};</code></pre>
+    <p>The query has everything that the server needs:</p>
+<pre tabindex="0"><code>{
+  "search": "berg",
+  "filters": [
+    { "type": "text", "field": "country", "text": "land" },
+    { "type": "choices", "field": "status", "values": ["Shipped", "Delivered"] },
+    { "type": "date", "field": "ordered", "from": "2026-01-01" },
+    { "type": "number", "field": "total", "from": 5000, "to": 20000 }
+  ],
+  "sort": { "field": "total", "direction": "desc" },
+  "page": 1,
+  "pageSize": 25
+}</code></pre>
+    <p><code>sort</code> is <code>null</code> for the original order, <code>pageSize</code> is a number or
+      <code>"all"</code>, and the end of a range is left out when it has no limit.</p>
+    <h3>Rules for the server</h3>
+    <p>A server gives the same rows in the same order as the browser when it follows these rules.
+      The demo site has them in C#, in <code>demo/Server/OrderQuery.cs</code>.</p>
+    <ul>
+      <li>Search and text filters: the value in lower case contains the text in lower case. Use the
+        invariant culture, not the culture of a user.</li>
+      <li>Text sorts by the root collation: <code>Intl.Collator('en')</code> in JavaScript,
+        <code>CultureInfo.InvariantCulture.CompareInfo</code> in .NET.</li>
+      <li>Sorting is stable, and empty values come last in both directions.</li>
+      <li>A page after the last page gives the last page.</li>
+    </ul>
+    <p>While a user types, the table shows that it is loading, and asks 200 ms after the last key.
+      An answer to an earlier query is never shown.</p>
+    <data-table id="example-server" label="Orders from the server"></data-table>
+    <h3>In React</h3>
+    <p>Keep the function the same between renders. A new function asks the server again.</p>
+<pre tabindex="0"><code>const source = useCallback&lt;Source&lt;Order&gt;&gt;(
+  (query, { signal }) =&gt; getOrders(query, signal), []);
+
+&lt;DataTable columns={columns} source={source} /&gt;</code></pre>
+    <h3>In Blazor</h3>
+<pre tabindex="0"><code>&lt;DataTable TRow="Order" Columns="columns" Source="LoadAsync" /&gt;
+
+@code {
+    private async Task&lt;DataTablePage&lt;Order&gt;&gt; LoadAsync(DataTableQuery query, CancellationToken cancellation)
+    {
+        using var response = await Http.PostAsJsonAsync("/api/orders", query, cancellation);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync&lt;DataTablePage&lt;Order&gt;&gt;(cancellation))!;
+    }
+}</code></pre>
+  </section>
+
+  <section id="theme">
+    <h2>Colours and theme</h2>
+    <p>Set CSS custom properties on the element or on any element around it. The styles of your page do
+      not reach into the table.</p>
+<pre tabindex="0"><code>data-table.dark {
+  --data-table-background: #151a23;
+  --data-table-header-background: #1e2530;
+  --data-table-nested-background: #10141b;
+  --data-table-border: #333d4d;
+  --data-table-text: #e6e9ef;
+  --data-table-muted: #a5afbf;
+  --data-table-accent: #7fb0ff;
+  --data-table-height: 320px;
+  color-scheme: dark;
+}</code></pre>
+    <data-table id="example-theme" class="dark" label="Orders in a dark theme" page-size="10"></data-table>
+    <div class="wide" tabindex="0" role="region" aria-label="Custom properties">
+      <table>
+        <thead><tr><th scope="col">Custom property</th><th scope="col">What it sets</th><th scope="col">Default</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>--data-table-font</code></th><td>The <code>font</code> shorthand</td><td><code>14px/1.4 Inter, system-ui, …</code></td></tr>
+          <tr><th scope="row"><code>--data-table-text</code></th><td>Text</td><td><code>#1c2430</code></td></tr>
+          <tr><th scope="row"><code>--data-table-muted</code></th><td>Icons and less important text</td><td><code>#5b6675</code></td></tr>
+          <tr><th scope="row"><code>--data-table-background</code></th><td>Background</td><td><code>#ffffff</code></td></tr>
+          <tr><th scope="row"><code>--data-table-header-background</code></th><td>Headings, chips and buttons</td><td><code>#f6f8fa</code></td></tr>
+          <tr><th scope="row"><code>--data-table-nested-background</code></th><td>Around a nested table</td><td><code>#fafbfc</code></td></tr>
+          <tr><th scope="row"><code>--data-table-border</code></th><td>Lines and borders</td><td><code>#dde1e7</code></td></tr>
+          <tr><th scope="row"><code>--data-table-accent</code></th><td>Active sort and filter, links, focus</td><td><code>#1a5cc0</code></td></tr>
+          <tr><th scope="row"><code>--data-table-radius</code></th><td>Corners of the table</td><td><code>8px</code></td></tr>
+          <tr><th scope="row"><code>--data-table-height</code></th><td>The greatest height of the headings and rows. Longer content scrolls, and the headings stay.</td><td><code>560px</code></td></tr>
+          <tr><th scope="row"><code>--data-table-grey</code>, <code>--data-table-purple</code>, <code>--data-table-blue</code>, <code>--data-table-green</code>, <code>--data-table-orange</code>, <code>--data-table-red</code></th><td>The dots of the statuses</td><td>One colour each</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="api">
+    <h2>API</h2>
+
+    <h3>Properties of <code>&lt;data-table&gt;</code></h3>
+    <p>Set them in any order. The table draws once, after the current task.</p>
+    <div class="wide" tabindex="0" role="region" aria-label="Properties">
+      <table>
+        <thead><tr><th scope="col">Property</th><th scope="col">Type</th><th scope="col">Default</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>columns</code></th><td><code>Column[]</code></td><td><code>[]</code></td><td>The columns. Give a new list to change them.</td></tr>
+          <tr><th scope="row"><code>rows</code></th><td><code>object[]</code></td><td><code>[]</code></td><td>All rows. The table searches, filters, sorts and pages them. Give a new list, or call <code>reload()</code>, after a change.</td></tr>
+          <tr><th scope="row"><code>source</code></th><td><code>Source</code></td><td>none</td><td>Gets one page at a time from a server. While it is set, <code>rows</code> is not used.</td></tr>
+          <tr><th scope="row"><code>nested</code></th><td><code>NestedTable</code></td><td>none</td><td>The tables that a row can open.</td></tr>
+          <tr><th scope="row"><code>rowId</code></th><td><code>string</code></td><td><code>'id'</code></td><td>The property that identifies a row. An open row stays open by it.</td></tr>
+          <tr><th scope="row"><code>label</code></th><td><code>string</code></td><td><code>'Table'</code></td><td>The name of the table for screen readers.</td></tr>
+          <tr><th scope="row"><code>pageSize</code></th><td><code>number | 'all'</code></td><td><code>25</code></td><td>Rows on a page.</td></tr>
+          <tr><th scope="row"><code>loading</code></th><td><code>boolean</code></td><td><code>false</code></td><td>Shows the loading state while your code gets the rows.</td></tr>
+          <tr><th scope="row"><code>error</code></th><td><code>boolean</code></td><td><code>false</code></td><td>Shows the error state when your code could not get the rows.</td></tr>
+          <tr><th scope="row"><code>query</code></th><td><code>Query</code>, read only</td><td></td><td>A copy of the search, filters, sort order, page and page size.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Attributes</h3>
+    <p><code>page-size</code>, <code>label</code>, <code>loading</code> and <code>error</code> set the
+      properties of the same names, for example <code>&lt;data-table page-size="50" label="Orders"&gt;</code>.</p>
+
+    <h3>Methods</h3>
+    <p><code>reload()</code> gets the rows again: it asks <code>source</code>, or reads <code>rows</code>
+      once more.</p>
+
+    <h3>Events</h3>
+    <div class="wide" tabindex="0" role="region" aria-label="Events">
+      <table>
+        <thead><tr><th scope="col">Event</th><th scope="col"><code>detail</code></th><th scope="col">When</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>query-change</code></th><td><code>Query</code></td><td>The user changed the search, a filter, the sort order, the page or the page size.</td></tr>
+          <tr><th scope="row"><code>retry</code></th><td><code>null</code></td><td>The user clicked “Try again”. With <code>source</code>, the table asks again by itself.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Types</h3>
+<pre tabindex="0"><code>interface Column {
+  field: string;
+  header: string;
+  type?: 'text' | 'number' | 'date' | 'status';   // default: 'text'
+  decimals?: number;                              // for numbers
+  choices?: (string | Choice)[];                  // for status
+}
+interface Choice {
+  value: string;
+  label?: string;                                 // default: the value
+  color?: 'grey' | 'purple' | 'blue' | 'green' | 'orange' | 'red';
+}
+interface NestedTable {
+  field: string;                                  // the property that holds the nested rows
+  columns: Column[];
+  label?: string;
+  rowId?: string;                                 // default: 'id'
+  nested?: NestedTable;
+}
+interface Query {
+  search: string;
+  filters: Filter[];
+  sort: { field: string; direction: 'asc' | 'desc' } | null;
+  page: number;                                   // the first page is 1
+  pageSize: number | 'all';
+}
+type Filter =
+  | { type: 'text'; field: string; text: string }
+  | { type: 'choices'; field: string; values: string[] }
+  | { type: 'number'; field: string; from?: number; to?: number }
+  | { type: 'date'; field: string; from?: string; to?: string };   // 'yyyy-mm-dd'
+type Source = (query: Query, options: { signal: AbortSignal }) =&gt;
+  Promise&lt;{ rows: object[]; total: number }&gt;;</code></pre>
+
+    <h3>React: <code>&lt;DataTable&gt;</code></h3>
+    <p>The props <code>columns</code>, <code>rows</code>, <code>source</code>, <code>nested</code>,
+      <code>rowId</code>, <code>label</code>, <code>pageSize</code>, <code>loading</code> and
+      <code>error</code> are the properties above. Attributes such as <code>className</code>,
+      <code>style</code> and <code>id</code> go to the element. The package exports the types above.</p>
+    <div class="wide" tabindex="0" role="region" aria-label="React props">
+      <table>
+        <thead><tr><th scope="col">Prop</th><th scope="col">Type</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>onQueryChange</code></th><td><code>(query: Query) =&gt; void</code></td><td>The event <code>query-change</code>.</td></tr>
+          <tr><th scope="row"><code>onRetry</code></th><td><code>() =&gt; void</code></td><td>The event <code>retry</code>.</td></tr>
+          <tr><th scope="row"><code>ref</code></th><td><code>Ref&lt;DataTableElement&gt;</code></td><td>The element, for <code>reload()</code>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Keep <code>columns</code>, <code>nested</code>, <code>rows</code> and <code>source</code> the same
+      between renders, with module constants, state, <code>useMemo</code> or <code>useCallback</code>.</p>
+
+    <h3>Blazor: <code>&lt;DataTable TRow="…"&gt;</code></h3>
+    <p><code>Field</code> in a column is the name of the property of <code>TRow</code> in camel case, as
+      JSON writes it: <code>Total</code> is <code>total</code>. The status of a row has to be a text in JSON.</p>
+    <div class="wide" tabindex="0" role="region" aria-label="Blazor parameters">
+      <table>
+        <thead><tr><th scope="col">Parameter</th><th scope="col">Type</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>Columns</code></th><td><code>IReadOnlyList&lt;DataTableColumn&gt;</code></td><td>Required.</td></tr>
+          <tr><th scope="row"><code>Rows</code></th><td><code>IReadOnlyList&lt;TRow&gt;?</code></td><td>All rows. Assign a new list, or call <code>ReloadAsync()</code>, after a change.</td></tr>
+          <tr><th scope="row"><code>Source</code></th><td><code>Func&lt;DataTableQuery, CancellationToken, Task&lt;DataTablePage&lt;TRow&gt;&gt;&gt;?</code></td><td>One page at a time from a server. A thrown exception shows the error state.</td></tr>
+          <tr><th scope="row"><code>Nested</code></th><td><code>DataTableNested?</code></td><td>The tables that a row can open.</td></tr>
+          <tr><th scope="row"><code>RowId</code></th><td><code>string?</code></td><td>Default: <code>id</code>.</td></tr>
+          <tr><th scope="row"><code>Label</code></th><td><code>string?</code></td><td>The name for screen readers.</td></tr>
+          <tr><th scope="row"><code>PageSize</code></th><td><code>int?</code></td><td>Default: 25. <code>null</code> shows all rows.</td></tr>
+          <tr><th scope="row"><code>Loading</code>, <code>Error</code></th><td><code>bool</code></td><td>The states while your code gets the rows.</td></tr>
+          <tr><th scope="row"><code>OnRetry</code></th><td><code>EventCallback</code></td><td>The user clicked “Try again”.</td></tr>
+          <tr><th scope="row"><code>OnQueryChange</code></th><td><code>EventCallback&lt;DataTableQuery&gt;</code></td><td>The user changed the query.</td></tr>
+          <tr><th scope="row">Other attributes</th><td></td><td><code>class</code>, <code>style</code> and others go to the element.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The method <code>ReloadAsync()</code> gets the rows again.</p>
+<pre tabindex="0"><code>new DataTableColumn
+{
+    Field = "status", Header = "Status", Type = DataTableColumnType.Status,  // Text, Number, Date, Status
+    Decimals = null,
+    Choices = [new("New", DataTableColor.Grey), new() { Value = "out", Label = "Sold out" }],
+}
+new DataTableNested { Field = "shipments", Columns = columns, Label = "Shipments", RowId = "id", Nested = null }
+
+// DataTableQuery: Search, Filters, Sort (Field, Direction), Page, PageSize (null is all)
+// DataTableFilter: DataTableTextFilter (Field, Text), DataTableChoicesFilter (Field, Values),
+//                  DataTableNumberFilter (Field, From, To), DataTableDateFilter (Field, From, To)
+// DataTablePage&lt;TRow&gt;(Rows, Total)</code></pre>
+
+    <h3>Keyboard and screen readers</h3>
+    <ul>
+      <li><kbd>Tab</kbd> reaches the search, the active filters, each sort and filter button, the rows,
+        each button that opens a row, and the paging.</li>
+      <li><kbd>Enter</kbd> or <kbd>Space</kbd> sorts, opens a filter or opens a row. <kbd>Space</kbd>
+        selects a choice.</li>
+      <li><kbd>Escape</kbd> closes a filter and goes back to its button.</li>
+      <li>With the focus on the rows, the arrow keys and <kbd>Page Down</kbd> scroll them.</li>
+      <li>The table is a real HTML table. A heading says its sort order, and changes in the rows are
+        announced.</li>
+    </ul>
+
+    <h3>For tests</h3>
+    <p>The elements in the open shadow root have <code>data-testid</code> attributes:
+      <code>search</code>, <code>header</code>, <code>sort-button</code>, <code>filter-button</code>,
+      <code>filter-panel</code>, <code>filter-text</code>, <code>filter-option</code>,
+      <code>filter-from</code>, <code>filter-to</code>, <code>filter-clear</code>, <code>row</code>,
+      <code>cell</code>, <code>open-button</code>, <code>page-info</code>, <code>page-first</code>,
+      <code>page-previous</code>, <code>page-next</code>, <code>page-last</code>, <code>page-size</code>,
+      <code>table-loading</code>, <code>table-empty</code>, <code>table-error</code> and
+      <code>table-retry</code>.</p>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,159 @@
+@typeparam TRow
+@implements IAsyncDisposable
+@inject IJSRuntime Js
+
+<data-table @ref="element" @attributes="AdditionalAttributes"></data-table>
+
+@code {
+    private readonly Dictionary<string, object?> sent = [];
+    private readonly Dictionary<int, CancellationTokenSource> requests = [];
+    private ElementReference element;
+    private IJSObjectReference? module;
+    private IJSObjectReference? table;
+    private DotNetObjectReference<DataTable<TRow>>? self;
+
+    /// <summary>The columns. Keep the same list between renders.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<DataTableColumn> Columns { get; set; } = [];
+
+    /// <summary>All rows, for a table that does its work in the browser. Assign a new list to change them.</summary>
+    [Parameter] public IReadOnlyList<TRow>? Rows { get; set; }
+
+    /// <summary>Gets one page at a time from a server. While it is set, <see cref="Rows"/> is not used.</summary>
+    [Parameter] public Func<DataTableQuery, CancellationToken, Task<DataTablePage<TRow>>>? Source { get; set; }
+
+    /// <summary>The tables that a row can open.</summary>
+    [Parameter] public DataTableNested? Nested { get; set; }
+
+    /// <summary>The property that identifies a row, in camel case. Default: <c>id</c>.</summary>
+    [Parameter] public string? RowId { get; set; }
+
+    /// <summary>The name of the table for screen readers.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    /// <summary>The rows on a page, or null for all rows.</summary>
+    [Parameter] public int? PageSize { get; set; } = 25;
+
+    /// <summary>Shows the loading state while the page gets the rows itself.</summary>
+    [Parameter] public bool Loading { get; set; }
+
+    /// <summary>Shows the error state when the page could not get the rows.</summary>
+    [Parameter] public bool Error { get; set; }
+
+    /// <summary>The user clicked "Try again".</summary>
+    [Parameter] public EventCallback OnRetry { get; set; }
+
+    /// <summary>The user changed the search, a filter, the sort order, the page or the page size.</summary>
+    [Parameter] public EventCallback<DataTableQuery> OnQueryChange { get; set; }
+
+    /// <summary>Other attributes, such as <c>class</c> and <c>style</c>.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <summary>Gets the rows again: asks <see cref="Source"/>, or reads <see cref="Rows"/> once more.</summary>
+    public async Task ReloadAsync()
+    {
+        if (table is null) return;
+        sent.Remove("rows");
+        await SendChangesAsync();
+        await table.InvokeVoidAsync("reload");
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/DataTable.Blazor/interop.js");
+            self = DotNetObjectReference.Create(this);
+            table = await module.InvokeAsync<IJSObjectReference>("attach", element, self);
+        }
+
+        await SendChangesAsync();
+    }
+
+    /// <summary>Sends only what changed: rows can be large.</summary>
+    private async Task SendChangesAsync()
+    {
+        if (table is null) return;
+
+        var changes = new Dictionary<string, object?>();
+        void Track(string name, object? value, Func<object?>? toSend = null)
+        {
+            // Lists are compared by reference; numbers, texts and delegates by value.
+            if (sent.TryGetValue(name, out var before) && Equals(before, value)) return;
+            sent[name] = value;
+            changes[name] = toSend is null ? value : toSend();
+        }
+
+        Track("columns", Columns);
+        Track("nested", Nested);
+        Track("rowId", RowId);
+        Track("label", Label);
+        Track("pageSize", PageSize, () => PageSize is { } size ? size : "all");
+        Track("loading", Loading);
+        Track("error", Error);
+        Track("rows", Rows, () => Rows ?? (IReadOnlyList<TRow>)[]);
+        Track("hasSource", Source, () => Source is not null);
+
+        if (changes.Count > 0) await table.InvokeVoidAsync("set", changes);
+    }
+
+    /// <summary>Called from JavaScript.</summary>
+    [JSInvokable]
+    public async Task<DataTablePage<TRow>> LoadPage(int request, DataTableQuery query)
+    {
+        using var cancellation = new CancellationTokenSource();
+        requests[request] = cancellation;
+        try
+        {
+            return await Source!(query, cancellation.Token);
+        }
+        catch (OperationCanceledException exception) when (!cancellation.IsCancellationRequested)
+        {
+            // A time limit of the source ran out, such as that of HttpClient. Blazor never
+            // answers JavaScript for a cancelled task, so the table would load for ever.
+            throw new TimeoutException("The source did not answer in time.", exception);
+        }
+        finally
+        {
+            requests.Remove(request);
+        }
+    }
+
+    /// <summary>Called from JavaScript.</summary>
+    [JSInvokable]
+    public void CancelLoad(int request)
+    {
+        if (requests.TryGetValue(request, out var cancellation)) cancellation.Cancel();
+    }
+
+    /// <summary>Called from JavaScript.</summary>
+    [JSInvokable]
+    public Task QueryChanged(DataTableQuery query) => InvokeAsync(() => OnQueryChange.InvokeAsync(query));
+
+    /// <summary>Called from JavaScript.</summary>
+    [JSInvokable]
+    public Task Retried() => InvokeAsync(() => OnRetry.InvokeAsync());
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var cancellation in requests.Values) cancellation.Cancel();
+        try
+        {
+            if (table is not null)
+            {
+                await table.InvokeVoidAsync("dispose");
+                await table.DisposeAsync();
+            }
+
+            if (module is not null) await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone, and the element with it.
+        }
+
+        self?.Dispose();
+    }
+}
