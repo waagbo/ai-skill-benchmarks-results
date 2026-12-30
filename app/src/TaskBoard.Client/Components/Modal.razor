@@ -1,0 +1,32 @@
+@* A modal dialog that is open as long as it is rendered. Escape asks to close; the owner decides. *@
+<FluentDialog @ref="dialog" Modal="true" PreventDismissOnEscape="true" OnStateChange="StateChanged" Style="@($"--dialog-width: {Width}")" Class="modal">
+    <div class="dialog" data-testid="@TestId" role="document" aria-label="@Title" tabindex="-1" autofocus>
+        @ChildContent
+        @* The dialog component keeps the Escape key to itself. board.js clicks this instead. *@
+        <button type="button" class="escape" hidden @onclick="() => OnEscape.InvokeAsync()"></button>
+    </div>
+</FluentDialog>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback OnEscape { get; set; }
+    [Parameter] public string Width { get; set; } = "480px";
+    [Parameter] public string? TestId { get; set; }
+
+    private FluentDialog? dialog;
+
+    // A browser may close a dialog on its own, for example at a repeated Escape. Open it again and ask properly.
+    private async Task StateChanged(DialogEventArgs e)
+    {
+        if (e.State != DialogState.Closed || dialog is null) return;
+        await dialog.ShowAsync();
+        await OnEscape.InvokeAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && dialog is not null) await dialog.ShowAsync();
+    }
+
+}

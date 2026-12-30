@@ -1,0 +1,100 @@
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<Modal Title="Members" OnEscape="Close">
+    <h2>Members</h2>
+    <ul class="people">
+        @foreach (var member in Board.Members)
+        {
+            <li @key="member.UserId">
+                <Avatar Name="@member.Name" />
+                <span>@member.Name <span class="muted">@member.Email · @member.Role</span></span>
+                <span class="spacer"></span>
+                @if (Owner && member.Role != BoardRole.Owner)
+                {
+                    <FluentButton Disabled="busy" OnClick="() => removing = member"
+                                  aria-label="@($"Remove {member.Name}")">Remove</FluentButton>
+                }
+            </li>
+        }
+    </ul>
+    @if (removing is not null)
+    {
+        <div class="confirm" role="alert">
+            <span>Remove @removing.Name from this board?</span>
+            <FluentButton Disabled="busy" OnClick="() => removing = null">Keep</FluentButton>
+            <FluentButton Class="danger" Disabled="busy" OnClick="RemoveMember">Remove</FluentButton>
+        </div>
+    }
+    @if (Owner)
+    {
+        <h3>Add a member</h3>
+        <div class="row" @onkeydown="Key">
+            <FluentTextInput @bind-Value="email" Immediate="true" ImmediateDelay="0" TextInputType="TextInputType.Email"
+                             AriaLabel="Email address of the new member" Placeholder="Email address" Disabled="busy" />
+            <FluentButton Disabled="busy" OnClick="Add">Add</FluentButton>
+        </div>
+    }
+    <ErrorBar Message="@error" />
+    @if (deleting)
+    {
+        <div class="confirm" role="alert">
+            <span>Delete the board “@Board.Name” for all its members? You cannot undo this in the application.</span>
+            <FluentButton Disabled="busy" OnClick="() => deleting = false">Keep</FluentButton>
+            <FluentButton Class="danger" Disabled="busy" OnClick="Delete">Delete board</FluentButton>
+        </div>
+    }
+    <div class="dialog-footer">
+        @if (Owner)
+        {
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="danger" Disabled="busy"
+                          OnClick="() => deleting = true">Delete board…</FluentButton>
+        }
+        <span class="spacer"></span>
+        <FluentButton Disabled="busy" OnClick="Close">Close</FluentButton>
+    </div>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public Func<Func<string, Task<Answer<object>>>, Task<string?>> Change { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string email = "";
+    private string? error;
+    private bool busy, deleting;
+    private MemberDto? removing;
+
+    private bool Owner => Board.MyRole == BoardRole.Owner;
+
+    private Task Close() => busy ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    private Task Key(KeyboardEventArgs e) => e.Key == "Enter" ? Add() : Task.CompletedTask;
+
+    private async Task Add()
+    {
+        if (busy || string.IsNullOrWhiteSpace(email)) return;
+        busy = true;
+        error = await Change(url => Api.Post($"{url}/members", new AddMemberRequest(email)));
+        busy = false;
+        if (error is null) email = "";
+    }
+
+    private async Task RemoveMember()
+    {
+        var id = removing!.UserId;
+        busy = true;
+        error = await Change(url => Api.Delete($"{url}/members/{id}"));
+        busy = false;
+        removing = null;
+    }
+
+    private async Task Delete()
+    {
+        busy = true;
+        var answer = await Api.Delete($"api/boards/{Board.Id}");
+        busy = false;
+        error = answer.Error;
+        if (answer.Ok) Navigation.NavigateTo("");
+    }
+}

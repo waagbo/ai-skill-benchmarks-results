@@ -1,0 +1,49 @@
+@page "/login"
+@inject ApiClient Api
+@inject Session Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<form class="panel login" @onsubmit="SignIn" @onsubmit:preventDefault>
+    <h1>Sign in</h1>
+    <ErrorBar Message="@error" />
+    <FluentTextInput @bind-Value="email" Immediate="true" ImmediateDelay="0" Label="Email"
+                     TextInputType="TextInputType.Email" AutoComplete="username" Disabled="busy"
+                     data-testid="login-email" @onkeydown="OnKey" />
+    <FluentTextInput @bind-Value="password" Immediate="true" ImmediateDelay="0" Label="Password"
+                     TextInputType="TextInputType.Password" AutoComplete="current-password" Disabled="busy"
+                     data-testid="login-password" @onkeydown="OnKey" />
+    <FluentButton Appearance="ButtonAppearance.Primary" Loading="busy" Disabled="busy" OnClick="SignIn"
+                  data-testid="login-submit">Sign in</FluentButton>
+</form>
+
+@code {
+    private string email = "", password = "";
+    private string? error;
+    private bool busy;
+
+    protected override void OnInitialized()
+    {
+        if (Session.User is not null) Navigation.NavigateTo("", replace: true);
+    }
+
+    private Task OnKey(KeyboardEventArgs e) => e.Key == "Enter" ? SignIn() : Task.CompletedTask;
+
+    private async Task SignIn()
+    {
+        if (busy) return;
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password))
+        {
+            error = "Enter your email address and password.";
+            return;
+        }
+        busy = true;
+        var answer = await Api.Post<UserDto>("api/auth/login", new LoginRequest(email, password));
+        busy = false;
+        error = answer.Error;
+        if (!answer.Ok) return;
+        Session.Set(answer.Value);
+        Navigation.NavigateTo("", replace: true);
+    }
+}

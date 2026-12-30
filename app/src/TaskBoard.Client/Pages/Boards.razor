@@ -1,0 +1,80 @@
+@page "/"
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@inject Session Session
+
+<PageTitle>Your boards · Task board</PageTitle>
+
+<div class="page">
+    <h1>Your boards</h1>
+    @if (boards is null)
+    {
+        if (error is null)
+        {
+            <FluentSpinner aria-label="Loading your boards" />
+        }
+        else
+        {
+            <ErrorBar Message="@error" />
+            <FluentButton OnClick="Load">Try again</FluentButton>
+        }
+    }
+    else
+    {
+        if (boards.Count == 0)
+        {
+            <p>You have no boards yet. Create one to start.</p>
+        }
+        <div class="tiles">
+            @foreach (var board in boards)
+            {
+                <FluentButton Class="tile" data-testid="board-tile" OnClick="() => Open(board.Id)">
+                    <span class="tile-name">@board.Name</span>
+                    <span class="muted">@board.MyRole</span>
+                </FluentButton>
+            }
+        </div>
+        @if (creating)
+        {
+            <div class="panel narrow">
+                <NameForm Label="Board name" SubmitText="Create board" Save="Create" OnCancel="() => creating = false"
+                          InputTestId="board-name-input" SubmitTestId="board-create-submit" />
+            </div>
+        }
+        else
+        {
+            <FluentButton Appearance="ButtonAppearance.Primary" data-testid="board-create"
+                          OnClick="() => creating = true">New board</FluentButton>
+        }
+    }
+</div>
+
+@code {
+    private List<BoardSummaryDto>? boards;
+    private string? error;
+    private bool creating;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        error = null;
+        var answer = await Api.Get<List<BoardSummaryDto>>("api/boards");
+        if (answer.Ok) boards = answer.Value;
+        else if (answer.Status == HttpStatusCode.Unauthorized && boards is null)
+        {
+            Session.Set(null);
+            Navigation.NavigateTo("login", replace: true);
+        }
+        else error = answer.Error;
+    }
+
+    private async Task<string?> Create(string name)
+    {
+        var answer = await Api.Post("api/boards", new NameRequest(name));
+        await Load();
+        return answer.Error;
+    }
+
+    private void Open(Guid id) => Navigation.NavigateTo($"boards/{id}");
+}

@@ -1,0 +1,291 @@
+@page "/boards/{BoardId:guid}"
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+@inject Session Session
+
+<PageTitle>@(board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (board is null)
+{
+    <div class="page">
+        @if (error is null)
+        {
+            <FluentSpinner aria-label="Loading the board" />
+        }
+        else
+        {
+            <ErrorBar Message="@error" />
+            <div class="row">
+                <FluentButton OnClick="Load">Try again</FluentButton>
+                <FluentLink Href="">Your boards</FluentLink>
+            </div>
+        }
+    </div>
+}
+else
+{
+    <div class="toolbar">
+        <h1 data-testid="board-title">@board.Name</h1>
+        <span class="avatars">
+            @foreach (var member in board.Members)
+            {
+                <Avatar Name="@member.Name" />
+            }
+        </span>
+        <FluentButton IconStart="@(new Icons.Regular.Size20.Person())" OnClick="() => showMembers = true">Members</FluentButton>
+        <FluentButton IconStart="@(new Icons.Regular.Size20.Archive())" OnClick="() => showArchive = true">Archived</FluentButton>
+        <span class="spacer"></span>
+        <span class="label-filter" role="group" aria-label="Filter by label">
+            @foreach (var label in board.Labels)
+            {
+                var pressed = filterLabels.Contains(label.Id);
+                <FluentButton Class="@($"label label-{label.Colour.ToString().ToLowerInvariant()}{(pressed ? " pressed" : "")}")"
+                              aria-pressed="@(pressed ? "true" : "false")" OnClick="() => Toggle(label.Id)">
+                    @(pressed ? "✓ " : "")@label.Name
+                </FluentButton>
+            }
+        </span>
+        <FluentTextInput @bind-Value="filterText" Immediate="true" ImmediateDelay="100" Class="filter"
+                         Placeholder="Filter cards" AriaLabel="Filter cards by text" data-testid="filter-text">
+            <StartTemplate><FluentIcon Value="@(new Icons.Regular.Size20.Search())" /></StartTemplate>
+        </FluentTextInput>
+    </div>
+
+    <ErrorBar Message="@error" />
+    <span id="move-help" class="sr-only">Press Enter to open. Press Shift with an arrow key to move the card.</span>
+    <div class="sr-only" role="status">@announcement</div>
+
+    <FluentDragContainer TItem="Spot" OnDropEnd="Dropped" Class="board">
+        @for (var i = 0; i < board.Lists.Count; i++)
+        {
+            var list = board.Lists[i];
+            var index = i;
+            var visible = Visible(list);
+            <section class="list" @key="list.Id" data-testid="list" data-list-name="@list.Name" aria-label="@list.Name">
+                @if (renaming == list.Id)
+                {
+                    <NameForm Label="List name" SubmitText="Rename" Initial="@list.Name" InputTestId="list-rename-input"
+                              Save="name => Rename(list.Id, name)" OnCancel="() => renaming = null" />
+                }
+                else
+                {
+                    @* A new header for a new position: the menu loses its trigger when the list moves in the page. *@
+                    <header @key="index">
+                        <h2>@list.Name <span class="muted">@visible.Count</span></h2>
+                        <FluentButton Id="@($"menu-{list.Id}")" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                                      Title="@($"Actions for {list.Name}")" aria-label="@($"Actions for {list.Name}")"
+                                      IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" />
+                        <FluentMenu Trigger="@($"menu-{list.Id}")">
+                            <FluentMenuList>
+                                <FluentMenuItem Disabled="saving" OnClick="() => renaming = list.Id">Rename</FluentMenuItem>
+                                <FluentMenuItem Disabled="@(index == 0 || saving)" OnClick="() => MoveList(list.Id, -1)">Move left</FluentMenuItem>
+                                <FluentMenuItem Disabled="@(index == board.Lists.Count - 1 || saving)" OnClick="() => MoveList(list.Id, 1)">Move right</FluentMenuItem>
+                            </FluentMenuList>
+                        </FluentMenu>
+                    </header>
+                }
+                <div class="cards">
+                    @foreach (var card in visible)
+                    {
+                        <FluentDropZone @key="card.Id" TItem="Spot" Item="new Spot(list.Id, card.Id)" Draggable="true" Droppable="true">
+                            <div class="card-slot" @onkeydown="e => CardKey(e, card)">
+                                <CardFace Card="card" Labels="board.Labels" Members="board.Members" OnOpen="() => openCard = card.Id" />
+                            </div>
+                        </FluentDropZone>
+                    }
+                </div>
+                <FluentDropZone TItem="Spot" Item="new Spot(list.Id, null)" Draggable="false" Droppable="true">
+                    <div class="list-end">
+                        @if (addingCardTo == list.Id)
+                        {
+                            <NameForm Label="Card title" SubmitText="Add card" MaxLength="Limits.Title"
+                                      InputTestId="card-title-input" SubmitTestId="card-add-submit"
+                                      Save="title => AddCard(list.Id, title)" OnCancel="() => addingCardTo = null" />
+                        }
+                        else
+                        {
+                            <FluentButton Appearance="ButtonAppearance.Subtle" data-testid="card-add" Disabled="saving"
+                                          IconStart="@(new Icons.Regular.Size20.Add())"
+                                          OnClick="() => addingCardTo = list.Id">Add a card</FluentButton>
+                        }
+                    </div>
+                </FluentDropZone>
+            </section>
+        }
+        <div class="add-list">
+            @if (addingList)
+            {
+                <NameForm Label="List name" SubmitText="Add list" InputTestId="list-name-input" SubmitTestId="list-add-submit"
+                          Save="AddList" OnCancel="() => addingList = false" />
+            }
+            else
+            {
+                <FluentButton Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size20.Add())"
+                              data-testid="list-add" Disabled="saving" OnClick="() => addingList = true">Add a list</FluentButton>
+            }
+        </div>
+    </FluentDragContainer>
+
+    @if (openCard is { } id)
+    {
+        <CardDialog @key="id" Board="board" CardId="id" Change="Change" OnClose="() => openCard = null" />
+    }
+    @if (showMembers)
+    {
+        <MembersDialog Board="board" Change="Change" OnClose="() => showMembers = false" />
+    }
+    @if (showArchive)
+    {
+        <ArchiveDialog BoardId="BoardId" Change="Change" OnClose="() => showArchive = false" />
+    }
+}
+
+@code {
+    /// <summary>A place where a card can be dropped: on a card, or at the end of a list.</summary>
+    private record Spot(Guid ListId, Guid? CardId);
+
+    [Parameter] public Guid BoardId { get; set; }
+
+    private BoardDto? board;
+    private string? error, announcement, filterText;
+    private readonly HashSet<Guid> filterLabels = [];
+    private Guid? openCard, renaming, addingCardTo;
+    private string? focusAfterRender;
+    private bool addingList, showMembers, showArchive;
+    private int changes, loads;
+    private bool saving => changes > 0;
+
+    private string Url => $"api/boards/{BoardId}";
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (board?.Id != BoardId) { board = null; openCard = null; }
+        return Load();
+    }
+
+    private async Task Load()
+    {
+        var load = ++loads;
+        var answer = await Api.Get<BoardDto>(Url);
+        // A later load has been started, so this answer can be older than what it brings.
+        if (load != loads) return;
+        if (answer.Ok)
+        {
+            board = answer.Value;
+            error = null;
+        }
+        else if (answer.Status == HttpStatusCode.Unauthorized && board is null) SignInAgain();
+        // What is on screen stays, so an open form keeps its input.
+        else error = answer.Error;
+    }
+
+    private void SignInAgain()
+    {
+        Session.Set(null);
+        Navigation.NavigateTo("login", replace: true);
+    }
+
+    /// <summary>Every change goes through here: send it, then load the board again, also after a failure.</summary>
+    private async Task<string?> Change(Func<string, Task<Answer<object>>> send)
+    {
+        changes++;
+        StateHasChanged(); // The child that asked is not this page, so draw the locked buttons.
+        var answer = await send(Url);
+        await Load();
+        changes--;
+        StateHasChanged();
+        return answer.Error;
+    }
+
+    private List<CardDto> Visible(ListDto list) =>
+        [.. list.Cards.Where(c => Rules.Matches(c, filterText, filterLabels))];
+
+    private void Toggle(Guid label)
+    {
+        if (!filterLabels.Remove(label)) filterLabels.Add(label);
+    }
+
+    private Task<string?> AddList(string name) => Change(url => Api.Post($"{url}/lists", new NameRequest(name)));
+    private Task<string?> Rename(Guid list, string name) => Change(url => Api.Put($"{url}/lists/{list}", new NameRequest(name)));
+    private Task<string?> AddCard(Guid list, string title) =>
+        Change(url => Api.Post($"{url}/lists/{list}/cards", new CreateCardRequest(title)));
+
+    private async Task MoveList(Guid list, int offset)
+    {
+        var failed = await Change(url => Api.Post($"{url}/lists/{list}/move", new MoveListRequest(offset)));
+        if (failed is not null) error = failed;
+        focusAfterRender = $"menu-{list}";
+        StateHasChanged();
+    }
+
+    private Task Dropped(FluentDragEventArgs<Spot> e)
+    {
+        if (e.Source?.Item is not { CardId: { } dragged } || e.Target?.Item is not { } target || board is null)
+            return Task.CompletedTask;
+        if (target.CardId == dragged) return Task.CompletedTask;
+        var list = board.Lists.Single(l => l.Id == target.ListId);
+        var before = target.CardId is { } on
+            ? Rules.DropBefore([.. list.Cards.Select(c => c.Id)], dragged, on)
+            : null;
+        return MoveCard(dragged, target.ListId, before);
+    }
+
+    private async Task CardKey(KeyboardEventArgs e, CardDto card)
+    {
+        if (!e.ShiftKey || board is null || saving) return;
+        var l = board.Lists.FindIndex(x => x.Id == card.ListId);
+        var visible = Visible(board.Lists[l]);
+        var at = visible.FindIndex(c => c.Id == card.Id);
+        var all = board.Lists[l].Cards;
+        switch (e.Key)
+        {
+            case "ArrowUp" when at > 0:
+                await MoveCard(card.Id, card.ListId, visible[at - 1].Id);
+                break;
+            case "ArrowDown" when at < visible.Count - 1:
+                await MoveCard(card.Id, card.ListId,
+                    Rules.DropBefore([.. all.Select(c => c.Id)], card.Id, visible[at + 1].Id));
+                break;
+            case "ArrowLeft" when l > 0:
+            case "ArrowRight" when l < board.Lists.Count - 1:
+                var target = board.Lists[l + (e.Key == "ArrowLeft" ? -1 : 1)];
+                await MoveCard(card.Id, target.Id, Visible(target).ElementAtOrDefault(at)?.Id);
+                break;
+        }
+    }
+
+    private async Task MoveCard(Guid cardId, Guid listId, Guid? before)
+    {
+        if (saving || board is null) return;
+
+        // A move is shown at once, on a copy. The load after saving shows what the server has.
+        var unmoved = board;
+        var moved = board = board with { Lists = [.. board.Lists.Select(l => l with { Cards = [.. l.Cards] })] };
+        var source = board.Lists.First(l => l.Cards.Any(c => c.Id == cardId));
+        var card = source.Cards.Single(c => c.Id == cardId);
+        var target = board.Lists.Single(l => l.Id == listId);
+        source.Cards.Remove(card);
+        var at = before is { } b ? target.Cards.FindIndex(c => c.Id == b) : -1;
+        at = at < 0 ? target.Cards.Count : at;
+        target.Cards.Insert(at, card with { ListId = listId });
+        focusAfterRender = $"card-{cardId}";
+        var position = $"{card.Title} is in {target.Name}, position {at + 1} of {target.Cards.Count}.";
+        StateHasChanged();
+
+        var failed = await Change(url => Api.Post($"{url}/cards/{cardId}/move", new MoveCardRequest(listId, before)));
+        // If the board could not be loaded either, the copy still shows a move that did not happen.
+        if (failed is not null && ReferenceEquals(board, moved)) board = unmoved;
+        announcement = failed is null ? position : null;
+        if (failed is not null) error = $"The card was not moved. {failed}";
+        focusAfterRender = $"card-{cardId}";
+        StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusAfterRender is not { } id) return;
+        focusAfterRender = null;
+        await Js.InvokeVoidAsync("taskBoard.focus", id);
+    }
+}

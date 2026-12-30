@@ -1,0 +1,271 @@
+@inject ApiClient Api
+@implements IDisposable
+@inject NavigationManager Navigation
+
+<Modal Title="Card" TestId="card-dialog" Width="780px" OnEscape="Cancel">
+    @if (original is null)
+    {
+        <ErrorBar Message="This card is not on the board any more." />
+        <div class="dialog-footer"><span class="spacer"></span><FluentButton OnClick="OnClose">Close</FluentButton></div>
+    }
+    else
+    {
+        <div class="card-dialog-grid">
+            <div class="main">
+                <FluentTextInput @bind-Value="title" Immediate="true" ImmediateDelay="0" AriaLabel="Title" Class="title-input"
+                                 MaxLength="Limits.Title" Disabled="busy" data-testid="card-dialog-title" />
+                <h3>Description</h3>
+                <FluentTextArea @bind-Value="description" Immediate="true" ImmediateDelay="0" AriaLabel="Description"
+                                MaxLength="Limits.Description" Disabled="busy" Class="description"
+                                data-testid="card-dialog-description" />
+
+                <div class="checklist-head">
+                    <h3>Checklist</h3>
+                    <span class="muted">@checklist.Count(i => i.Done) of @checklist.Count</span>
+                </div>
+                @if (checklist.Count > 0)
+                {
+                    <FluentProgressBar Min="0" Max="@checklist.Count" Value="@checklist.Count(i => i.Done)" Thickness="ProgressThickness.Large" aria-label="Checklist progress" />
+                }
+                <ul class="checklist">
+                    @foreach (var item in checklist)
+                    {
+                        <li @key="item" class="@(item.Done ? "done" : null)">
+                            <FluentCheckbox @bind-Value="item.Done" Label="@item.Text" Disabled="busy" />
+                            <FluentButton Appearance="ButtonAppearance.Transparent" IconOnly="true" Disabled="busy"
+                                          aria-label="@($"Remove item {item.Text}")" Title="Remove item"
+                                          IconStart="@(new Icons.Regular.Size16.Dismiss())" OnClick="() => checklist.Remove(item)" />
+                        </li>
+                    }
+                </ul>
+                @if (addingItem)
+                {
+                    <div class="row" @onkeydown="ItemKey">
+                        <FluentTextInput @bind-Value="newItem" Immediate="true" ImmediateDelay="0" AriaLabel="New item"
+                                         Placeholder="New item" MaxLength="Limits.ChecklistItem" Autofocus="true" Disabled="busy" />
+                        <FluentButton Disabled="busy" OnClick="AddItem">Add</FluentButton>
+                    </div>
+                }
+                else
+                {
+                    <FluentButton Appearance="ButtonAppearance.Transparent" Class="link" Disabled="busy"
+                                  IconStart="@(new Icons.Regular.Size20.Add())" OnClick="() => addingItem = true">Add an item</FluentButton>
+                }
+            </div>
+
+            <div class="side">
+                <h3>List</h3>
+                <FluentSelect TOption="ListDto" TValue="Guid?" Items="Board.Lists" OptionValue="l => l.Id" OptionText="l => l.Name"
+                              @bind-Value="listId" AriaLabel="List" Disabled="busy" data-testid="card-dialog-list" />
+
+                <h3>Due date</h3>
+                <FluentDatePicker TValue="DateOnly?" @bind-Value="dueDate" RenderStyle="DatePickerRenderStyle.Native"
+                                  AriaLabel="Due date" Disabled="busy" />
+
+                <h3>Labels</h3>
+                <div class="labels">
+                    @foreach (var label in Board.Labels.Where(l => labelIds.Contains(l.Id)))
+                    {
+                        <LabelChip Label="label" />
+                    }
+                </div>
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="link" Disabled="busy"
+                              aria-expanded="@(pickingLabels ? "true" : "false")"
+                              IconStart="@(new Icons.Regular.Size20.Add())" OnClick="() => pickingLabels = !pickingLabels">Add a label</FluentButton>
+                @if (pickingLabels)
+                {
+                    <CascadingValue Value="redraw" IsFixed="true">
+                        <LabelPicker Board="Board" Selected="labelIds" Change="Change" Disabled="busy" />
+                    </CascadingValue>
+                }
+
+                <h3>Assigned to</h3>
+                <ul class="people">
+                    @foreach (var member in Board.Members.Where(m => assigneeIds.Contains(m.UserId)))
+                    {
+                        <li><Avatar Name="@member.Name" /> @member.Name</li>
+                    }
+                </ul>
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="link" Disabled="busy"
+                              aria-expanded="@(pickingMembers ? "true" : "false")"
+                              IconStart="@(new Icons.Regular.Size20.Add())" OnClick="() => pickingMembers = !pickingMembers">Assign a member</FluentButton>
+                @if (pickingMembers)
+                {
+                    <div class="picker">
+                        @foreach (var member in Board.Members)
+                        {
+                            <FluentCheckbox @key="member.UserId" Label="@member.Name" Disabled="busy"
+                                            Value="@assigneeIds.Contains(member.UserId)"
+                                            ValueChanged="on => Set(assigneeIds, member.UserId, on)" />
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+
+        <ErrorBar Message="@error" />
+        @if (conflict)
+        {
+            <div class="row">
+                <FluentButton Disabled="busy" OnClick="Reset">Discard my edits and show the latest card</FluentButton>
+            </div>
+        }
+        @if (confirm is not null)
+        {
+            <div class="confirm" role="alert">
+                <span>@(confirm == Confirm.Remove ? "Remove the card without saving your edits?" : "Discard your edits?")</span>
+                <FluentButton OnClick="() => confirm = null">Keep editing</FluentButton>
+                <FluentButton Class="danger" OnClick="Confirmed">@(confirm == Confirm.Remove ? "Remove" : "Discard")</FluentButton>
+            </div>
+        }
+        <div class="dialog-footer">
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="danger" Disabled="busy" OnClick="Remove"
+                          data-testid="card-dialog-remove">Remove card</FluentButton>
+            <span class="spacer"></span>
+            <FluentButton Disabled="busy" OnClick="Cancel">Cancel</FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Primary" Disabled="busy" Loading="busy" OnClick="Save"
+                          data-testid="card-dialog-save">Save</FluentButton>
+        </div>
+    }
+</Modal>
+
+@code {
+    private class Item
+    {
+        public string Text { get; init; } = "";
+        public bool Done { get; set; }
+    }
+
+    private enum Confirm { Discard, Remove }
+
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public Guid CardId { get; set; }
+    [Parameter, EditorRequired] public Func<Func<string, Task<Answer<object>>>, Task<string?>> Change { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    // The card as it was opened. The form holds its own input from then on.
+    private CardDto? original;
+    private string title = "", description = "", newItem = "";
+    private Guid? listId;
+    private DateOnly? dueDate;
+    private HashSet<Guid> labelIds = [], assigneeIds = [];
+    private List<Item> checklist = [];
+    private bool busy, addingItem, pickingLabels, pickingMembers, conflict;
+    private Confirm? confirm;
+    private string? error;
+    private IDisposable? navigationGuard;
+    private Action redraw = null!;
+
+    private CardDto? Latest => Board.Lists.SelectMany(l => l.Cards).FirstOrDefault(c => c.Id == CardId);
+
+    protected override void OnInitialized()
+    {
+        redraw = StateHasChanged;
+        Reset();
+        navigationGuard = Navigation.RegisterLocationChangingHandler(context =>
+        {
+            if (busy || Dirty)
+            {
+                context.PreventNavigation();
+                if (!busy) confirm = Confirm.Discard;
+                StateHasChanged();
+            }
+            return ValueTask.CompletedTask;
+        });
+    }
+
+    private void Reset()
+    {
+        original = Latest;
+        conflict = false;
+        error = null;
+        confirm = null;
+        if (original is null) return;
+        title = original.Title;
+        description = original.Description;
+        newItem = "";
+        listId = original.ListId;
+        dueDate = original.DueDate;
+        labelIds = [.. original.LabelIds];
+        assigneeIds = [.. original.AssigneeIds];
+        checklist = [.. original.Checklist.Select(i => new Item { Text = i.Text, Done = i.Done })];
+    }
+
+    private bool Dirty => original is { } o && (
+        title != o.Title || (description ?? "") != o.Description || dueDate != o.DueDate || listId != o.ListId
+        || !labelIds.SetEquals(o.LabelIds) || !assigneeIds.SetEquals(o.AssigneeIds)
+        || !string.IsNullOrWhiteSpace(newItem)
+        || !checklist.Select(i => new ChecklistItemDto(i.Text, i.Done)).SequenceEqual(o.Checklist));
+
+    private static void Set(HashSet<Guid> set, Guid id, bool on)
+    {
+        if (on) set.Add(id);
+        else set.Remove(id);
+    }
+
+    private void ItemKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") AddItem();
+    }
+
+    private void AddItem()
+    {
+        if (string.IsNullOrWhiteSpace(newItem)) return;
+        checklist.Add(new Item { Text = newItem.Trim() });
+        newItem = "";
+    }
+
+    private async Task Save()
+    {
+        if (busy || original is null) return;
+        AddItem(); // Text typed for a new item is part of what the user saves.
+        error = Rules.CheckText(title, "Title", Limits.Title);
+        if (error is not null) return;
+
+        busy = true;
+        // Someone removed from the board while the dialog was open cannot be sent, and cannot be unticked either.
+        assigneeIds.IntersectWith(Board.Members.Select(m => m.UserId));
+        var request = new UpdateCardRequest(original.Version, title, description ?? "", dueDate,
+            [.. labelIds], [.. assigneeIds], [.. checklist.Select(i => new ChecklistItemDto(i.Text, i.Done))],
+            listId == original.ListId ? null : listId);
+        error = await Change(url => Api.Put($"{url}/cards/{CardId}", request));
+        busy = false;
+        if (error is null) await OnClose.InvokeAsync();
+        else
+        {
+            assigneeIds.IntersectWith(Board.Members.Select(m => m.UserId));
+            conflict = Latest is { } now && now.Version != original.Version;
+        }
+    }
+
+    private async Task Cancel()
+    {
+        if (busy) return;
+        if (Dirty) confirm = Confirm.Discard;
+        else await OnClose.InvokeAsync();
+    }
+
+    private async Task Remove()
+    {
+        if (Dirty) confirm = Confirm.Remove;
+        else await Archive();
+    }
+
+    private async Task Confirmed()
+    {
+        if (confirm == Confirm.Remove) await Archive();
+        else await OnClose.InvokeAsync();
+    }
+
+    private async Task Archive()
+    {
+        if (busy) return;
+        busy = true;
+        confirm = null;
+        error = await Change(url => Api.Post($"{url}/cards/{CardId}/archive"));
+        busy = false;
+        if (error is null) await OnClose.InvokeAsync();
+    }
+
+    public void Dispose() => navigationGuard?.Dispose();
+}

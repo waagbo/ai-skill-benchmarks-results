@@ -1,0 +1,70 @@
+@using System.Globalization
+@inject ApiClient Api
+
+<Modal Title="Archived cards" OnEscape="Close">
+    <h2>Archived cards</h2>
+    @if (cards is null)
+    {
+        if (error is null)
+        {
+            <FluentSpinner aria-label="Loading archived cards" />
+        }
+    }
+    else if (cards.Count == 0)
+    {
+        <p>No archived cards. A card that you remove comes here.</p>
+    }
+    else
+    {
+        <ul class="people">
+            @foreach (var card in cards)
+            {
+                <li @key="card.Id">
+                    <span>@card.Title <span class="muted">@card.ListName · removed @card.ArchivedAt.LocalDateTime.ToString("d MMM yyyy", CultureInfo.InvariantCulture)</span></span>
+                    <span class="spacer"></span>
+                    <FluentButton Disabled="busy" OnClick="() => Restore(card.Id)"
+                                  aria-label="@($"Restore {card.Title}")">Restore</FluentButton>
+                </li>
+            }
+        </ul>
+    }
+    <ErrorBar Message="@error" />
+    <div class="dialog-footer">
+        @if (cards is null && error is not null)
+        {
+            <FluentButton OnClick="Load">Try again</FluentButton>
+        }
+        <span class="spacer"></span>
+        <FluentButton Disabled="busy" OnClick="Close">Close</FluentButton>
+    </div>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public Guid BoardId { get; set; }
+    [Parameter, EditorRequired] public Func<Func<string, Task<Answer<object>>>, Task<string?>> Change { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private List<ArchivedCardDto>? cards;
+    private string? error;
+    private bool busy;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private Task Close() => busy ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    private async Task Load()
+    {
+        var answer = await Api.Get<List<ArchivedCardDto>>($"api/boards/{BoardId}/archived");
+        if (answer.Ok) cards = answer.Value;
+        error = answer.Error;
+    }
+
+    private async Task Restore(Guid id)
+    {
+        busy = true;
+        var failed = await Change(url => Api.Post($"{url}/cards/{id}/restore"));
+        await Load();
+        error = failed ?? error;
+        busy = false;
+    }
+}

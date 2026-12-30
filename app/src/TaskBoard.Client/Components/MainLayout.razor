@@ -1,0 +1,96 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject ApiClient Api
+@inject Session Session
+@inject NavigationManager Navigation
+
+<header class="app-bar">
+    <a href="" class="brand">
+        <FluentIcon Value="@(new Icons.Regular.Size20.DualScreenVerticalScroll())" Color="Color.Custom" CustomColor="#fff" />
+        Task board
+    </a>
+    @if (Session.User is { } user)
+    {
+        <span class="app-user">
+            <Avatar Name="@user.Name" />
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="sign-out" data-testid="logout"
+                          Disabled="signingOut" OnClick="SignOut">Sign out</FluentButton>
+        </span>
+    }
+</header>
+<main>
+    <ErrorBar Message="@error" />
+    @if (ready && (Session.User is not null || OnLoginPage))
+    {
+        @Body
+    }
+    else if (unreachable is not null)
+    {
+        <div class="page">
+            <ErrorBar Message="@unreachable" />
+            <FluentButton OnClick="Load">Try again</FluentButton>
+        </div>
+    }
+    else
+    {
+        <div class="page"><FluentSpinner aria-label="Loading" /></div>
+    }
+</main>
+
+@code {
+    private bool ready, signingOut;
+    private string? error, unreachable;
+
+    private bool OnLoginPage => Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("login");
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += StateHasChanged;
+        Navigation.LocationChanged += Guard;
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        unreachable = null;
+        var me = await Api.Get<UserDto>("api/auth/me");
+        if (me.Ok) Session.Set(me.Value);
+        else if (me.Status != HttpStatusCode.Unauthorized)
+        {
+            unreachable = me.Error;
+            return;
+        }
+        ready = true;
+        Redirect();
+    }
+
+    private void Guard(object? sender, LocationChangedEventArgs e)
+    {
+        error = null;
+        Redirect();
+        StateHasChanged();
+    }
+
+    // The server protects the data. This only keeps a visitor on the sign-in page.
+    private void Redirect()
+    {
+        if (ready && Session.User is null && !OnLoginPage) Navigation.NavigateTo("login", replace: true);
+    }
+
+    private async Task SignOut()
+    {
+        signingOut = true;
+        var answer = await Api.Post("api/auth/logout");
+        signingOut = false;
+        error = answer.Error;
+        if (!answer.Ok) return;
+        // A full load, so nothing of this user stays in memory.
+        Navigation.NavigateTo("login", forceLoad: true);
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= StateHasChanged;
+        Navigation.LocationChanged -= Guard;
+    }
+}

@@ -1,0 +1,47 @@
+@* A one-field form. It stays open and locked while saving, and keeps its text when saving fails. *@
+<div class="name-form" @onkeydown="OnKeyDown">
+    <FluentTextInput @bind-Value="value" Immediate="true" ImmediateDelay="0" AriaLabel="@Label" Placeholder="@Label"
+                     Disabled="busy" Autofocus="true" MaxLength="MaxLength" data-testid="@InputTestId" @onkeydown="OnInputKey" />
+    <ErrorBar Message="@error" />
+    <div class="row">
+        <FluentButton Appearance="ButtonAppearance.Primary" Disabled="busy" Loading="busy" OnClick="Submit"
+                      data-testid="@SubmitTestId">@SubmitText</FluentButton>
+        <FluentButton Class="cancel" Disabled="busy" OnClick="OnCancel">Cancel</FluentButton>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = "";
+    /// <summary>Saves the text. Returns the error to show, or null.</summary>
+    [Parameter, EditorRequired] public Func<string, Task<string?>> Save { get; set; } = null!;
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public string Initial { get; set; } = "";
+    [Parameter] public int MaxLength { get; set; } = Limits.Name;
+    [Parameter] public string? InputTestId { get; set; }
+    [Parameter] public string? SubmitTestId { get; set; }
+
+    private string value = "";
+    private string? error;
+    private bool busy;
+
+    protected override void OnInitialized() => value = Initial;
+
+    // Enter counts only in the field, so on the Cancel button it cancels. It counts on key down,
+    // so the Enter that opened the form cannot also send it.
+    private Task OnInputKey(KeyboardEventArgs e) => e.Key == "Enter" ? Submit() : Task.CompletedTask;
+
+    private Task OnKeyDown(KeyboardEventArgs e) =>
+        e.Key == "Escape" && !busy ? OnCancel.InvokeAsync() : Task.CompletedTask;
+
+    private async Task Submit()
+    {
+        if (busy) return;
+        error = Rules.CheckText(value, Label, MaxLength);
+        if (error is not null) return;
+        busy = true;
+        error = await Save(value.Trim());
+        busy = false;
+        if (error is null) await OnCancel.InvokeAsync();
+    }
+}

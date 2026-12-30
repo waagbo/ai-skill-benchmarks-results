@@ -1,0 +1,56 @@
+@using System.Globalization
+
+<FluentButton Id="@($"card-{Card.Id}")" Class="card" data-testid="card" data-card-title="@Card.Title"
+              aria-describedby="move-help" OnClick="OnOpen">
+    <span class="card-body">
+        @if (Card.LabelIds.Count > 0)
+        {
+            <span class="labels">
+                @foreach (var label in Labels.Where(l => Card.LabelIds.Contains(l.Id)))
+                {
+                    <LabelChip Label="label" />
+                }
+            </span>
+        }
+        <span class="card-title">@Card.Title</span>
+        @if (Card.DueDate is not null || Card.Checklist.Count > 0 || Card.AssigneeIds.Count > 0)
+        {
+            <span class="card-meta">
+                @if (Card.DueDate is { } due)
+                {
+                    var overdue = Rules.IsOverdue(due, DateOnly.FromDateTime(DateTime.Now));
+                    <span class="due @(overdue ? "overdue" : null)">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CalendarLtr())" Color="Color.Custom" CustomColor="currentColor" />
+                        @Format(due)@(overdue ? " overdue" : "")
+                    </span>
+                }
+                @if (Card.Checklist.Count > 0)
+                {
+                    var (done, total) = Rules.Progress(Card.Checklist);
+                    <span class="progress @(done == total ? "complete" : null)" title="Checklist">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+                        @done of @total
+                    </span>
+                }
+                <span class="assignees">
+                    @foreach (var member in Members.Where(m => Card.AssigneeIds.Contains(m.UserId)))
+                    {
+                        <Avatar Name="@member.Name" />
+                    }
+                </span>
+            </span>
+        }
+    </span>
+</FluentButton>
+
+@code {
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+    [Parameter, EditorRequired] public List<LabelDto> Labels { get; set; } = [];
+    [Parameter, EditorRequired] public List<MemberDto> Members { get; set; } = [];
+    [Parameter] public EventCallback OnOpen { get; set; }
+
+    private static string Format(DateOnly date) =>
+        // The year only when the day could be mistaken for one in another year.
+        date.ToString(Math.Abs(date.DayNumber - DateOnly.FromDateTime(DateTime.Now).DayNumber) < 180 ? "d MMM" : "d MMM yyyy",
+            CultureInfo.InvariantCulture);
+}
