@@ -1,0 +1,94 @@
+@* A one-field form that opens in place: add a card, add a list, rename, add an item. *@
+@implements IDisposable
+
+<form class="inline-form" @onsubmit="SubmitAsync" @onsubmit:preventDefault @onkeydown="OnKeyDownAsync">
+    <FluentTextInput @ref="_input"
+                     @bind-Value="_value"
+                     Immediate="true"
+                     ImmediateDelay="0"
+                     MaxLength="MaxLength"
+                     Placeholder="@Label"
+                     AriaLabel="@Label"
+                     AutoComplete="off"
+                     Class="inline-input"
+                     data-testid="@InputTestId" />
+    <div class="inline-actions">
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Size="ButtonSize.Small" Disabled="_busy" data-testid="@SubmitTestId">
+            @SubmitText
+        </FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" OnClick="OnCancel">Cancel</FluentButton>
+    </div>
+</form>
+
+@code {
+    private FluentTextInput? _input;
+    private string? _value;
+    private bool _busy;
+    private bool _closed;
+
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string SubmitText { get; set; } = "";
+
+    [Parameter]
+    public string? InitialValue { get; set; }
+
+    [Parameter]
+    public int MaxLength { get; set; } = 200;
+
+    [Parameter]
+    public string? InputTestId { get; set; }
+
+    [Parameter]
+    public string? SubmitTestId { get; set; }
+
+    /// <summary>Gets the trimmed, non-empty text.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, Task> OnSubmit { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public EventCallback OnCancel { get; set; }
+
+    protected override void OnInitialized() => _value = InitialValue;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _input is null)
+        {
+            return;
+        }
+
+        // The web component needs a moment before it can take focus.
+        await Task.Delay(30);
+        if (!_closed)
+        {
+            await _input.FocusAsync();
+        }
+    }
+
+    public void Dispose() => _closed = true;
+
+    private async Task SubmitAsync()
+    {
+        var text = _value?.Trim();
+        if (_busy || string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await OnSubmit(text);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task OnKeyDownAsync(KeyboardEventArgs e) =>
+        e.Key == "Escape" ? OnCancel.InvokeAsync() : Task.CompletedTask;
+}

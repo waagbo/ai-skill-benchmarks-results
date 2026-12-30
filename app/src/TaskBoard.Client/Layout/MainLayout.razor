@@ -1,0 +1,40 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<header class="topbar">
+    <FluentLink Href="" Class="brand">
+        <FluentIcon Value="AppIcons.Board" Color="Color.Custom" CustomColor="#ffffff" />
+        <span>Task board</span>
+    </FluentLink>
+
+    @if (Session.User is { } user)
+    {
+        <div class="topbar-user">
+            <PersonAvatar Name="@user.Name" Color="user.Color" Size="AvatarSize.Size28" />
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="sign-out" data-testid="logout" OnClick="SignOutAsync">
+                Sign out
+            </FluentButton>
+        </div>
+    }
+</header>
+
+<main class="content">
+    @Body
+</main>
+
+@code {
+    protected override void OnInitialized() => Session.AuthenticationStateChanged += OnSessionChanged;
+
+    public void Dispose() => Session.AuthenticationStateChanged -= OnSessionChanged;
+
+    private void OnSessionChanged(Task<AuthenticationState> state) => InvokeAsync(StateHasChanged);
+
+    private async Task SignOutAsync()
+    {
+        await Session.SignOutAsync();
+        // Without a return address: whoever signs in next starts at their own overview.
+        Navigation.NavigateTo("login");
+    }
+}

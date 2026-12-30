@@ -1,0 +1,129 @@
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@($"{List.Name} list")">
+    <header class="list-header">
+        @if (_renaming)
+        {
+            <InlineForm Label="New list name"
+                        SubmitText="Save"
+                        InitialValue="@List.Name"
+                        MaxLength="Limits.ListName"
+                        OnSubmit="RenameAsync"
+                        OnCancel="() => _renaming = false" />
+        }
+        else
+        {
+            <h2>@List.Name <span class="list-count">@VisibleCards.Count</span></h2>
+            @* A fluent-menu stops working once its element has been moved in the page, so a list
+               that changes place gets a new one. *@
+            <span @key="Index" class="list-menu">
+                <FluentButton Id="@MenuButtonId"
+                              Appearance="ButtonAppearance.Subtle"
+                              Size="ButtonSize.Small"
+                              IconStart="AppIcons.More"
+                              IconOnly="true"
+                              Title="@($"Actions for {List.Name}")" />
+                <FluentMenu Trigger="@MenuButtonId">
+                    <FluentMenuList>
+                        <FluentMenuItem OnClick="() => _renaming = true">Rename</FluentMenuItem>
+                        <FluentMenuItem Disabled="Index == 0" OnClick="() => MoveAsync(-1)">Move left</FluentMenuItem>
+                        <FluentMenuItem Disabled="IsLast" OnClick="() => MoveAsync(1)">Move right</FluentMenuItem>
+                    </FluentMenuList>
+                </FluentMenu>
+            </span>
+        }
+    </header>
+
+    <FluentSortableList TItem="Guid"
+                        Id="@($"{ListIdPrefix}{List.Id}")"
+                        Group="cards"
+                        Class="card-list"
+                        AriaLabel="@($"Cards in {List.Name}")"
+                        Items="VisibleCards.Select(c => c.Id).ToList()"
+                        OnUpdate="DropAsync"
+                        OnRemove="DropAsync">
+        <ItemTemplate Context="cardId">
+            @if (VisibleCards.FirstOrDefault(c => c.Id == cardId) is { } card)
+            {
+                <CardTile Card="card" Board="Store.Board!" Today="Today" OnOpen="() => OnOpenCard.InvokeAsync(card.Id)" />
+            }
+        </ItemTemplate>
+    </FluentSortableList>
+
+    <div class="add-card">
+        @if (_adding)
+        {
+            <InlineForm Label="Card title"
+                        SubmitText="Add card"
+                        MaxLength="Limits.CardTitle"
+                        InputTestId="card-title-input"
+                        SubmitTestId="card-add-submit"
+                        OnSubmit="AddCardAsync"
+                        OnCancel="() => _adding = false" />
+        }
+        else
+        {
+            <FluentButton Class="add-card-button" Appearance="ButtonAppearance.Subtle" IconStart="AppIcons.Add" OnClick="() => _adding = true" data-testid="card-add">
+                Add a card
+            </FluentButton>
+        }
+    </div>
+</section>
+
+@code {
+    private const string ListIdPrefix = "cards-";
+
+    private bool _adding;
+    private bool _renaming;
+
+    [Parameter, EditorRequired]
+    public BoardStore Store { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ListDto List { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public int Index { get; set; }
+
+    [Parameter, EditorRequired]
+    public List<CardDto> VisibleCards { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public DateOnly Today { get; set; }
+
+    /// <summary>Runs a change and reports its failure on the board.</summary>
+    [Parameter, EditorRequired]
+    public Func<Func<Task>, Task> Run { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback<Guid> OnOpenCard { get; set; }
+
+    [Parameter]
+    public EventCallback<CardDrop> OnDrop { get; set; }
+
+    private string MenuButtonId => $"list-menu-{List.Id}";
+
+    private bool IsLast => Index >= (Store.Board?.Lists.Count ?? 0) - 1;
+
+    private Task DropAsync(FluentSortableListEventArgs e)
+    {
+        // Moving to another list raises "remove" on the list the card left; moving within a list
+        // raises "update". Both carry the two lists and positions.
+        return Guid.TryParse(e.FromListId?.Replace(ListIdPrefix, ""), out var from)
+            && Guid.TryParse(e.ToListId?.Replace(ListIdPrefix, ""), out var to)
+                ? OnDrop.InvokeAsync(new CardDrop(from, e.OldIndex, to, e.NewIndex))
+                : Task.CompletedTask;
+    }
+
+    private Task AddCardAsync(string title) => Run(async () =>
+    {
+        await Store.AddCardAsync(List.Id, title);
+        _adding = false;
+    });
+
+    private Task RenameAsync(string name) => Run(async () =>
+    {
+        await Store.RenameListAsync(List.Id, name);
+        _renaming = false;
+    });
+
+    private Task MoveAsync(int by) => Run(() => Store.MoveListAsync(List.Id, Index + by));
+}

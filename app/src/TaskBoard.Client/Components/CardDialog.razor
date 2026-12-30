@@ -1,0 +1,347 @@
+@inherits BoardDialog
+
+<FluentDialogBody data-testid="card-dialog">
+    <ChildContent>
+        <ErrorBar @bind-Message="Error" />
+
+        <div class="card-dialog-grid">
+            <div class="card-dialog-main">
+                <FluentTextInput @bind-Value="_title"
+                                 Immediate="true"
+                                 ImmediateDelay="0"
+                                 MaxLength="Limits.CardTitle"
+                                 AriaLabel="Title"
+                                 AutoComplete="off"
+                                 Class="dialog-title-input"
+                                 Width="100%"
+                                 data-testid="card-dialog-title" />
+
+                <FluentTextArea @bind-Value="_description"
+                                Immediate="true"
+                                ImmediateDelay="0"
+                                Label="Description"
+                                MaxLength="Limits.CardDescription"
+                                Resize="TextAreaResize.Vertical"
+                                Width="100%"
+                                Class="dialog-description"
+                                data-testid="card-dialog-description" />
+
+                <section aria-labelledby="checklist-heading">
+                    <div class="checklist-head">
+                        <h3 id="checklist-heading">Checklist</h3>
+                        @if (_checklist.Count > 0)
+                        {
+                            <span>@DoneCount of @_checklist.Count</span>
+                        }
+                    </div>
+                    @if (_checklist.Count > 0)
+                    {
+                        <FluentProgressBar Min="0" Max="@_checklist.Count" Value="@DoneCount" Thickness="ProgressThickness.Large" aria-label="Checklist progress" />
+                    }
+                    <ul class="checklist">
+                        @foreach (var item in _checklist)
+                        {
+                            <li @key="item.Key" class="@(item.IsDone ? "done" : null)">
+                                <FluentCheckbox @bind-Value="item.IsDone" Label="@item.Text" />
+                                <FluentButton Class="checklist-remove"
+                                              Appearance="ButtonAppearance.Subtle"
+                                              Size="ButtonSize.Small"
+                                              IconStart="AppIcons.Dismiss"
+                                              IconOnly="true"
+                                              Title="@($"Remove item: {item.Text}")"
+                                              OnClick="() => _checklist.Remove(item)" />
+                            </li>
+                        }
+                    </ul>
+                    @if (_addingItem)
+                    {
+                        @* The key starts the form afresh for the next item. *@
+                        <InlineForm @key="_checklist.Count"
+                                    Label="New checklist item"
+                                    SubmitText="Add"
+                                    MaxLength="Limits.ChecklistText"
+                                    OnSubmit="AddItemAsync"
+                                    OnCancel="() => _addingItem = false" />
+                    }
+                    else
+                    {
+                        <FluentButton Class="link-button" Appearance="ButtonAppearance.Transparent" IconStart="AppIcons.Add" OnClick="() => _addingItem = true">
+                            Add an item
+                        </FluentButton>
+                    }
+                </section>
+            </div>
+
+            <div class="card-dialog-side">
+                <FluentSelect TOption="ListDto"
+                              TValue="string"
+                              Label="List"
+                              Items="Board.Lists"
+                              OptionValue="@(l => l!.Id.ToString())"
+                              OptionText="@(l => l!.Name)"
+                              @bind-Value="_listId"
+                              Width="100%"
+                              data-testid="card-dialog-list" />
+
+                <FluentDatePicker TValue="DateTime?"
+                                  RenderStyle="DatePickerRenderStyle.Native"
+                                  Label="Due date"
+                                  @bind-Value="_dueDate"
+                                  Width="100%" />
+
+                <section aria-labelledby="labels-heading">
+                    <h3 id="labels-heading">Labels</h3>
+                    <span class="card-labels">
+                        @foreach (var label in _labelIds.Select(id => Board.Labels.FirstOrDefault(l => l.Id == id)))
+                        {
+                            if (label is not null)
+                            {
+                                <LabelChip @key="label.Id" Label="label" />
+                            }
+                        }
+                    </span>
+                    <FluentButton Class="link-button" Appearance="ButtonAppearance.Transparent" IconStart="AppIcons.Add" OnClick="ToggleLabelPanel" aria-expanded="@(_showLabels ? "true" : "false")">
+                        Add a label
+                    </FluentButton>
+
+                    @if (_showLabels)
+                    {
+                        <div class="picker">
+                            <ul>
+                                @foreach (var label in Board.Labels)
+                                {
+                                    <li @key="label.Id">
+                                        @if (_renamingLabel == label.Id)
+                                        {
+                                            <InlineForm Label="New label name"
+                                                        SubmitText="Rename"
+                                                        InitialValue="@label.Name"
+                                                        MaxLength="Limits.LabelName"
+                                                        OnSubmit="name => RenameLabelAsync(label.Id, name)"
+                                                        OnCancel="() => _renamingLabel = null" />
+                                        }
+                                        else
+                                        {
+                                            <FluentCheckbox Value="_labelIds.Contains(label.Id)"
+                                                            ValueChanged="(bool on) => Toggle(_labelIds, label.Id, on)"
+                                                            AriaLabel="@label.Name" />
+                                            <LabelChip Label="label" />
+                                            <FluentButton Class="picker-edit"
+                                                          Appearance="ButtonAppearance.Subtle"
+                                                          Size="ButtonSize.Small"
+                                                          IconStart="AppIcons.Edit"
+                                                          IconOnly="true"
+                                                          Title="@($"Rename label {label.Name}")"
+                                                          OnClick="() => _renamingLabel = label.Id" />
+                                        }
+                                    </li>
+                                }
+                            </ul>
+
+                            <form class="new-label" @onsubmit="CreateLabelAsync" @onsubmit:preventDefault>
+                                <FluentTextInput @bind-Value="_newLabelName"
+                                                 Immediate="true"
+                                                 ImmediateDelay="0"
+                                                 Label="New label"
+                                                 Placeholder="Name"
+                                                 MaxLength="Limits.LabelName"
+                                                 AutoComplete="off"
+                                                 Width="100%" />
+                                <FluentSelect TOption="LabelColor"
+                                              TValue="string"
+                                              Label="Colour"
+                                              Items="Enum.GetValues<LabelColor>()"
+                                              OptionValue="@(c => c.ToString())"
+                                              OptionText="@(c => c.ToString())"
+                                              @bind-Value="_newLabelColor"
+                                              Width="100%" />
+                                <FluentButton Type="ButtonType.Submit" Size="ButtonSize.Small">Create label</FluentButton>
+                            </form>
+                        </div>
+                    }
+                </section>
+
+                <section aria-labelledby="assigned-heading">
+                    <h3 id="assigned-heading">Assigned to</h3>
+                    <ul class="people">
+                        @foreach (var member in Board.Members.Where(m => _assigneeIds.Contains(m.Id)))
+                        {
+                            <li @key="member.Id">
+                                <PersonAvatar Name="@member.Name" Color="member.Color" Size="AvatarSize.Size24" />
+                                <span>@member.Name</span>
+                            </li>
+                        }
+                    </ul>
+                    <FluentButton Class="link-button" Appearance="ButtonAppearance.Transparent" IconStart="AppIcons.Add" OnClick="() => _showMembers = !_showMembers" aria-expanded="@(_showMembers ? "true" : "false")">
+                        Assign a member
+                    </FluentButton>
+
+                    @if (_showMembers)
+                    {
+                        <div class="picker">
+                            <ul>
+                                @foreach (var member in Board.Members)
+                                {
+                                    <li @key="member.Id">
+                                        <FluentCheckbox Value="_assigneeIds.Contains(member.Id)"
+                                                        ValueChanged="(bool on) => Toggle(_assigneeIds, member.Id, on)"
+                                                        Label="@member.Name" />
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    }
+                </section>
+            </div>
+        </div>
+    </ChildContent>
+    <ActionTemplate>
+        <div class="dialog-actions">
+            <FluentButton Class="remove-card" Appearance="ButtonAppearance.Transparent" Disabled="Busy" OnClick="RemoveAsync" data-testid="card-dialog-remove">
+                Remove card
+            </FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Outline" OnClick="() => Dialog.CancelAsync()">Cancel</FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Primary" Disabled="Busy" OnClick="SaveAsync" data-testid="card-dialog-save">
+                Save
+            </FluentButton>
+        </div>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private sealed class Item
+    {
+        public Guid Key { get; } = Guid.NewGuid();
+
+        public Guid? Id { get; init; }
+
+        public required string Text { get; init; }
+
+        public bool IsDone { get; set; }
+    }
+
+    // What the user is editing. Nothing about the card is stored before "Save".
+    private string? _title;
+    private string? _description;
+    private string? _listId;
+    private DateTime? _dueDate;
+    private List<Guid> _labelIds = [];
+    private List<Guid> _assigneeIds = [];
+    private List<Item> _checklist = [];
+    private string _originalListId = "";
+    private int _version;
+
+    private bool _addingItem;
+    private bool _showLabels;
+    private bool _showMembers;
+    private Guid? _renamingLabel;
+    private string? _newLabelName;
+    private string? _newLabelColor = nameof(LabelColor.Purple);
+
+    [Parameter, EditorRequired]
+    public Guid CardId { get; set; }
+
+    private int DoneCount => _checklist.Count(i => i.IsDone);
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        var list = Board.Lists.First(l => l.Cards.Any(c => c.Id == CardId));
+        var card = list.Cards.First(c => c.Id == CardId);
+
+        _title = card.Title;
+        _description = card.Description;
+        _listId = _originalListId = list.Id.ToString();
+        _dueDate = card.DueDate?.ToDateTime(TimeOnly.MinValue);
+        _labelIds = [.. card.LabelIds];
+        _assigneeIds = [.. card.AssigneeIds];
+        _checklist = card.Checklist.Select(i => new Item { Id = i.Id, Text = i.Text, IsDone = i.IsDone }).ToList();
+        _version = card.Version;
+    }
+
+    private static void Toggle(List<Guid> ids, Guid id, bool on)
+    {
+        if (!on)
+        {
+            ids.Remove(id);
+        }
+        else if (!ids.Contains(id))
+        {
+            ids.Add(id);
+        }
+    }
+
+    private void ToggleLabelPanel()
+    {
+        _showLabels = !_showLabels;
+        _renamingLabel = null;
+    }
+
+    private Task AddItemAsync(string text)
+    {
+        _checklist.Add(new Item { Text = text });
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    // Labels belong to the board, so changing them takes effect at once.
+    private async Task CreateLabelAsync()
+    {
+        var name = _newLabelName?.Trim();
+        if (string.IsNullOrEmpty(name) || !Enum.TryParse<LabelColor>(_newLabelColor, out var color))
+        {
+            return;
+        }
+
+        if (await TryAsync(() => Store.AddLabelAsync(name, color)))
+        {
+            _newLabelName = null;
+            if (Board.Labels.FirstOrDefault(l => l.Name == name) is { } created)
+            {
+                Toggle(_labelIds, created.Id, true);
+            }
+        }
+    }
+
+    private async Task RenameLabelAsync(Guid labelId, string name)
+    {
+        if (await TryAsync(() => Store.RenameLabelAsync(labelId, name)))
+        {
+            _renamingLabel = null;
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_title))
+        {
+            Error = "A card needs a title.";
+            return;
+        }
+
+        var request = new UpdateCardRequest(
+            _title,
+            _description ?? "",
+            _dueDate is { } due ? DateOnly.FromDateTime(due) : null,
+            _labelIds,
+            _assigneeIds,
+            _checklist.Select(i => new ChecklistItemInput(i.Id, i.Text, i.IsDone)).ToList(),
+            _listId != _originalListId && Guid.TryParse(_listId, out var listId) ? listId : null,
+            _version);
+
+        if (await TryAsync(() => Store.UpdateCardAsync(CardId, request)))
+        {
+            await Dialog.CloseAsync();
+        }
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (await TryAsync(() => Store.RemoveCardAsync(CardId)))
+        {
+            await Dialog.CloseAsync();
+        }
+    }
+}

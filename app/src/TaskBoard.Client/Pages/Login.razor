@@ -1,0 +1,89 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in – Task board</PageTitle>
+
+<div class="login">
+    <FluentCard Class="login-card">
+        <h1>Sign in</h1>
+        <form @onsubmit="SignInAsync" @onsubmit:preventDefault>
+            <FluentTextInput @bind-Value="_email"
+                             Immediate="true"
+                             ImmediateDelay="0"
+                             TextInputType="TextInputType.Email"
+                             Label="Email"
+                             AutoComplete="username"
+                             Width="100%"
+                             data-testid="login-email" />
+            <FluentTextInput @bind-Value="_password"
+                             Immediate="true"
+                             ImmediateDelay="0"
+                             TextInputType="TextInputType.Password"
+                             Label="Password"
+                             AutoComplete="current-password"
+                             Width="100%"
+                             data-testid="login-password" />
+            <ErrorBar @bind-Message="_error" />
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="login-submit">
+                Sign in
+            </FluentButton>
+        </form>
+    </FluentCard>
+</div>
+
+@code {
+    private string? _email;
+    private string? _password;
+    private string? _error;
+    private bool _busy;
+
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if ((await Session.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true)
+        {
+            Leave();
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrEmpty(_password))
+        {
+            _error = "Enter your email address and password.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Session.SignInAsync(_email, _password);
+            Leave();
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>Goes where the user was heading, but never to another site.</summary>
+    private void Leave()
+    {
+        var local = ReturnUrl is ['/', ..] && ReturnUrl is not ['/', '/' or '\\', ..];
+        Navigation.NavigateTo(local ? ReturnUrl!.TrimStart('/') : "", replace: true);
+    }
+}

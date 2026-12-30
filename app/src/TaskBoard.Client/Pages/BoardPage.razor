@@ -1,0 +1,249 @@
+@page "/boards/{BoardId:guid}"
+@implements IDisposable
+@inject ApiClient Api
+@inject IDialogService Dialogs
+
+<PageTitle>@(_store?.Board?.Name ?? "Board") – Task board</PageTitle>
+
+@if (_store?.Board is { } board)
+{
+    var today = DateOnly.FromDateTime(DateTime.Now);
+
+    <div class="board-page">
+        <div class="board-header">
+            <h1 data-testid="board-title">@board.Name</h1>
+            <span class="avatar-stack">
+                @foreach (var member in board.Members)
+                {
+                    <PersonAvatar @key="member.Id" Name="@member.Name" Color="member.Color" />
+                }
+            </span>
+            <FluentButton Appearance="ButtonAppearance.Outline" IconStart="AppIcons.Person" OnClick="OpenMembersAsync">
+                Members
+            </FluentButton>
+
+            <div class="board-filters">
+                <div class="label-filter" role="group" aria-label="Filter by label">
+                    @foreach (var label in board.Labels)
+                    {
+                        <FluentToggleButton @key="label.Id"
+                                            Class="@($"filter-chip {LabelChip.Css(label.Color)}")"
+                                            Size="ButtonSize.Small"
+                                            Pressed="@_filterLabels.Contains(label.Id)"
+                                            OnClick="() => ToggleFilter(label.Id)">
+                            @label.Name
+                        </FluentToggleButton>
+                    }
+                </div>
+                <FluentTextInput @bind-Value="_filterText"
+                                 Immediate="true"
+                                 ImmediateDelay="100"
+                                 Placeholder="Filter cards"
+                                 AriaLabel="Filter cards by text"
+                                 AutoComplete="off"
+                                 Class="filter-text"
+                                 data-testid="filter-text">
+                    <StartTemplate>
+                        <FluentIcon Value="AppIcons.Search" />
+                    </StartTemplate>
+                </FluentTextInput>
+            </div>
+        </div>
+
+        <ErrorBar @bind-Message="_error" />
+
+        <p id="move-help" class="visually-hidden">
+            To move a card with the keyboard, focus it, press Space to pick it up, use the arrow keys, and press Space again.
+        </p>
+
+        <div class="board" role="group" aria-label="Lists" aria-describedby="move-help">
+            @for (var i = 0; i < board.Lists.Count; i++)
+            {
+                var list = board.Lists[i];
+                <ListColumn @key="list.Id"
+                            Store="_store"
+                            List="list"
+                            Index="i"
+                            VisibleCards="Visible(list)"
+                            Today="today"
+                            Run="TryAsync"
+                            OnOpenCard="OpenCardAsync"
+                            OnDrop="DropAsync" />
+            }
+
+            <div class="add-list">
+                @if (_addingList)
+                {
+                    <InlineForm Label="List name"
+                                SubmitText="Add list"
+                                MaxLength="Limits.ListName"
+                                InputTestId="list-name-input"
+                                SubmitTestId="list-add-submit"
+                                OnSubmit="AddListAsync"
+                                OnCancel="() => _addingList = false" />
+                }
+                else
+                {
+                    <FluentButton Class="add-list-button" Appearance="ButtonAppearance.Transparent" IconStart="AppIcons.Add" OnClick="() => _addingList = true" data-testid="list-add">
+                        Add a list
+                    </FluentButton>
+                }
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="page-message">
+        @if (_error is null)
+        {
+            <FluentSpinner />
+        }
+        else
+        {
+            <h1>@_error</h1>
+            <FluentLink Href="">Go to your boards</FluentLink>
+        }
+    </div>
+}
+
+@code {
+    private readonly HashSet<Guid> _filterLabels = [];
+    private BoardStore? _store;
+    private string? _filterText;
+    private string? _error;
+    private bool _addingList;
+    private bool _dialogOpen;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_store?.BoardId == BoardId)
+        {
+            return;
+        }
+
+        Dispose();
+        _filterLabels.Clear();
+        _filterText = null;
+        _store = new BoardStore(Api, BoardId);
+        _store.Changed += OnBoardChanged;
+        await TryAsync(_store.ReloadAsync);
+    }
+
+    public void Dispose()
+    {
+        if (_store is not null)
+        {
+            _store.Changed -= OnBoardChanged;
+        }
+    }
+
+    private void OnBoardChanged() => InvokeAsync(StateHasChanged);
+
+    /// <summary>Makes a change and shows why if it fails.</summary>
+    private async Task TryAsync(Func<Task> change)
+    {
+        _error = null;
+        try
+        {
+            await change();
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+
+        StateHasChanged();
+    }
+
+    private List<CardDto> Visible(ListDto list) =>
+        list.Cards.Where(card => CardFilter.Matches(card, _filterText, _filterLabels)).ToList();
+
+    private void ToggleFilter(Guid labelId)
+    {
+        if (!_filterLabels.Remove(labelId))
+        {
+            _filterLabels.Add(labelId);
+        }
+    }
+
+    private Task AddListAsync(string name) => TryAsync(async () =>
+    {
+        await _store!.AddListAsync(name);
+        _addingList = false;
+    });
+
+    /// <summary>A card was dragged, or moved with the keyboard.</summary>
+    private Task DropAsync(CardDrop drop)
+    {
+        var from = _store?.Board?.Lists.FirstOrDefault(l => l.Id == drop.FromListId);
+        var to = _store?.Board?.Lists.FirstOrDefault(l => l.Id == drop.ToListId);
+        if (from is null || to is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        var shown = Visible(from);
+        if (drop.OldIndex < 0 || drop.OldIndex >= shown.Count)
+        {
+            return Task.CompletedTask;
+        }
+
+        var cardId = shown[drop.OldIndex].Id;
+        var before = CardPlacement.BeforeCardId(
+            to.Cards.Select(c => c.Id).ToList(), Visible(to).Select(c => c.Id).ToList(), cardId, drop.NewIndex);
+
+        return TryAsync(() => _store!.MoveCardAsync(cardId, to.Id, before));
+    }
+
+    private async Task OpenCardAsync(Guid cardId)
+    {
+        if (_dialogOpen)
+        {
+            return;
+        }
+
+        _dialogOpen = true;
+        try
+        {
+            // Start from what the server has now; others may have edited the card.
+            await TryAsync(_store!.ReloadAsync);
+
+            var card = _store.Board?.Lists.SelectMany(l => l.Cards).FirstOrDefault(c => c.Id == cardId);
+            if (card is null)
+            {
+                _error ??= "The card has been removed.";
+                return;
+            }
+
+            await Dialogs.ShowDialogAsync<CardDialog>(options =>
+            {
+                options.Modal = true;
+                options.Width = "780px";
+                options.Class = "card-dialog";
+                options.AdditionalAttributes = new Dictionary<string, object> { ["aria-label"] = card.Title };
+                options.Parameters.Add(nameof(CardDialog.Store), _store);
+                options.Parameters.Add(nameof(CardDialog.CardId), cardId);
+            });
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+    }
+
+    private async Task OpenMembersAsync()
+    {
+        await TryAsync(_store!.ReloadAsync);
+        await Dialogs.ShowDialogAsync<MembersDialog>(options =>
+        {
+            options.Modal = true;
+            options.Width = "480px";
+            options.Header.Title = "Members";
+            options.Parameters.Add(nameof(MembersDialog.Store), _store);
+        });
+    }
+}

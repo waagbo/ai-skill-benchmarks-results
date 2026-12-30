@@ -1,0 +1,131 @@
+@page "/"
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@inject IDialogService Dialogs
+
+<PageTitle>Your boards – Task board</PageTitle>
+
+<div class="overview">
+    <h1>Your boards</h1>
+    <ErrorBar @bind-Message="_error" />
+
+    @if (_boards is null)
+    {
+        <FluentSpinner />
+    }
+    else
+    {
+        <ul class="board-grid">
+            @foreach (var board in _boards)
+            {
+                <li @key="board.Id" class="board-grid-item">
+                    <FluentCard Class="board-tile" Role="link" OnClick="() => Open(board.Id)" data-testid="board-tile">
+                        <span class="board-tile-name">@board.Name</span>
+                        <span class="avatar-stack">
+                            @foreach (var member in board.Members)
+                            {
+                                <PersonAvatar @key="member.Id" Name="@member.Name" Color="member.Color" />
+                            }
+                        </span>
+                    </FluentCard>
+                    @if (board.Role == BoardRole.Owner)
+                    {
+                        var menuId = $"board-menu-{board.Id}";
+                        <FluentButton Id="@menuId"
+                                      Class="board-tile-menu"
+                                      Appearance="ButtonAppearance.Subtle"
+                                      Size="ButtonSize.Small"
+                                      IconStart="AppIcons.More"
+                                      IconOnly="true"
+                                      Title="@($"Actions for {board.Name}")" />
+                        <FluentMenu Trigger="@menuId">
+                            <FluentMenuList>
+                                <FluentMenuItem OnClick="() => DeleteAsync(board)">Delete board</FluentMenuItem>
+                            </FluentMenuList>
+                        </FluentMenu>
+                    }
+                </li>
+            }
+
+            <li class="board-grid-item">
+                @if (_creating)
+                {
+                    <div class="board-create-form">
+                        <InlineForm Label="Board name"
+                                    SubmitText="Create"
+                                    MaxLength="Limits.BoardName"
+                                    InputTestId="board-name-input"
+                                    SubmitTestId="board-create-submit"
+                                    OnSubmit="CreateAsync"
+                                    OnCancel="() => _creating = false" />
+                    </div>
+                }
+                else
+                {
+                    <FluentButton Class="board-create" Appearance="ButtonAppearance.Outline" IconStart="AppIcons.Add" OnClick="() => _creating = true" data-testid="board-create">
+                        Create a board
+                    </FluentButton>
+                }
+            </li>
+        </ul>
+    }
+</div>
+
+@code {
+    private List<BoardSummaryDto>? _boards;
+    private bool _creating;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _boards = await Api.GetAsync<List<BoardSummaryDto>>("api/boards");
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+    }
+
+    private void Open(Guid boardId) => Navigation.NavigateTo($"boards/{boardId}");
+
+    private async Task CreateAsync(string name)
+    {
+        try
+        {
+            var board = await Api.SendAsync<CreatedBoardDto>(HttpMethod.Post, "api/boards", new CreateBoardRequest(name));
+            Open(board.Id);
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+    }
+
+    private async Task DeleteAsync(BoardSummaryDto board)
+    {
+        var answer = await Dialogs.ShowConfirmationAsync(
+            $"Delete “{board.Name}” with all its lists and cards? This cannot be undone.",
+            "Delete board",
+            "Delete",
+            "Cancel");
+        if (answer.Cancelled)
+        {
+            return;
+        }
+
+        try
+        {
+            await Api.SendAsync(HttpMethod.Delete, $"api/boards/{board.Id}");
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+
+        await LoadAsync();
+    }
+}

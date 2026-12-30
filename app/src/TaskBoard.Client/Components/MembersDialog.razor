@@ -1,0 +1,70 @@
+@inherits BoardDialog
+
+<FluentDialogBody>
+    <ChildContent>
+        <ErrorBar @bind-Message="Error" />
+
+        <ul class="members">
+            @foreach (var member in Board.Members)
+            {
+                <li @key="member.Id">
+                    <PersonAvatar Name="@member.Name" Color="member.Color" Size="AvatarSize.Size32" />
+                    <span class="member-name">
+                        <strong>@member.Name</strong>
+                        <span>@member.Email</span>
+                    </span>
+                    <span class="member-role">@member.Role</span>
+                    @if (IsOwner && member.Role != BoardRole.Owner)
+                    {
+                        <FluentButton Appearance="ButtonAppearance.Subtle"
+                                      Size="ButtonSize.Small"
+                                      Disabled="Busy"
+                                      aria-label="@($"Remove {member.Name}")"
+                                      OnClick="() => RemoveAsync(member.Id)">
+                            Remove
+                        </FluentButton>
+                    }
+                </li>
+            }
+        </ul>
+
+        @if (IsOwner)
+        {
+            <form class="add-member" @onsubmit="AddAsync" @onsubmit:preventDefault>
+                <FluentTextInput @bind-Value="_email"
+                                 Immediate="true"
+                                 ImmediateDelay="0"
+                                 TextInputType="TextInputType.Email"
+                                 Label="Add a member by email"
+                                 MaxLength="Limits.Email"
+                                 AutoComplete="off"
+                                 Width="100%" />
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="Busy">Add</FluentButton>
+            </form>
+        }
+        else
+        {
+            <p>Only the owner of the board can add or remove members.</p>
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton Appearance="ButtonAppearance.Outline" OnClick="() => Dialog.CloseAsync()">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private string? _email;
+
+    private bool IsOwner => Board.Role == BoardRole.Owner;
+
+    private async Task AddAsync()
+    {
+        var email = _email?.Trim();
+        if (!string.IsNullOrEmpty(email) && await TryAsync(() => Store.AddMemberAsync(email)))
+        {
+            _email = null;
+        }
+    }
+
+    private Task RemoveAsync(Guid userId) => TryAsync(() => Store.RemoveMemberAsync(userId));
+}

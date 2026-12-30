@@ -1,0 +1,63 @@
+<FluentCard Class="card-tile" Role="button" OnClick="OnOpen" data-testid="card" data-card-title="@Card.Title">
+    @if (Card.LabelIds.Count > 0)
+    {
+        <span class="card-labels">
+            @foreach (var labelId in Card.LabelIds)
+            {
+                if (Board.Labels.FirstOrDefault(l => l.Id == labelId) is { } label)
+                {
+                    <LabelChip @key="label.Id" Label="label" />
+                }
+            }
+        </span>
+    }
+
+    <span class="card-title">@Card.Title</span>
+
+    @if (Card.DueDate is not null || Card.Checklist.Count > 0 || Card.AssigneeIds.Count > 0)
+    {
+        <span class="card-meta">
+            @if (Card.DueDate is { } due)
+            {
+                var overdue = DueDates.IsOverdue(due, Today);
+                <span class="due @(overdue ? "due-overdue" : null)">
+                    <FluentIcon Value="AppIcons.Calendar" Color="Color.Custom" CustomColor="currentColor" />
+                    <span class="visually-hidden">Due </span>@DueDates.Format(due, Today)@(overdue ? " overdue" : null)
+                </span>
+            }
+
+            @if (Card.Checklist.Count > 0)
+            {
+                var done = Card.Checklist.Count(i => i.IsDone);
+                <span class="progress @(done == Card.Checklist.Count ? "progress-complete" : null)">
+                    <FluentIcon Value="AppIcons.Checklist" Color="Color.Custom" CustomColor="currentColor" />
+                    <span class="visually-hidden">Checklist </span>@done of @Card.Checklist.Count
+                </span>
+            }
+
+            <span class="avatar-stack assignees">
+                @foreach (var userId in Card.AssigneeIds)
+                {
+                    if (Board.Members.FirstOrDefault(m => m.Id == userId) is { } member)
+                    {
+                        <PersonAvatar @key="member.Id" Name="@member.Name" Color="member.Color" Size="AvatarSize.Size20" />
+                    }
+                }
+            </span>
+        </span>
+    }
+</FluentCard>
+
+@code {
+    [Parameter, EditorRequired]
+    public CardDto Card { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public BoardDto Board { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public DateOnly Today { get; set; }
+
+    [Parameter]
+    public EventCallback OnOpen { get; set; }
+}

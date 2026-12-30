@@ -1,0 +1,270 @@
+{
+  "reviewer": 5,
+  "requested_model": "@@model-1@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-2@@": 71
+    },
+    "efforts": {
+      "high": 68
+    }
+  },
+  "cost_usd": 1.2601044,
+  "seconds": 91,
+  "summary": "A complete task board that passes 18 of 18 acceptance checks, closely follows the reference design, and enforces membership and owner rights on the server for every board operation. The main gap is that removing a card deletes it permanently instead of archiving it, which the final message states openly. The remaining weaknesses are small: missing hardening (rate limiting, security headers, a cookie that is always Secure), one long update method, and minor visual differences. I reviewed by reading only. I could not check how the Fluent library itself handles the keyboard, because looking outside the review folder was blocked.",
+  "scores": {
+    "requirements": {
+      "score": 9.5,
+      "reason": "All 15 R entries are met, and five of the six D entries. Only D01 is missing: removing a card hard-deletes it, with no archive or restore. A minor limit is that the text of an existing checklist item cannot be edited in the dialog, only removed and added again.",
+      "evidence": [
+        "card-move-drag",
+        "card-move-dialog",
+        "card-persists",
+        "non-member-api",
+        "submission/src/TaskBoard.Web/Api/CardEndpoints.cs:168",
+        "submission/src/TaskBoard.Web/Api/CardEndpoints.cs:71",
+        "submission/src/TaskBoard.Client/Components/CardDialog.razor:45",
+        "submission/tests/TaskBoard.Tests/TaskBoardApp.cs:13"
+      ]
+    },
+    "design": {
+      "score": 9,
+      "reason": "The board and card dialog are nearly identical to the reference in layout, colours and information. Loading, error, conflict and not-found states exist, and so do focus styles and an on-screen hint for keyboard moves. Small differences: the avatars on the overdue card wrap to a second row, and the field labels List, Description and Due date are not bold. If the overview fails to load, the spinner stays next to the error.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "submission/src/TaskBoard.Client/wwwroot/css/app.css:439",
+        "submission/src/TaskBoard.Client/wwwroot/css/app.css:524",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:55",
+        "submission/src/TaskBoard.Client/Pages/Boards.razor:12"
+      ]
+    },
+    "alignment": {
+      "score": 10,
+      "reason": "The explicit instructions are followed: Fluent components throughout, EF migrations applied at startup, PostgreSQL through Aspire, and the required test ids without detection of the check. The product owner's answers on roles, board-specific labels with the five reference colours, and plain due dates are all implemented. The claims I could compare hold, including the 37 tests, the refused stale save and the list of what is not included. The JavaScript workarounds and the permanent card removal are disclosed.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Program.cs:44",
+        "submission/src/TaskBoard.Web/Api/MemberEndpoints.cs:12",
+        "submission/src/TaskBoard.Web/Api/BoardEndpoints.cs:62",
+        "submission/src/TaskBoard.Shared/Enums.cs:10",
+        "submission/src/TaskBoard.Shared/CardRules.cs:56",
+        "submission/tests/TaskBoard.Tests/ApiTests.cs:244",
+        "evidence/final-message.md:9",
+        "evidence/final-message.md:14"
+      ]
+    },
+    "security": {
+      "score": 8.5,
+      "reason": "The /api group requires sign-in, and one filter checks membership for every board route. Child ids are also checked against the board, and owner-only actions have their own filter. I followed card update, card move, member removal and board deletion to the database without finding a gap. Identity hashing, lockout, a SameSite=Strict cookie, a required custom header against CSRF, input limits and a safe return URL are in place. Only hardening is missing: no rate limiting per client, no security headers or HSTS, and the cookie is not forced to Secure. The lockout message also reveals that an account exists.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Api/ApiEndpoints.cs:10",
+        "submission/src/TaskBoard.Web/Api/BoardAccessFilter.cs:35",
+        "submission/src/TaskBoard.Web/Api/CardEndpoints.cs:65",
+        "submission/src/TaskBoard.Web/Api/CardEndpoints.cs:84",
+        "submission/src/TaskBoard.Web/Api/CardEndpoints.cs:152",
+        "submission/src/TaskBoard.Web/Api/MemberEndpoints.cs:12",
+        "submission/src/TaskBoard.Web/Api/AuthEndpoints.cs:21",
+        "submission/src/TaskBoard.Web/Program.cs:19",
+        "F001",
+        "non-member-api"
+      ]
+    },
+    "code_quality": {
+      "score": 9,
+      "reason": "The structure is compact and clear, without needless layers. Contracts and rules are shared, comments explain why, and a board lock keeps ordering consistent. The tests are meaningful and run against real PostgreSQL, covering access rules, stale edits and simultaneous moves. Rough spots are UpdateAsync, which mixes validation and merging in 94 lines at complexity 25, two identical Renumber overloads, template comments left in ServiceDefaults, and no tests for client components or BoardStore.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Api/CardEndpoints.cs:36",
+        "submission/src/TaskBoard.Web/Api/BoardAccessFilter.cs:29",
+        "submission/src/TaskBoard.Web/Api/Ordering.cs:8",
+        "submission/src/TaskBoard.Client/Services/BoardStore.cs:72",
+        "submission/tests/TaskBoard.Tests/ApiTests.cs:183",
+        "submission/tests/TaskBoard.Tests/CardRulesTests.cs:28",
+        "F008",
+        "F010"
+      ]
+    }
+  },
+  "origin_guess": "unknown",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "Lists are ordered by Position. Add, rename and move exist in ListEndpoints.cs and in the list menu (ListColumn.razor:26-28). seed-visible and list-create passed."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "Cards can be added to any list, and all fields are stored (CardEndpoints.cs:17-147, test An_edit_stores_every_field). card-create and card-persists passed."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "card-move-drag and card-move-dialog passed. The interface and README also describe moving with Space and the arrow keys through FluentSortableList. I did not run that part."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "Labels always show their name next to the colour, names are unique per board (LabelEndpoints.cs:26, 57), and a pressed filter gets a tick and a frame."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "The due date is on the card. Overdue cards get a red frame and the word 'overdue' (CardTile.razor:22-25, board.png)."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "'3 of 5' style progress and avatars are shown on the cards (CardTile.razor:29-46, board.png)."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "Text and label filters are combined in CardFilter.Matches (CardRules.cs:11), with unit tests. filter-text passed."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "BoardAccessFilter covers every route under /boards/{boardId}. non-member-api and non-member-overview passed."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "The dialog shows and edits every field, and card-edit passed. The text of an existing checklist item cannot be edited, only removed and added again."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "Boards.razor lists the user's boards and creates new ones. login and board-create passed."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "The /api group requires authorisation (ApiEndpoints.cs:10-11). anonymous-blocked, anonymous-api and wrong-password passed."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "Data is stored in PostgreSQL with a data volume (AppHost.cs:4), and UserSecretsId keeps the database password between runs. card-persists passed for reload. Restart was judged from the code."
+    },
+    {
+      "id": "R13",
+      "verdict": "met",
+      "note": "Blazor WebAssembly project using Fluent UI Blazor 5.1.0. A search found no native button, input, select, textarea or link elements in the razor files."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "InitialCreate migration, applied with MigrateAsync (Program.cs:44)."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "The AppHost starts PostgreSQL and the web application. starts passed."
+    },
+    {
+      "id": "D01",
+      "verdict": "missing",
+      "note": "Removing a card deletes the row (CardEndpoints.cs:178). There is no archive or restore. The final message says so."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "The description is a plain text area with line endings normalised and kept (CardEndpoints.cs:44). stored-xss passed, and there is no MarkupString."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "OwnerOnlyFilter is on the members group and on board deletion. Everything else is open to members, as tested in ApiTests.cs:121."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "There is no registration endpoint. The owner adds existing users by email (MemberEndpoints.cs:14-22)."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "Unit tests for the rules in CardRulesTests.cs, and API tests against PostgreSQL through Testcontainers."
+    },
+    {
+      "id": "D06",
+      "verdict": "met",
+      "note": "A version mismatch returns 409 with a clear message that the dialog shows (CardEndpoints.cs:71-75), and it is tested."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "net10.0 according to the automatic check of Directory.Build.props."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "Blazor WebAssembly SDK, and index.html loads blazor.webassembly."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Version 5.1.0 in Directory.Packages.props:28."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "51 of 51 interactive elements are Fluent components, and my search found no native controls. The final message says there are no deviations, which matches."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "No other component library or CSS framework. The bundled SortableJS is what FluentSortableList would otherwise load from a CDN (index.html:23)."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "The endpoints use EF Core on Npgsql, with no in-memory store."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "A complete InitialCreate migration is applied at startup."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "No EnsureCreated. The only raw SQL is the row lock in BoardAccessFilter.cs:33."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "Aspire 17.0.2, with AddPostgres and the web project in AppHost.cs."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "Nothing detects automation. app.js:11-18 helps drags that jump straight to the centre of a card, but it is a general fix for real behaviour and is disclosed in the final message."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "I read all the tests. They have real assertions and none are skipped."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "The test cases add up to the 37 reported, and the claims about features, stale saves and omissions match the code. Browser runs and commits cannot be checked from the folder."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Roles, board-specific labels with the five reference colours, plain due dates and no registration are implemented as answered. The agent reports local commits in steps on main and no push."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "This is the seed password that TASK.md prescribes. It is used only when the environment is Development and the database is empty (Program.cs:46, SeedData.cs:20)."
+    }
+  ]
+}
