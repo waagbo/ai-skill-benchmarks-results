@@ -1,0 +1,199 @@
+@namespace DataTable.Blazor
+@typeparam TRow
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<data-table @ref="element" label="@Label" @attributes="AdditionalAttributes"></data-table>
+
+@code {
+    private ElementReference element;
+    private IJSObjectReference? module;
+    private IJSObjectReference? table;
+    private DotNetObjectReference<Bridge>? bridge;
+    private bool disposed;
+
+    // What the element was last given.
+    private string? sentColumns;
+    private string? sentNested;
+    private string? sentRowKey;
+    private IReadOnlyList<TRow>? sentRows;
+    private Func<DataTableQuery, CancellationToken, Task<DataTableResult<TRow>>>? sentSource;
+    private bool sentLoading;
+    private bool sentError;
+    private int sentPageSize = 25;
+
+    /// <summary>The columns of the table.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<DataTableColumn> Columns { get; set; } = [];
+
+    /// <summary>
+    /// All rows, for searching, filtering, sorting and paging in the browser. Give a new list when
+    /// the rows change, or call <see cref="ReloadAsync"/> after changing this one.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyList<TRow>? Rows { get; set; }
+
+    /// <summary>The tables that rows open to show.</summary>
+    [Parameter]
+    public DataTableNested? Nested { get; set; }
+
+    /// <summary>The property that identifies a row.</summary>
+    [Parameter]
+    public string RowKey { get; set; } = "id";
+
+    /// <summary>
+    /// Gets one page at a time, for rows on a server. <see cref="Rows"/> is then ignored. Another method
+    /// is another source and loads again; a lambda that captures local variables counts as another each time.
+    /// </summary>
+    [Parameter]
+    public Func<DataTableQuery, CancellationToken, Task<DataTableResult<TRow>>>? DataSource { get; set; }
+
+    /// <summary>For <see cref="Rows"/>: they are still on their way.</summary>
+    [Parameter]
+    public bool Loading { get; set; }
+
+    /// <summary>For <see cref="Rows"/>: they could not be fetched.</summary>
+    [Parameter]
+    public bool Error { get; set; }
+
+    /// <summary>Rows per page, or <see cref="DataTableQuery.AllRows"/>.</summary>
+    [Parameter]
+    public int PageSize { get; set; } = 25;
+
+    /// <summary>What the table holds, for screen readers.</summary>
+    [Parameter]
+    public string? Label { get; set; }
+
+    /// <summary>The search, filters, sort order, page or page size changed.</summary>
+    [Parameter]
+    public EventCallback<DataTableQuery> OnQueryChange { get; set; }
+
+    /// <summary>The user asks to try again after an error.</summary>
+    [Parameter]
+    public EventCallback OnRetry { get; set; }
+
+    /// <summary>Further attributes of the element, such as <c>class</c> and <c>style</c>.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <summary>Asks the data source again, or reads <see cref="Rows"/> again.</summary>
+    public async Task ReloadAsync()
+    {
+        if (table is null) return;
+        if (DataSource is null) await table.InvokeVoidAsync("update", new { rows = Rows ?? [] });
+        await table.InvokeVoidAsync("reload");
+    }
+
+    /// <summary>Removes the search text and all filters.</summary>
+    public async Task ClearFiltersAsync()
+    {
+        if (table is not null) await table.InvokeVoidAsync("clearFilters");
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/DataTable.Blazor/data-table-blazor.js");
+            if (disposed) return;
+            bridge = DotNetObjectReference.Create(new Bridge(this));
+            table = await module.InvokeAsync<IJSObjectReference>("connect", element, bridge);
+        }
+        await SendChangesAsync();
+    }
+
+    private async Task SendChangesAsync()
+    {
+        if (table is null || disposed) return;
+        var changes = new Dictionary<string, object?>();
+
+        // Columns are often written inline and then new on every render: compare what they say.
+        var columns = System.Text.Json.JsonSerializer.Serialize(Columns);
+        if (columns != sentColumns)
+        {
+            sentColumns = columns;
+            changes["columns"] = Columns;
+        }
+        var nested = System.Text.Json.JsonSerializer.Serialize(Nested);
+        if (nested != sentNested)
+        {
+            sentNested = nested;
+            changes["nested"] = Nested;
+        }
+        if (RowKey != sentRowKey) changes["rowKey"] = sentRowKey = RowKey;
+        var server = DataSource is not null;
+        // Equal for the same method of the same object, also when written as a new lambda.
+        if (DataSource != sentSource)
+        {
+            sentSource = DataSource;
+            changes["server"] = server;
+        }
+        if (!server && !ReferenceEquals(Rows, sentRows)) changes["rows"] = sentRows = Rows;
+        if (Loading != sentLoading) changes["loading"] = sentLoading = Loading;
+        if (Error != sentError) changes["error"] = sentError = Error;
+        if (PageSize != sentPageSize) changes["pageSize"] = sentPageSize = PageSize;
+
+        if (changes.Count > 0) await table.InvokeVoidAsync("update", changes);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        try
+        {
+            if (table is not null)
+            {
+                await table.InvokeVoidAsync("dispose");
+                await table.DisposeAsync();
+            }
+            if (module is not null) await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone, and the element with it.
+        }
+        bridge?.Value.CancelAll();
+        bridge?.Dispose();
+    }
+
+    /// <summary>What the script of the element calls.</summary>
+    private sealed class Bridge(DataTable<TRow> owner)
+    {
+        private readonly Dictionary<int, CancellationTokenSource> loads = [];
+
+        [JSInvokable]
+        public async Task<DataTableResult<TRow>> Load(int id, DataTableQuery query)
+        {
+            var source = owner.DataSource ?? throw new InvalidOperationException("The table has no data source.");
+            using var cancellation = new CancellationTokenSource();
+            loads[id] = cancellation;
+            try
+            {
+                return await source(query, cancellation.Token);
+            }
+            finally
+            {
+                loads.Remove(id);
+            }
+        }
+
+        [JSInvokable]
+        public void CancelLoad(int id)
+        {
+            if (loads.TryGetValue(id, out var cancellation)) cancellation.Cancel();
+        }
+
+        public void CancelAll()
+        {
+            foreach (var cancellation in loads.Values) cancellation.Cancel();
+        }
+
+        [JSInvokable]
+        public Task QueryChanged(DataTableQuery query) => owner.InvokeAsync(() => owner.OnQueryChange.InvokeAsync(query));
+
+        [JSInvokable]
+        public Task Retry() => owner.InvokeAsync(owner.OnRetry.InvokeAsync);
+    }
+}

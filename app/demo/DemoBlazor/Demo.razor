@@ -1,0 +1,44 @@
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<DataTable TRow="Order" Label="Orders" Columns="OrderTable.Columns" Nested="OrderTable.Shipments"
+           Rows="orders" Loading="loading" Error="failed" OnRetry="LoadOrdersAsync"
+           DataSource="source" />
+
+@code {
+    private Order[] orders = [];
+    private bool loading;
+    private bool failed;
+    private Func<DataTableQuery, CancellationToken, Task<DataTableResult<Order>>>? source;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var query = System.Web.HttpUtility.ParseQueryString(new Uri(Navigation.Uri).Query);
+        if (query["source"] == "server") source = FetchPageAsync;
+        else await LoadOrdersAsync();
+    }
+
+    /// <summary>All orders at once: the table does the rest in the browser.</summary>
+    private async Task LoadOrdersAsync()
+    {
+        (loading, failed) = (true, false);
+        try
+        {
+            orders = await Http.GetFromJsonAsync<Order[]>("/data/orders.json") ?? [];
+        }
+        // TaskCanceledException: the server took longer than the timeout of the client.
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            failed = true;
+        }
+        loading = false;
+    }
+
+    /// <summary>One page at a time: the server does the rest. An exception makes the table show the error.</summary>
+    private async Task<DataTableResult<Order>> FetchPageAsync(DataTableQuery query, CancellationToken cancellation)
+    {
+        using var response = await Http.PostAsJsonAsync("/api/orders", query, cancellation);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<DataTableResult<Order>>(cancellation))!;
+    }
+}
