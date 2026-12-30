@@ -8,8 +8,8 @@ One run of the test case [web-component-table](https://github.com/waagbo/ai-skil
 
 | | |
 | --- | --- |
-| Quality | 90.9 of 100 |
-| Efficiency | 38.9 of 100 |
+| Quality | 92.7 of 100 |
+| Efficiency | 39.6 of 100 |
 | Checks passed | 46 of 46 |
 | Effort level | Extra |
 | Agent time | 186 minutes |
