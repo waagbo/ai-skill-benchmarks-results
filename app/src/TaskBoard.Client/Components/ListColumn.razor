@@ -1,0 +1,166 @@
+<FluentDropZone TItem="DragItem" Item="@(new DragItem(List.Id, null))" Droppable="true" Class="list-zone">
+    <section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+        <header class="list-header">
+            @if (_renaming)
+            {
+                <NameForm Label="New name of the list"
+                          SubmitText="Rename"
+                          InputTestId="list-rename-input"
+                          SubmitTestId="list-rename-submit"
+                          MaxLength="Limits.ListName"
+                          Submit="RenameAsync"
+                          OnCancel="@(() => _renaming = false)" />
+            }
+            else
+            {
+                <h2>@List.Name</h2>
+                <span class="list-count">@(Filtering ? $"{VisibleCards.Count} of {List.Cards.Count}" : $"{List.Cards.Count}")</span>
+                @* A new place gets a new menu, for the same reason as on a card. *@
+                <div @key="Index" class="list-actions">
+                    <FluentButton Id="@MenuId"
+                                  Appearance="ButtonAppearance.Transparent"
+                                  IconStart="@(new Icons.Regular.Size20.MoreHorizontal())"
+                                  IconOnly="true"
+                                  Title="@($"Actions for the list {List.Name}")" />
+                    <FluentMenu Trigger="@MenuId">
+                        <FluentMenuList>
+                            <FluentMenuItem OnClick="@(() => _renaming = true)">Rename</FluentMenuItem>
+                            <FluentMenuItem Disabled="@(Index == 0)" OnClick="@(() => OnMoveList.InvokeAsync(-1))">Move left</FluentMenuItem>
+                            <FluentMenuItem Disabled="@(Index == Board.Lists.Count - 1)" OnClick="@(() => OnMoveList.InvokeAsync(1))">Move right</FluentMenuItem>
+                        </FluentMenuList>
+                    </FluentMenu>
+                </div>
+            }
+        </header>
+
+        <div class="cards">
+            @for (var i = 0; i < VisibleCards.Count; i++)
+            {
+                var card = VisibleCards[i];
+                var position = i;
+                <FluentDropZone @key="card.Id"
+                                TItem="DragItem"
+                                Item="@(new DragItem(List.Id, card.Id))"
+                                Draggable="true"
+                                Droppable="true"
+                                StopPropagation="true"
+                                Class="card-slot">
+                    @if (Preview == new DropPreview(List.Id, card.Id, false))
+                    {
+                        <div class="drop-placeholder"></div>
+                    }
+                    <CardTile Board="Board"
+                              List="List"
+                              Card="card"
+                              Today="Today"
+                              Position="position"
+                              CanMoveUp="@(position > 0)"
+                              CanMoveDown="@(position < VisibleCards.Count - 1)"
+                              FocusRequested="@(FocusCardId == card.Id)"
+                              OnOpen="@(() => OnOpenCard.InvokeAsync(card.Id))"
+                              OnStep="@(step => OnStepCard.InvokeAsync((card.Id, step)))"
+                              OnSend="@(listId => OnSendCard.InvokeAsync((card.Id, listId)))"
+                              OnFocused="OnFocused" />
+                    @if (Preview == new DropPreview(List.Id, card.Id, true))
+                    {
+                        <div class="drop-placeholder"></div>
+                    }
+                </FluentDropZone>
+            }
+            @if (Preview == new DropPreview(List.Id, null, false))
+            {
+                <div class="drop-placeholder"></div>
+            }
+        </div>
+
+        @if (Adding)
+        {
+            <NameForm Label="Card title"
+                      SubmitText="Add card"
+                      InputTestId="card-title-input"
+                      SubmitTestId="card-add-submit"
+                      MaxLength="Limits.CardTitle"
+                      Submit="AddCard"
+                      OnCancel="@(() => OnAdding.InvokeAsync(false))" />
+        }
+        else
+        {
+            <FluentButton Class="add-card-button"
+                          Appearance="ButtonAppearance.Transparent"
+                          IconStart="@(new Icons.Regular.Size16.Add())"
+                          OnClick="@(() => OnAdding.InvokeAsync(true))"
+                          data-testid="card-add">
+                Add a card
+            </FluentButton>
+        }
+    </section>
+</FluentDropZone>
+
+@code {
+    private bool _renaming;
+
+    [Parameter, EditorRequired]
+    public BoardDto Board { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ListDto List { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public int Index { get; set; }
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<CardDto> VisibleCards { get; set; } = [];
+
+    [Parameter]
+    public bool Filtering { get; set; }
+
+    [Parameter]
+    public DropPreview? Preview { get; set; }
+
+    [Parameter]
+    public DateOnly Today { get; set; }
+
+    [Parameter]
+    public bool Adding { get; set; }
+
+    [Parameter]
+    public Guid? FocusCardId { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OnAdding { get; set; }
+
+    [Parameter, EditorRequired]
+    public Func<string, Task<string?>> AddCard { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Func<string, Task<string?>> Rename { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback<int> OnMoveList { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid> OnOpenCard { get; set; }
+
+    [Parameter]
+    public EventCallback<(Guid CardId, int Step)> OnStepCard { get; set; }
+
+    [Parameter]
+    public EventCallback<(Guid CardId, Guid ListId)> OnSendCard { get; set; }
+
+    [Parameter]
+    public EventCallback OnFocused { get; set; }
+
+    private string MenuId => $"list-menu-{List.Id:N}";
+
+    private async Task<string?> RenameAsync(string name)
+    {
+        var error = await Rename(name);
+        if (error is null)
+        {
+            _renaming = false;
+            StateHasChanged();
+        }
+
+        return error;
+    }
+}

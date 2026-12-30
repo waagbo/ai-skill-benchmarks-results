@@ -1,0 +1,42 @@
+@inherits LayoutComponentBase
+@inject ApiClient Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<header class="app-header">
+    <FluentLink Class="brand" Href="/">
+        <FluentIcon Value="@(new Icons.Regular.Size20.LayoutColumnTwo())" Color="Color.Custom" CustomColor="currentColor" />
+        <span>Task board</span>
+    </FluentLink>
+    <AuthorizeView>
+        <Authorized>
+            <div class="header-user">
+                @if (Session.User is { } user)
+                {
+                    <UserAvatar Name="@user.DisplayName" Class="header-avatar" />
+                }
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="sign-out" OnClick="SignOutAsync" data-testid="logout">
+                    Sign out
+                </FluentButton>
+            </div>
+        </Authorized>
+    </AuthorizeView>
+</header>
+
+<main class="app-main">
+    @Body
+</main>
+
+<FluentProviders />
+
+@code {
+    private async Task SignOutAsync()
+    {
+        var result = await Api.LogoutAsync();
+        if (result.Ok || result.Status == System.Net.HttpStatusCode.Unauthorized)
+        {
+            // A full reload drops everything the signed-in user loaded.
+            Navigation.NavigateTo("login", forceLoad: true);
+        }
+    }
+}

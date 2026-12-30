@@ -1,0 +1,437 @@
+@page "/boards/{BoardId:guid}"
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>@(_board?.Name ?? "Board") - Task board</PageTitle>
+
+@if (_board is null)
+{
+    <div class="page-message">
+        @if (_loadError is null)
+        {
+            <p>Loading…</p>
+        }
+        else
+        {
+            <ErrorMessage Message="@_loadError" />
+            <FluentLink Href="/">Go to your boards</FluentLink>
+        }
+    </div>
+}
+else
+{
+    <div class="board-bar">
+        <h1 data-testid="board-title">@_board.Name</h1>
+        <div class="avatar-stack">
+            @foreach (var member in _board.Members)
+            {
+                <UserAvatar @key="member.UserId" Name="@member.DisplayName" />
+            }
+        </div>
+        <FluentButton Class="members-button" IconStart="@(new Icons.Regular.Size16.Person())" OnClick="@(() => _showMembers = true)">
+            Members
+        </FluentButton>
+        @if (_board.Role == BoardRole.Owner)
+        {
+            <FluentButton Id="board-actions"
+                          Appearance="ButtonAppearance.Transparent"
+                          IconStart="@(new Icons.Regular.Size20.MoreHorizontal())"
+                          IconOnly="true"
+                          Title="Board actions" />
+            <FluentMenu Trigger="board-actions">
+                <FluentMenuList>
+                    <FluentMenuItem IconStart="@(new Icons.Regular.Size16.Delete())" OnClick="@(() => _confirmDelete = true)">
+                        Delete board
+                    </FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        }
+
+        <div class="board-filter">
+            <div class="filter-labels" role="group" aria-label="Filter by label">
+                @foreach (var label in _board.Labels)
+                {
+                    <FluentToggleButton @key="label.Id"
+                                        Class="@($"filter-label label-{label.Colour.ToString().ToLowerInvariant()}")"
+                                        Pressed="@_filterLabels.Contains(label.Id)"
+                                        OnClick="@(() => ToggleFilter(label.Id))">
+                        @label.Name
+                    </FluentToggleButton>
+                }
+            </div>
+            <FluentTextInput @bind-Value="_filterText"
+                             TextInputType="TextInputType.Search"
+                             Class="filter-text"
+                             Immediate="true"
+                             ImmediateDelay="100"
+                             Placeholder="Filter cards"
+                             AriaLabel="Filter cards"
+                             AutoComplete="off"
+                             data-testid="filter-text">
+                <StartTemplate>
+                    <FluentIcon Value="@(new Icons.Regular.Size16.Search())" Color="Color.Custom" CustomColor="currentColor" />
+                </StartTemplate>
+            </FluentTextInput>
+        </div>
+    </div>
+
+    <ErrorMessage Message="@_error" />
+    <p class="visually-hidden" aria-live="polite">@_announcement</p>
+
+    <FluentDragContainer TItem="DragItem"
+                         Class="lists"
+                         OnDragStart="DragStarted"
+                         OnDragOver="DraggedOver"
+                         OnDropEnd="Dropped"
+                         OnDragEnd="DragEnded">
+        @for (var i = 0; i < _board.Lists.Count; i++)
+        {
+            var list = _board.Lists[i];
+            var index = i;
+            <ListColumn @key="list.Id"
+                        Board="_board"
+                        List="list"
+                        Index="index"
+                        VisibleCards="Visible(list)"
+                        Filtering="Filtering"
+                        Preview="_preview"
+                        Today="Today"
+                        Adding="@(_addingCardTo == list.Id)"
+                        FocusCardId="_focusCardId"
+                        OnAdding="@(adding => _addingCardTo = adding ? list.Id : null)"
+                        AddCard="@(title => AddCardAsync(list.Id, title))"
+                        Rename="@(name => RenameListAsync(list.Id, name))"
+                        OnMoveList="@(step => MoveListAsync(list.Id, index + step))"
+                        OnOpenCard="@(cardId => _openCardId = cardId)"
+                        OnStepCard="@(move => StepCardAsync(list, move.CardId, move.Step))"
+                        OnSendCard="@(move => SendCardAsync(move.CardId, move.ListId))"
+                        OnFocused="@(() => _focusCardId = null)" />
+        }
+        <div class="add-list">
+            @if (_addingList)
+            {
+                <div class="add-list-form">
+                    <NameForm Label="List name"
+                              SubmitText="Add list"
+                              InputTestId="list-name-input"
+                              SubmitTestId="list-add-submit"
+                              MaxLength="Limits.ListName"
+                              Submit="AddListAsync"
+                              OnCancel="@(() => _addingList = false)" />
+                </div>
+            }
+            else
+            {
+                <FluentButton Class="add-list-button"
+                              IconStart="@(new Icons.Regular.Size16.Add())"
+                              OnClick="@(() => _addingList = true)"
+                              data-testid="list-add">
+                    Add a list
+                </FluentButton>
+            }
+        </div>
+    </FluentDragContainer>
+
+    @if (_openCardId is { } openCardId)
+    {
+        <CardDialog @key="openCardId"
+                    Board="_board"
+                    CardId="openCardId"
+                    LabelsChanged="ReloadAsync"
+                    OnClosed="CardClosedAsync"
+                    OnSaveFailed="@(error => _error = error)" />
+    }
+
+    @if (_showMembers)
+    {
+        <MembersDialog Board="_board" MembersChanged="ReloadAsync" OnClosed="@(() => _showMembers = false)" />
+    }
+
+    @if (_confirmDelete)
+    {
+        <ConfirmDialog Title="Delete board"
+                       Message="@($"Delete the board “{_board.Name}” with all its lists and cards? This cannot be undone.")"
+                       ConfirmText="Delete board"
+                       OnConfirm="DeleteBoardAsync"
+                       OnClosed="@(() => _confirmDelete = false)" />
+    }
+}
+
+@code {
+    private readonly HashSet<Guid> _filterLabels = [];
+
+    // Changes go to the server one at a time, in the order the user made them.
+    // Not disposed: a change can still be on its way when the user leaves the board.
+    private readonly SemaphoreSlim _changes = new(1, 1);
+
+    private BoardDto? _board;
+    private string? _loadError;
+    private string? _error;
+    private string? _filterText;
+    private string? _announcement;
+    private bool _addingList;
+    private bool _showMembers;
+    private bool _confirmDelete;
+    private Guid? _addingCardTo;
+    private Guid? _openCardId;
+    private Guid? _focusCardId;
+    private DragItem? _dragged;
+    private DropPreview? _preview;
+    private int _loads;
+    private int _waitingChanges;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+
+    private bool Filtering => !string.IsNullOrWhiteSpace(_filterText) || _filterLabels.Count > 0;
+
+    protected override Task OnParametersSetAsync() => _board?.Id == BoardId ? Task.CompletedTask : ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        var load = ++_loads;
+        var result = await Api.GetBoardAsync(BoardId);
+        // Out of date if a newer read has started, or if a change is still on its way to the server.
+        // Showing it then would undo on screen what the user just did. The change reads again when it is done.
+        if (load != _loads || _waitingChanges > 0)
+        {
+            return;
+        }
+
+        if (result.Value is { } board)
+        {
+            _board = board;
+            _loadError = null;
+            _filterLabels.IntersectWith(board.Labels.Select(l => l.Id));
+        }
+        else if (result.Status == System.Net.HttpStatusCode.NotFound)
+        {
+            // The board was deleted, or the user is no longer a member.
+            _board = null;
+            _loadError = "This board does not exist, or you are not a member of it.";
+        }
+        else if (_board is null)
+        {
+            _loadError = result.Error;
+        }
+        else
+        {
+            _error = result.Error;
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>Sends a change and then reads the board again, so the screen shows what the server holds.</summary>
+    private async Task<string?> ChangeAsync(Func<Task<ApiResult>> change)
+    {
+        ApiResult result;
+        // A new round of changes starts with a clean slate. Within a round, a failure stays on screen.
+        if (_waitingChanges == 0)
+        {
+            _error = null;
+        }
+
+        _waitingChanges++;
+        await _changes.WaitAsync();
+        try
+        {
+            result = await change();
+        }
+        finally
+        {
+            _changes.Release();
+            _waitingChanges--;
+        }
+
+        if (_waitingChanges == 0)
+        {
+            await ReloadAsync();
+        }
+
+        return result.Error;
+    }
+
+    /// <summary>A change with no form of its own to show a failure in.</summary>
+    private async Task ChangeAndReportAsync(Func<Task<ApiResult>> change)
+    {
+        if (await ChangeAsync(change) is { } error)
+        {
+            _error = error;
+            StateHasChanged();
+        }
+    }
+
+    private IReadOnlyList<CardDto> Visible(ListDto list) =>
+        Filtering ? [.. list.Cards.Where(c => CardRules.Matches(c, _filterText, _filterLabels))] : list.Cards;
+
+    private void ToggleFilter(Guid labelId)
+    {
+        if (!_filterLabels.Remove(labelId))
+        {
+            _filterLabels.Add(labelId);
+        }
+    }
+
+    private Task<string?> AddListAsync(string name) => ChangeAsync(async () =>
+    {
+        var result = await Api.AddListAsync(BoardId, name);
+        if (result.Ok)
+        {
+            _addingList = false;
+        }
+
+        return result;
+    });
+
+    private Task<string?> AddCardAsync(Guid listId, string title) => ChangeAsync(async () =>
+    {
+        var result = await Api.AddCardAsync(BoardId, listId, title);
+        if (result.Ok)
+        {
+            _addingCardTo = null;
+        }
+
+        return result;
+    });
+
+    private Task<string?> RenameListAsync(Guid listId, string name) =>
+        ChangeAsync(async () => await Api.RenameListAsync(BoardId, listId, name));
+
+    private Task MoveListAsync(Guid listId, int index)
+    {
+        var lists = _board!.Lists.ToList();
+        Ordering.MoveToIndex(lists, lists.Single(l => l.Id == listId), index);
+        _board = _board with { Lists = lists };
+
+        return ChangeAndReportAsync(async () => await Api.MoveListAsync(BoardId, listId, index));
+    }
+
+    // "Move up" and "Move down" step over the cards the user can see, so a filter does not hide the effect.
+    private Task StepCardAsync(ListDto list, Guid cardId, int step)
+    {
+        var visible = Visible(list).Select(c => c.Id).ToList();
+        var target = visible.IndexOf(cardId) + step;
+        if (target < 0 || target >= visible.Count)
+        {
+            return Task.CompletedTask;
+        }
+
+        var all = list.Cards.Select(c => c.Id).ToList();
+        _focusCardId = cardId;
+        return MoveCardAsync(cardId, list.Id, Ordering.BeforeCardForDrop(all, cardId, visible[target]));
+    }
+
+    private Task SendCardAsync(Guid cardId, Guid listId)
+    {
+        _focusCardId = cardId;
+        return MoveCardAsync(cardId, listId, beforeCardId: null);
+    }
+
+    private Task MoveCardAsync(Guid cardId, Guid listId, Guid? beforeCardId)
+    {
+        // Show the move at once. The reload after saving corrects it if the server disagrees.
+        var card = _board!.Lists.SelectMany(l => l.Cards).FirstOrDefault(c => c.Id == cardId);
+        if (card is null || _board.Lists.All(l => l.Id != listId))
+        {
+            // Someone else removed it while it was being moved.
+            return Task.CompletedTask;
+        }
+
+        var lists = _board.Lists.Select(l => l with { Cards = [.. l.Cards.Where(c => c.Id != cardId)] }).ToList();
+        var target = lists.FindIndex(l => l.Id == listId);
+        var cards = lists[target].Cards.ToList();
+        var index = cards.FindIndex(c => c.Id == beforeCardId);
+        index = index < 0 ? cards.Count : index;
+        cards.Insert(index, card);
+        lists[target] = lists[target] with { Cards = cards };
+        _board = _board with { Lists = lists };
+        _announcement = $"{card.Title} moved to {lists[target].Name}, position {index + 1} of {cards.Count}.";
+
+        return ChangeAndReportAsync(async () => await Api.MoveCardAsync(BoardId, cardId, listId, beforeCardId));
+    }
+
+    private List<Guid> CardIds(Guid listId) =>
+        [.. _board!.Lists.Where(l => l.Id == listId).SelectMany(l => l.Cards).Select(c => c.Id)];
+
+    private void DragStarted(FluentDragEventArgs<DragItem> args) => _dragged = args.Source.Item;
+
+    private void DraggedOver(FluentDragEventArgs<DragItem> args) => _preview = PreviewFor(args.Target.Item);
+
+    private void DragEnded(FluentDragEventArgs<DragItem> args)
+    {
+        _dragged = null;
+        _preview = null;
+    }
+
+    // Returns without waiting for the save. Fluent UI ends the drag only when this returns,
+    // and a drag started in the meantime would be thrown away with it.
+    private void Dropped(FluentDragEventArgs<DragItem> args)
+    {
+        var source = args.Source.Item;
+        var preview = PreviewFor(args.Target.Item);
+        _dragged = null;
+        _preview = null;
+        if (source.CardId is not { } cardId || preview is null)
+        {
+            return;
+        }
+
+        var cards = CardIds(preview.ListId);
+        var before = preview.CardId is { } target ? Ordering.BeforeCardForDrop(cards, cardId, target) : null;
+        _ = SaveInBackgroundAsync(MoveCardAsync(cardId, preview.ListId, before));
+    }
+
+    private async Task SaveInBackgroundAsync(Task save)
+    {
+        try
+        {
+            await save;
+        }
+        catch (Exception exception)
+        {
+            await DispatchExceptionAsync(exception);
+        }
+    }
+
+    private DropPreview? PreviewFor(DragItem target)
+    {
+        if (_dragged?.CardId is not { } cardId || target.CardId == cardId)
+        {
+            return null;
+        }
+
+        var after = false;
+        if (target.CardId is { } targetId)
+        {
+            var cards = CardIds(target.ListId);
+            after = Ordering.BeforeCardForDrop(cards, cardId, targetId) != targetId;
+        }
+
+        return new DropPreview(target.ListId, target.CardId, after);
+    }
+
+    private async Task CardClosedAsync(bool changed)
+    {
+        _openCardId = null;
+        if (changed)
+        {
+            await ReloadAsync();
+        }
+    }
+
+    private async Task DeleteBoardAsync()
+    {
+        var result = await Api.DeleteBoardAsync(BoardId);
+        if (result.Ok)
+        {
+            Navigation.NavigateTo("");
+        }
+        else
+        {
+            _error = result.Error;
+        }
+    }
+}

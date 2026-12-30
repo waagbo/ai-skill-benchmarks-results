@@ -1,0 +1,123 @@
+@* The whole card opens the dialog on click. The title is a button, so the keyboard can reach it. *@
+<article class="card" data-testid="card" data-card-title="@Card.Title" @onclick="OnOpen">
+    @if (Labels.Count > 0)
+    {
+        <div class="card-labels">
+            @foreach (var label in Labels)
+            {
+                <LabelChip @key="label.Id" Label="label" />
+            }
+        </div>
+    }
+
+    <FluentButton Class="card-title" Appearance="ButtonAppearance.Transparent">@Card.Title</FluentButton>
+
+    @if (Card.DueDate is not null || Card.ChecklistTotal > 0 || Card.AssigneeIds.Count > 0)
+    {
+        <div class="card-meta">
+            @if (Card.DueDate is { } due)
+            {
+                var overdue = CardRules.IsOverdue(due, Today);
+                <span class="due @(overdue ? "overdue" : null)">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.CalendarLtr())" Color="Color.Custom" CustomColor="currentColor" />
+                    <span class="visually-hidden">Due</span>
+                    <span>@CardRules.FormatDueDate(due, Today)@(overdue ? " overdue" : "")</span>
+                </span>
+            }
+            @if (Card.ChecklistTotal > 0)
+            {
+                <span class="checklist-progress @(Card.ChecklistDone == Card.ChecklistTotal ? "complete" : null)">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+                    <span class="visually-hidden">Checklist</span>
+                    <span>@Card.ChecklistDone of @Card.ChecklistTotal</span>
+                </span>
+            }
+            @if (Card.AssigneeIds.Count > 0)
+            {
+                <span class="avatar-stack assignees">
+                    @foreach (var member in Board.Members.Where(m => Card.AssigneeIds.Contains(m.UserId)))
+                    {
+                        <UserAvatar @key="member.UserId" Name="@member.DisplayName" Class="avatar-small" />
+                    }
+                </span>
+            }
+        </div>
+    }
+
+    @* Moving without dragging. The clicks stay here, so the menu does not open the card.
+       A new place gets a new menu: the web component stays "open" if its element moves while it closes. *@
+    <div @key="@((List.Id, Position))" class="card-actions" @onclick:stopPropagation="true">
+        <FluentButton @ref="_moveButton"
+                      Id="@MenuId"
+                      Class="card-move"
+                      Appearance="ButtonAppearance.Subtle"
+                      Size="ButtonSize.Small"
+                      IconStart="@(new Icons.Regular.Size16.ReOrderDotsVertical())"
+                      IconOnly="true"
+                      Title="@($"Move the card {Card.Title}")" />
+        <FluentMenu Trigger="@MenuId">
+            <FluentMenuList>
+                <FluentMenuItem Disabled="@(!CanMoveUp)" OnClick="@(() => OnStep.InvokeAsync(-1))">Move up</FluentMenuItem>
+                <FluentMenuItem Disabled="@(!CanMoveDown)" OnClick="@(() => OnStep.InvokeAsync(1))">Move down</FluentMenuItem>
+                @foreach (var other in Board.Lists.Where(l => l.Id != List.Id))
+                {
+                    <FluentMenuItem @key="other.Id" OnClick="@(() => OnSend.InvokeAsync(other.Id))">Move to @other.Name</FluentMenuItem>
+                }
+            </FluentMenuList>
+        </FluentMenu>
+    </div>
+</article>
+
+@code {
+    private FluentButton? _moveButton;
+
+    [Parameter, EditorRequired]
+    public BoardDto Board { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ListDto List { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public CardDto Card { get; set; } = null!;
+
+    [Parameter]
+    public DateOnly Today { get; set; }
+
+    [Parameter]
+    public int Position { get; set; }
+
+    [Parameter]
+    public bool CanMoveUp { get; set; }
+
+    [Parameter]
+    public bool CanMoveDown { get; set; }
+
+    /// <summary>Set after a move from the menu, so keyboard users stay on the card they moved.</summary>
+    [Parameter]
+    public bool FocusRequested { get; set; }
+
+    [Parameter]
+    public EventCallback OnOpen { get; set; }
+
+    [Parameter]
+    public EventCallback<int> OnStep { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid> OnSend { get; set; }
+
+    [Parameter]
+    public EventCallback OnFocused { get; set; }
+
+    private string MenuId => $"card-menu-{Card.Id:N}";
+
+    private List<LabelDto> Labels => [.. Card.LabelIds.Select(id => Board.Labels.FirstOrDefault(l => l.Id == id)).OfType<LabelDto>()];
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (FocusRequested && _moveButton is not null)
+        {
+            await OnFocused.InvokeAsync();
+            await _moveButton.FocusAsync();
+        }
+    }
+}

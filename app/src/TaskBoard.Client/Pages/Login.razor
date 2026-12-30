@@ -1,0 +1,87 @@
+@page "/login"
+@layout EmptyLayout
+@attribute [AllowAnonymous]
+@inject ApiClient Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in - Task board</PageTitle>
+
+<main class="login-page">
+    <form class="login-card" @onsubmit="SignInAsync">
+        <h1>Task board</h1>
+        <p>Sign in to see your boards.</p>
+        <FluentTextInput @bind-Value="_email"
+                         Label="Email"
+                         TextInputType="TextInputType.Email"
+                         AutoComplete="username"
+                         Immediate="true"
+                         ImmediateDelay="0"
+                         MaxLength="@Limits.Email"
+                         Autofocus="true"
+                         Width="100%"
+                         data-testid="login-email" />
+        <FluentTextInput @bind-Value="_password"
+                         Label="Password"
+                         TextInputType="TextInputType.Password"
+                         AutoComplete="current-password"
+                         Immediate="true"
+                         ImmediateDelay="0"
+                         MaxLength="@Limits.Password"
+                         Width="100%"
+                         data-testid="login-password" />
+        <ErrorMessage Message="@_error" />
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="@_busy" data-testid="login-submit">
+            Sign in
+        </FluentButton>
+    </form>
+</main>
+
+@code {
+    private string? _email;
+    private string? _password;
+    private string? _error;
+    private bool _busy;
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? Target { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await Session.GetAuthenticationStateAsync();
+        if (state.User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo(ReturnUrl.Sanitize(Target), replace: true);
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrEmpty(_password))
+        {
+            _error = "Enter your email address and password.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        var result = await Api.LoginAsync(_email, _password);
+        _busy = false;
+
+        if (result.Value is { } user)
+        {
+            Session.SignedIn(user);
+            Navigation.NavigateTo(ReturnUrl.Sanitize(Target), replace: true);
+            return;
+        }
+
+        _error = result.Status == System.Net.HttpStatusCode.Unauthorized
+            ? "Wrong email or password. After five failed attempts, the account is locked for five minutes."
+            : result.Error;
+    }
+}

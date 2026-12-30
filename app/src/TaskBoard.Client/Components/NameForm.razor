@@ -1,0 +1,80 @@
+@* One text field and a button, used to add a board, a list or a card. Enter adds, Escape cancels. *@
+<form class="name-form" @onsubmit="SubmitAsync" @onkeydown="KeyDownAsync">
+    <FluentTextInput @ref="_input"
+                     @bind-Value="_value"
+                     Immediate="true"
+                     ImmediateDelay="0"
+                     AriaLabel="@Label"
+                     Placeholder="@Label"
+                     MaxLength="@MaxLength"
+                     Autofocus="true"
+                     AutoComplete="off"
+                     Width="100%"
+                     data-testid="@InputTestId" />
+    <ErrorMessage Message="@_error" />
+    <div class="form-actions">
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="@_busy" data-testid="@SubmitTestId">
+            @SubmitText
+        </FluentButton>
+        <FluentButton OnClick="@(() => OnCancel.InvokeAsync())">Cancel</FluentButton>
+    </div>
+</form>
+
+@code {
+    private FluentTextInput? _input;
+    private string? _value;
+    private string? _error;
+    private bool _busy;
+
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string SubmitText { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string InputTestId { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string SubmitTestId { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public int MaxLength { get; set; }
+
+    /// <summary>Saves the text. Returns a message when that failed, so the form stays open.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, Task<string?>> Submit { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public EventCallback OnCancel { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _input is not null)
+        {
+            // The web component takes focus only after the browser has upgraded it.
+            await Task.Yield();
+            await _input.FocusAsync();
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_value))
+        {
+            _error = "Enter some text first.";
+            return;
+        }
+
+        _busy = true;
+        _error = await Submit(_value);
+        _busy = false;
+    }
+
+    private Task KeyDownAsync(KeyboardEventArgs e) => e.Key == "Escape" ? OnCancel.InvokeAsync() : Task.CompletedTask;
+}

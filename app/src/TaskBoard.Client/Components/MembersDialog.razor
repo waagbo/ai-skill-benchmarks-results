@@ -1,0 +1,104 @@
+@inject ApiClient Api
+
+<FluentDialog @ref="_dialog" Class="members-dialog" OnStateChange="StateChangedAsync" aria-label="Members">
+    <FluentDialogBody>
+        <div class="dialog-content">
+            <h2>Members</h2>
+            <ul class="member-list">
+                @foreach (var member in Board.Members)
+                {
+                    <li @key="member.UserId">
+                        <UserAvatar Name="@member.DisplayName" />
+                        <span class="member-name">
+                            <span>@member.DisplayName</span>
+                            <span class="secondary">@member.Email</span>
+                        </span>
+                        <span class="secondary">@(member.Role == BoardRole.Owner ? "Owner" : "Member")</span>
+                        @if (IsOwner && member.Role != BoardRole.Owner)
+                        {
+                            <FluentButton Size="ButtonSize.Small" Title="@($"Remove {member.DisplayName}")" aria-label="@($"Remove {member.DisplayName}")" OnClick="@(() => RemoveAsync(member.UserId))">
+                                Remove
+                            </FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+
+            @if (IsOwner)
+            {
+                <form class="add-member" @onsubmit="AddAsync">
+                    <FluentTextInput @bind-Value="_email"
+                                     Label="Add a member by email"
+                                     TextInputType="TextInputType.Email"
+                                     AutoComplete="off"
+                                     Immediate="true"
+                                     ImmediateDelay="0"
+                                     MaxLength="@Limits.Email"
+                                     Width="100%" />
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Add</FluentButton>
+                </form>
+            }
+            else
+            {
+                <p class="secondary">Only the owner of the board can add or remove members.</p>
+            }
+            <ErrorMessage Message="@_error" />
+
+            <div class="dialog-actions">
+                <FluentButton OnClick="@(() => _dialog!.HideAsync())">Close</FluentButton>
+            </div>
+        </div>
+    </FluentDialogBody>
+</FluentDialog>
+
+@code {
+    private FluentDialog? _dialog;
+    private string? _email;
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public BoardDto Board { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Func<Task> MembersChanged { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback OnClosed { get; set; }
+
+    private bool IsOwner => Board.Role == BoardRole.Owner;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _dialog!.ShowAsync();
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_email))
+        {
+            _error = "Enter an email address.";
+            return;
+        }
+
+        var result = await Api.AddMemberAsync(Board.Id, _email);
+        _error = result.Error;
+        if (result.Ok)
+        {
+            _email = null;
+            await MembersChanged();
+        }
+    }
+
+    private async Task RemoveAsync(Guid userId)
+    {
+        var result = await Api.RemoveMemberAsync(Board.Id, userId);
+        _error = result.Error;
+        await MembersChanged();
+    }
+
+    private Task StateChangedAsync(DialogEventArgs args) =>
+        args.State == DialogState.Closed ? OnClosed.InvokeAsync() : Task.CompletedTask;
+}

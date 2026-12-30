@@ -1,0 +1,51 @@
+<FluentDialog @ref="_dialog" Class="confirm-dialog" OnStateChange="StateChangedAsync" aria-label="@Title">
+    <FluentDialogBody>
+        <div class="dialog-content">
+            <h2>@Title</h2>
+            <p>@Message</p>
+            <div class="dialog-actions">
+                <FluentButton OnClick="CloseAsync">Cancel</FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Primary" Class="danger" OnClick="ConfirmAsync">@ConfirmText</FluentButton>
+            </div>
+        </div>
+    </FluentDialogBody>
+</FluentDialog>
+
+@code {
+    private FluentDialog? _dialog;
+
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Message { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string ConfirmText { get; set; } = "";
+
+    [Parameter]
+    public EventCallback OnConfirm { get; set; }
+
+    [Parameter]
+    public EventCallback OnClosed { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _dialog!.ShowAsync();
+        }
+    }
+
+    private async Task ConfirmAsync()
+    {
+        await CloseAsync();
+        await OnConfirm.InvokeAsync();
+    }
+
+    // Hiding the dialog raises the state change below, which reports that it has closed.
+    private Task CloseAsync() => _dialog!.HideAsync();
+
+    private Task StateChangedAsync(DialogEventArgs args) =>
+        args.State == DialogState.Closed ? OnClosed.InvokeAsync() : Task.CompletedTask;
+}
