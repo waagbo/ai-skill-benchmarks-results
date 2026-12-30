@@ -1,0 +1,166 @@
+@inject ApiClient Api
+
+@* Back in the browser would leave the dialog open over another page. *@
+<NavigationLock OnBeforeInternalNavigation="_ => Dialog.CloseAsync()" />
+
+<FluentDialogBody>
+    <div class="panel-dialog">
+        <DialogHeader @ref="_header" Title="Members" OnClose="() => Dialog.CloseAsync()" />
+        <ErrorBar Message="@_error" />
+
+        @if (_board is null)
+        {
+            if (_error is null)
+            {
+                <Loading />
+            }
+        }
+        else
+        {
+            var isOwner = _board.Role == BoardRole.Owner;
+
+            <ul class="people member-list">
+                @foreach (var member in _board.Members)
+                {
+                    <li @key="member.UserId">
+                        <Avatar Name="@member.DisplayName" Size="AvatarSize.Size32" />
+                        <span class="person">
+                            <span>@member.DisplayName</span>
+                            <span class="muted">@member.Email · @(member.Role == BoardRole.Owner ? "Owner" : "Member")</span>
+                        </span>
+                        @if (isOwner && member.Role != BoardRole.Owner)
+                        {
+                            if (_removing == member.UserId)
+                            {
+                                <FluentButton Appearance="ButtonAppearance.Primary" Disabled="_busy"
+                                              OnClick="() => RemoveAsync(member.UserId)">
+                                    Confirm removal
+                                </FluentButton>
+                                <FluentButton @ref="_keep" Id="member-keep" OnClick="Keep">Keep</FluentButton>
+                            }
+                            else
+                            {
+                                <FluentButton OnClick="() => AskToRemove(member.UserId)"
+                                              aria-label="@($"Remove {member.DisplayName}")">
+                                    Remove
+                                </FluentButton>
+                            }
+                        }
+                    </li>
+                }
+            </ul>
+
+            if (isOwner)
+            {
+                <form class="add-member" @onsubmit="AddAsync" @onsubmit:preventDefault novalidate>
+                    <FluentTextInput @bind-Value="_email" Immediate="true" ImmediateDelay="0"
+                                     TextInputType="TextInputType.Email" Label="Add a member by email address"
+                                     AutoComplete="off" MaxLength="256" />
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy">
+                        Add member
+                    </FluentButton>
+                </form>
+                <p class="muted">The person needs to have a user already. No email is sent.</p>
+            }
+            else
+            {
+                <p class="muted">Only the owner of the board can add and remove members.</p>
+            }
+        }
+    </div>
+</FluentDialogBody>
+
+@code {
+    private BoardDetails? _board;
+    private string? _error;
+    private string? _email;
+    private Guid? _removing;
+    private bool _busy;
+    private bool _focusKeep;
+    private bool _focusClose;
+    private FluentButton? _keep;
+    private DialogHeader? _header;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    protected override Task OnInitializedAsync() => ChangeAsync(() => Task.CompletedTask);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusKeep && _keep is not null)
+        {
+            _focusKeep = false;
+            await _keep.FocusAsync();
+        }
+
+        if (_focusClose && _header is not null)
+        {
+            _focusClose = false;
+            await _header.FocusCloseAsync();
+        }
+    }
+
+    // The buttons of the question take the place of the one that was clicked, so the focus moves with them.
+    private void AskToRemove(Guid userId)
+    {
+        _removing = userId;
+        _focusKeep = true;
+    }
+
+    private void Keep()
+    {
+        _removing = null;
+        _focusClose = true;
+    }
+
+    private async Task AddAsync()
+    {
+        var email = _email?.Trim();
+        if (string.IsNullOrEmpty(email))
+        {
+            return;
+        }
+
+        if (await ChangeAsync(() => Api.AddMemberAsync(BoardId, email)))
+        {
+            _email = null;
+        }
+    }
+
+    private async Task RemoveAsync(Guid userId)
+    {
+        await ChangeAsync(() => Api.RemoveMemberAsync(BoardId, userId));
+        _removing = null;
+        _focusClose = true;
+    }
+
+    private async Task<bool> ChangeAsync(Func<Task> change)
+    {
+        if (_busy)
+        {
+            return false;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await change();
+            _board = await Api.GetBoardAsync(BoardId);
+            return true;
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+            return false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

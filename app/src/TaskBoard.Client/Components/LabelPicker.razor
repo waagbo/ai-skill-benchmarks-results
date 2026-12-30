@@ -1,0 +1,157 @@
+@* Puts labels on a card and takes them off. Labels are also added and renamed here, for the whole board. *@
+@inject ApiClient Api
+
+<FluentButton Id="label-picker-button" Class="link-button" Appearance="ButtonAppearance.Transparent"
+              IconStart="@(new Icons.Regular.Size16.Add())" OnClick="() => SetOpenAsync(!Open)"
+              aria-expanded="@(Open ? "true" : "false")">
+    Add a label
+</FluentButton>
+
+@if (Open)
+{
+    <div class="picker" role="group" aria-label="Labels of this board">
+        <ul>
+            @foreach (var label in Labels)
+            {
+                <li @key="label.Id">
+                    @if (_renaming == label.Id)
+                    {
+                        <NameForm InitialName="@label.Name" InputLabel="Name of the label" SubmitText="Rename"
+                                  MaxLength="FieldLimits.LabelName" OnSubmit="name => RenameAsync(label.Id, name)"
+                                  OnCancel="() => _renaming = null" />
+                    }
+                    else
+                    {
+                        <FluentCheckbox Id="@($"label-{label.Id}")" Value="Selected.Contains(label.Id)"
+                                        ValueChanged="selected => Toggle(label.Id, selected)"
+                                        aria-label="@label.Name" />
+                        <label for="@($"label-{label.Id}")"><LabelChip Label="label" /></label>
+                        <FluentButton Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                                      IconStart="@(new Icons.Regular.Size16.Edit())"
+                                      aria-label="@($"Rename label {label.Name}")" title="Rename"
+                                      OnClick="() => _renaming = label.Id" />
+                    }
+                </li>
+            }
+        </ul>
+
+        <form class="new-label" @onsubmit="CreateAsync" @onsubmit:preventDefault novalidate>
+            <FluentTextInput @bind-Value="_name" Immediate="true" ImmediateDelay="0" MaxLength="FieldLimits.LabelName"
+                             Label="New label" Placeholder="Name" AutoComplete="off" />
+            <FluentSelect TOption="LabelColor" TValue="LabelColor" Items="Colours" OptionValue="c => c"
+                          OptionText="c => c.ToString()" @bind-Value="_colour" Label="Colour" />
+            <FluentButton Type="ButtonType.Submit">Create label</FluentButton>
+        </form>
+
+        <ErrorBar Message="@_error" />
+    </div>
+}
+
+@code {
+    private static readonly LabelColor[] Colours = Enum.GetValues<LabelColor>();
+
+    private Guid? _renaming;
+    private string? _name;
+    private LabelColor _colour = LabelColor.Purple;
+    private string? _error;
+    private bool _busy;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<LabelInfo> Labels { get; set; } = null!;
+
+    /// <summary>The labels on the card, which this changes.</summary>
+    [Parameter, EditorRequired]
+    public List<Guid> Selected { get; set; } = null!;
+
+    /// <summary>The selection changed. The component that shows the card renders it then.</summary>
+    [Parameter]
+    public EventCallback SelectedChanged { get; set; }
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OpenChanged { get; set; }
+
+    /// <summary>A label was added or renamed.</summary>
+    [Parameter]
+    public EventCallback OnLabelsChanged { get; set; }
+
+    /// <summary>Stops the rename of a label, if one is under way, and says whether one was.</summary>
+    public bool CancelRename()
+    {
+        var renaming = _renaming is not null;
+        _renaming = null;
+        return renaming;
+    }
+
+    private Task SetOpenAsync(bool open)
+    {
+        _error = null;
+        _renaming = null;
+        return OpenChanged.InvokeAsync(open);
+    }
+
+    private Task Toggle(Guid labelId, bool selected)
+    {
+        Selected.Remove(labelId);
+        if (selected)
+        {
+            Selected.Add(labelId);
+        }
+
+        return SelectedChanged.InvokeAsync();
+    }
+
+    private async Task<bool> RenameAsync(Guid labelId, string name)
+    {
+        try
+        {
+            _error = null;
+            await Api.RenameLabelAsync(BoardId, labelId, name);
+            _renaming = null;
+            await OnLabelsChanged.InvokeAsync();
+            return true;
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+            return false;
+        }
+        finally
+        {
+            StateHasChanged();
+        }
+    }
+
+    // A new label is created at once, for the board. It goes on the card when the card is saved.
+    private async Task CreateAsync()
+    {
+        var name = _name?.Trim();
+        if (_busy || string.IsNullOrEmpty(name))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _error = null;
+            var label = await Api.CreateLabelAsync(BoardId, name, _colour);
+            _name = null;
+            await OnLabelsChanged.InvokeAsync();
+            await Toggle(label.Id, true);
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

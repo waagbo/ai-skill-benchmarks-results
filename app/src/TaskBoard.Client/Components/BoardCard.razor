@@ -1,0 +1,74 @@
+@* The face of a card. It is a button, so that it opens with the keyboard too. *@
+<FluentButton Id="@($"card-{Card.Id}")" Class="card" OnClick="OnOpen" data-testid="card" data-card-title="@Card.Title">
+    <span class="card-body">
+        @if (Card.LabelIds.Count > 0)
+        {
+            <span class="card-labels">
+                @foreach (var id in Card.LabelIds)
+                {
+                    if (Labels.TryGetValue(id, out var label))
+                    {
+                        <LabelChip @key="id" Label="label" />
+                    }
+                }
+            </span>
+        }
+
+        <span class="card-title">@Card.Title</span>
+
+        @if (Card.DueDate is not null || Card.ChecklistTotal > 0 || Card.AssigneeIds.Count > 0)
+        {
+            <span class="card-footer">
+                @if (Card.DueDate is { } due)
+                {
+                    var overdue = Components.DueDate.IsOverdue(due);
+                    <span class="@(overdue ? "badge due overdue" : "badge due")">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CalendarEmpty())" Color="Color.Custom"
+                                    CustomColor="currentColor" />
+                        <span class="visually-hidden">Due</span>
+                        <span>@(Components.DueDate.Format(due))@(overdue ? " overdue" : "")</span>
+                    </span>
+                }
+
+                @if (Card.ChecklistTotal > 0)
+                {
+                    <span class="@(Card.ChecklistDone == Card.ChecklistTotal ? "badge checklist-badge complete" : "badge checklist-badge")">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom"
+                                    CustomColor="currentColor" />
+                        <span class="visually-hidden">Checklist</span>
+                        <span>@Card.ChecklistDone of @Card.ChecklistTotal</span>
+                    </span>
+                }
+
+                @if (Card.AssigneeIds.Count > 0)
+                {
+                    <span class="card-people avatar-stack">
+                        <span class="visually-hidden">Assigned to</span>
+                        @foreach (var id in Card.AssigneeIds)
+                        {
+                            if (Members.TryGetValue(id, out var member))
+                            {
+                                <Avatar @key="id" Name="@member.DisplayName" Size="AvatarSize.Size20" />
+                                <span class="visually-hidden">@member.DisplayName</span>
+                            }
+                        }
+                    </span>
+                }
+            </span>
+        }
+    </span>
+</FluentButton>
+
+@code {
+    [Parameter, EditorRequired]
+    public CardSummary Card { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyDictionary<Guid, LabelInfo> Labels { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyDictionary<Guid, MemberInfo> Members { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback OnOpen { get; set; }
+}

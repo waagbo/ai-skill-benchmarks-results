@@ -1,0 +1,640 @@
+@implements IAsyncDisposable
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@inject IJSRuntime Script
+
+@* Unsaved changes are not lost without a word when the user leaves the page. *@
+<NavigationLock ConfirmExternalNavigation="IsDirty" OnBeforeInternalNavigation="BeforeNavigationAsync" />
+
+<FluentDialogBody>
+    <DialogName Name="@(_draft is null ? "Card" : $"Card: {_draft.Title}")" />
+    <div class="card-dialog" data-testid="card-dialog" tabindex="-1" @ref="_content">
+        @if (_draft is null || _board is null)
+        {
+            @if (_error is null)
+            {
+                <Loading />
+            }
+            <div class="card-dialog-end">
+                <ErrorBar Message="@_error" OnReload="Reload" />
+                <div class="card-actions">
+                    <span class="spacer"></span>
+                    <FluentButton OnClick="CloseAsync">Close</FluentButton>
+                </div>
+            </div>
+        }
+        else
+        {
+            @* Nothing can be changed while a save is under way, as the change would be lost. *@
+            <div class="card-columns" inert="@_sending">
+                <div class="card-main">
+                    <FluentTextInput @bind-Value="_draft.Title" Immediate="true" ImmediateDelay="0"
+                                     MaxLength="FieldLimits.CardTitle" Class="card-title-field" AutoComplete="off"
+                                     AriaLabel="Title" data-testid="card-dialog-title" />
+
+                    <FluentTextArea @bind-Value="_draft.Description" Immediate="true" ImmediateDelay="0"
+                                    MaxLength="FieldLimits.CardDescription" Class="card-description"
+                                    Label="Description" Height="88px" Resize="TextAreaResize.Vertical"
+                                    data-testid="card-dialog-description" />
+
+                    <section class="checklist" aria-label="Checklist">
+                        <div class="section-header">
+                            <h3>Checklist</h3>
+                            @if (_draft.Checklist.Count > 0)
+                            {
+                                <span class="checklist-count">@Done of @_draft.Checklist.Count</span>
+                            }
+                        </div>
+
+                        @if (_draft.Checklist.Count > 0)
+                        {
+                            <FluentProgressBar Value="Done" Max="_draft.Checklist.Count" Thickness="ProgressThickness.Large"
+                                               aria-label="Checklist progress" />
+                        }
+
+                        <ul>
+                            @foreach (var item in _draft.Checklist)
+                            {
+                                <li @key="item" class="@(item.IsDone ? "done" : null)">
+                                    <FluentCheckbox @bind-Value="item.IsDone" Id="@item.Key"
+                                                    aria-label="@item.Text" />
+                                    @if (_editing == item)
+                                    {
+                                        <div class="item-edit" @onfocusout="EndEdit" @onkeydown="ItemKeyDown">
+                                            <FluentTextInput @ref="_editInput" @bind-Value="item.Text" Immediate="true"
+                                                             ImmediateDelay="0"
+                                                             MaxLength="FieldLimits.ChecklistItemText"
+                                                             AutoComplete="off" AriaLabel="Text of the item" />
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <label class="item-text" for="@item.Key">@item.Text</label>
+                                        <FluentButton Class="item-action" Appearance="ButtonAppearance.Transparent"
+                                                      IconOnly="true" IconStart="@(new Icons.Regular.Size16.Edit())"
+                                                      aria-label="@($"Rename item {item.Text}")" title="Rename"
+                                                      OnClick="() => BeginEdit(item)" />
+                                        <FluentButton Class="item-action" Appearance="ButtonAppearance.Transparent"
+                                                      IconOnly="true" IconStart="@(new Icons.Regular.Size16.Dismiss())"
+                                                      aria-label="@($"Remove item {item.Text}")" title="Remove"
+                                                      OnClick="() => RemoveItem(item)" />
+                                    }
+                                </li>
+                            }
+                        </ul>
+
+                        @if (_addingItem)
+                        {
+                            <form class="name-form add-item" @onsubmit="AddItem" @onsubmit:preventDefault novalidate>
+                                <FluentTextInput @ref="_newItemInput" @bind-Value="_newItem" Immediate="true"
+                                                 ImmediateDelay="0" MaxLength="FieldLimits.ChecklistItemText"
+                                                 Placeholder="What needs doing?" AutoComplete="off"
+                                                 AriaLabel="New checklist item" />
+                                <div class="name-form-actions">
+                                    <FluentButton Type="ButtonType.Submit">Add</FluentButton>
+                                    <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                                                  IconStart="@(new Icons.Regular.Size20.Dismiss())"
+                                                  aria-label="Stop adding items" title="Cancel"
+                                                  OnClick="CloseNewItem" />
+                                </div>
+                            </form>
+                        }
+                        else
+                        {
+                            <FluentButton Class="link-button" Appearance="ButtonAppearance.Transparent"
+                                          IconStart="@(new Icons.Regular.Size16.Add())" OnClick="OpenNewItem">
+                                Add an item
+                            </FluentButton>
+                        }
+                    </section>
+                </div>
+
+                <div class="card-side">
+                    <FluentSelect TOption="ListDetails" TValue="Guid" Items="_board.Lists" OptionValue="l => l.Id"
+                                  OptionText="l => l.Name" @bind-Value="_draft.ListId" Label="List"
+                                  data-testid="card-dialog-list" />
+
+                    <div class="due-field">
+                        <FluentDatePicker TValue="DateOnly?" @bind-Value="_draft.DueDate" Label="Due date"
+                                          RenderStyle="DatePickerRenderStyle.Native" />
+                        @if (_draft.DueDate is not null)
+                        {
+                            <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                                          IconStart="@(new Icons.Regular.Size16.Dismiss())"
+                                          aria-label="Clear due date" title="Clear due date"
+                                          OnClick="ClearDueDate" />
+                        }
+                    </div>
+
+                    <section aria-label="Labels">
+                        <h3>Labels</h3>
+                        <div class="chips">
+                            @foreach (var id in _draft.LabelIds)
+                            {
+                                if (_board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+                                {
+                                    <LabelChip @key="id" Label="label" />
+                                }
+                            }
+                        </div>
+                        <LabelPicker @ref="_labelPicker" BoardId="BoardId" Labels="_board.Labels" Selected="_draft.LabelIds"
+                                     SelectedChanged="StateHasChanged" @bind-Open="_labelsOpen"
+                                     OnLabelsChanged="ReloadLabelsAsync" />
+                    </section>
+
+                    <section aria-label="Assigned to">
+                        <h3>Assigned to</h3>
+                        <ul class="people">
+                            @foreach (var member in Assignees)
+                            {
+                                <li @key="member.UserId">
+                                    <Avatar Name="@member.DisplayName" />
+                                    <span>@member.DisplayName</span>
+                                </li>
+                            }
+                        </ul>
+                        <MemberPicker Members="_board.Members" Selected="_draft.AssigneeIds"
+                                      SelectedChanged="StateHasChanged" @bind-Open="_membersOpen" />
+                    </section>
+                </div>
+            </div>
+
+            <div class="card-dialog-end">
+                <ErrorBar Message="@_error" OnReload="Reload" />
+                <div class="card-actions">
+                    @if (_confirm == Confirm.None)
+                    {
+                        <FluentButton Class="remove-card" Appearance="ButtonAppearance.Transparent" OnClick="RemoveAsync"
+                                      Disabled="_busy" data-testid="card-dialog-remove">
+                            Remove card
+                        </FluentButton>
+                        <span class="spacer"></span>
+                        <FluentButton OnClick="RequestCloseAsync" Disabled="_sending">Cancel</FluentButton>
+                        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SaveAsync" Disabled="_busy"
+                                      data-testid="card-dialog-save">
+                            Save
+                        </FluentButton>
+                    }
+                    else
+                    {
+                        <span class="confirm-text" role="alert">
+                            @(_confirm == Confirm.Remove
+                                  ? "Remove the card? Your unsaved changes are lost."
+                                  : "Discard your unsaved changes?")
+                        </span>
+                        <span class="spacer"></span>
+                        <FluentButton @ref="_keepEditing" Id="card-keep-editing" OnClick="KeepEditing">Keep editing</FluentButton>
+                        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="ConfirmAsync">
+                            @(_confirm == Confirm.Remove ? "Remove card" : "Discard changes")
+                        </FluentButton>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</FluentDialogBody>
+
+@code {
+    private enum Confirm
+    {
+        None,
+        Discard,
+        Remove,
+    }
+
+    private BoardDetails? _board;
+    private CardDraft? _draft;
+    private string? _error;
+    private bool _canReload;
+    private bool _busy;
+    // A save or a removal is under way. It cannot be taken back, so the dialog waits for its answer.
+    private bool _sending;
+    private bool _closed;
+    private bool _disposed;
+    private Confirm _confirm;
+    private bool _focusKeepEditing;
+    private bool _focusContent;
+    private string? _leaveTo;
+
+    private CardDraft.Item? _editing;
+    private string _textBeforeEdit = "";
+    private bool _focusEditInput;
+    private bool _addingItem;
+    private string? _newItem;
+    private bool _focusNewItem;
+    private bool _labelsOpen;
+    private bool _membersOpen;
+
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _escape;
+    private DotNetObjectReference<CardDialog>? _self;
+
+    private ElementReference _content;
+    private FluentTextInput? _editInput;
+    private FluentTextInput? _newItemInput;
+    private FluentButton? _keepEditing;
+    private LabelPicker? _labelPicker;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    [Parameter]
+    public Guid CardId { get; set; }
+
+    private bool IsDirty => !_closed && (_draft?.DiffersFromCard == true || !string.IsNullOrWhiteSpace(_newItem));
+
+    private int Done => _draft!.Checklist.Count(i => i.IsDone);
+
+    private IEnumerable<MemberInfo> Assignees => _board!.Members
+        .Where(m => _draft!.AssigneeIds.Contains(m.UserId))
+        .OrderBy(m => m.DisplayName);
+
+    /// <summary>Offered after a save that the server refused because the card or the board has changed.</summary>
+    private EventCallback Reload => _canReload ? EventCallback.Factory.Create(this, LoadAsync) : default;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        _closed = true;
+        _disposed = true;
+        if (_escape is not null)
+        {
+            await _escape.InvokeVoidAsync("dispose");
+            await _escape.DisposeAsync();
+        }
+
+        if (_module is not null)
+        {
+            await _module.DisposeAsync();
+        }
+
+        _self?.Dispose();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            _module = await Script.InvokeAsync<IJSObjectReference>("import", "./js/dialog.js");
+            if (_disposed)
+            {
+                return;
+            }
+
+            await _module.InvokeVoidAsync("keepPartialDates", _content);
+            var escape = await _module.InvokeAsync<IJSObjectReference>("handleEscape", _content, _self);
+            if (_disposed)
+            {
+                await escape.InvokeVoidAsync("dispose");
+                return;
+            }
+
+            _escape = escape;
+        }
+
+        if (_focusContent && _draft is not null)
+        {
+            _focusContent = false;
+            await _content.FocusAsync(preventScroll: true);
+        }
+
+        if (_focusKeepEditing && _keepEditing is not null)
+        {
+            _focusKeepEditing = false;
+            await _keepEditing.FocusAsync();
+        }
+
+        if (_focusEditInput && _editInput is not null)
+        {
+            _focusEditInput = false;
+            await _editInput.FocusAsync();
+        }
+
+        if (_focusNewItem && _newItemInput is not null)
+        {
+            _focusNewItem = false;
+            await _newItemInput.FocusAsync();
+        }
+    }
+
+    /// <summary>
+    /// Loads the card as it is now, in place of what has not been saved. If that fails, the edits stay.
+    /// </summary>
+    private async Task LoadAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _canReload = false;
+        try
+        {
+            var board = Api.GetBoardAsync(BoardId);
+            var card = await Api.GetCardAsync(BoardId, CardId);
+            _board = await board;
+
+            _editing = null;
+            _addingItem = false;
+            _newItem = null;
+            _confirm = Confirm.None;
+
+            if (card.ArchivedAt is not null)
+            {
+                _draft = null;
+                _error = "Someone removed this card from the board.";
+                return;
+            }
+
+            _draft = new CardDraft(card);
+            _focusContent = true;
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+            _canReload = _draft is not null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ReloadLabelsAsync()
+    {
+        try
+        {
+            var board = await Api.GetBoardAsync(BoardId);
+            _board = _board! with { Labels = board.Labels };
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy || _draft is null)
+        {
+            return;
+        }
+
+        // Text that is typed but not yet added counts.
+        AddItem();
+        EndEdit();
+        _canReload = false;
+
+        // Set before the first await, so that a second click does nothing.
+        _busy = true;
+        var partialDate = _module is not null && await _module.InvokeAsync<bool>("hasPartialDate", _content);
+        _busy = false;
+        if (partialDate)
+        {
+            _error = "Enter the whole due date, or clear it.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_draft.Title))
+        {
+            _error = "Enter a title.";
+            return;
+        }
+
+        if (_draft.Checklist.Any(i => string.IsNullOrWhiteSpace(i.Text)))
+        {
+            _error = "Enter a text for each checklist item, or remove the item.";
+            return;
+        }
+
+        if (!_draft.DiffersFromCard)
+        {
+            await CloseAsync();
+            return;
+        }
+
+        await SendAsync(() => Api.SaveCardAsync(BoardId, CardId, _draft.ToRequest()));
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (IsDirty)
+        {
+            Ask(Confirm.Remove);
+            return;
+        }
+
+        await SendAsync(() => Api.ArchiveCardAsync(BoardId, CardId));
+    }
+
+    private async Task SendAsync(Func<Task> request)
+    {
+        _busy = _sending = true;
+        _error = null;
+        // Blazor renders by itself only after the first await of an event handler.
+        StateHasChanged();
+        try
+        {
+            await request();
+            await CloseAsync();
+        }
+        catch (ApiException exception)
+        {
+            // The edits stay on screen until the user reloads, so that they can be copied.
+            _error = exception.Message;
+            _canReload = exception.Status is HttpStatusCode.Conflict or HttpStatusCode.NotFound;
+            _focusContent = true;
+        }
+        finally
+        {
+            _busy = _sending = false;
+        }
+    }
+
+    private Task RequestCloseAsync()
+    {
+        // What is being saved cannot be discarded any more.
+        if (_sending)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (!IsDirty)
+        {
+            return CloseAsync();
+        }
+
+        Ask(Confirm.Discard);
+        return Task.CompletedTask;
+    }
+
+    private void Ask(Confirm confirm)
+    {
+        _confirm = confirm;
+        _focusKeepEditing = true;
+    }
+
+    private void KeepEditing()
+    {
+        _confirm = Confirm.None;
+        _leaveTo = null;
+        _focusContent = true;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        var confirm = _confirm;
+        _confirm = Confirm.None;
+
+        if (confirm == Confirm.Remove)
+        {
+            await SendAsync(() => Api.ArchiveCardAsync(BoardId, CardId));
+            return;
+        }
+
+        var leaveTo = _leaveTo;
+        await CloseAsync();
+        if (leaveTo is not null)
+        {
+            Navigation.NavigateTo(leaveTo);
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (!_closed)
+        {
+            _closed = true;
+            await Dialog.CloseAsync();
+        }
+    }
+
+    // Back and forward in the browser would leave the dialog open over another page.
+    private async Task BeforeNavigationAsync(LocationChangingContext context)
+    {
+        // The session has ended: there is nothing to ask, as the changes cannot be saved.
+        if (context.TargetLocation.Contains("login?") || (!IsDirty && !_sending))
+        {
+            await CloseAsync();
+            return;
+        }
+
+        context.PreventNavigation();
+        // While a save is under way, the user stays until its answer is there.
+        if (!_sending)
+        {
+            _leaveTo = context.TargetLocation;
+            Ask(Confirm.Discard);
+            StateHasChanged();
+        }
+    }
+
+    // Escape closes what is innermost: a picker, a text box, a question, and then the dialog.
+    [JSInvokable]
+    public async Task EscapeAsync()
+    {
+        if (_sending)
+        {
+            return;
+        }
+
+        if (_confirm != Confirm.None)
+        {
+            KeepEditing();
+        }
+        else if (_labelsOpen && _labelPicker?.CancelRename() == true)
+        {
+            _focusContent = true;
+        }
+        else if (_labelsOpen || _membersOpen)
+        {
+            _labelsOpen = _membersOpen = false;
+            _focusContent = true;
+        }
+        else if (_editing is not null)
+        {
+            _editing.Text = _textBeforeEdit;
+            EndEdit();
+            _focusContent = true;
+        }
+        else if (_addingItem)
+        {
+            CloseNewItem();
+        }
+        else
+        {
+            await RequestCloseAsync();
+        }
+
+        StateHasChanged();
+    }
+
+    // The button that was clicked goes away, so the focus moves to the dialog.
+    private void RemoveItem(CardDraft.Item item)
+    {
+        _draft!.Checklist.Remove(item);
+        _focusContent = true;
+    }
+
+    private void ClearDueDate()
+    {
+        _draft!.DueDate = null;
+        _focusContent = true;
+    }
+
+    private void BeginEdit(CardDraft.Item item)
+    {
+        _editing = item;
+        _textBeforeEdit = item.Text;
+        _focusEditInput = true;
+    }
+
+    private void EndEdit()
+    {
+        // An item without a text keeps the one it had.
+        if (_editing is not null && string.IsNullOrWhiteSpace(_editing.Text))
+        {
+            _editing.Text = _textBeforeEdit;
+        }
+
+        _editing = null;
+    }
+
+    private void ItemKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter")
+        {
+            EndEdit();
+            _focusContent = true;
+        }
+    }
+
+    private void OpenNewItem()
+    {
+        _addingItem = true;
+        _focusNewItem = true;
+    }
+
+    private void CloseNewItem()
+    {
+        _addingItem = false;
+        _newItem = null;
+        _focusContent = true;
+    }
+
+    private void AddItem()
+    {
+        if (!string.IsNullOrWhiteSpace(_newItem))
+        {
+            _draft!.Checklist.Add(new CardDraft.Item { Text = _newItem.Trim() });
+            _newItem = null;
+        }
+    }
+}

@@ -1,0 +1,104 @@
+@page "/"
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Your boards – Task board</PageTitle>
+
+<div class="page">
+    <h1 tabindex="-1">Your boards</h1>
+
+    <ErrorBar Message="@_error" OnReload="LoadAsync" />
+
+    @if (_boards is not null)
+    {
+        @if (_boards.Count == 0)
+        {
+            <p>You have no boards yet. Create one to get started.</p>
+        }
+
+        <div class="board-tiles">
+            @foreach (var board in _boards)
+            {
+                <FluentAnchorButton @key="board.Id" Href="@($"boards/{board.Id}")" Class="board-tile"
+                                    data-testid="board-tile">
+                    <span class="board-tile-body">
+                        <span class="board-tile-name">@board.Name</span>
+                        <span class="board-tile-role">@(board.Role == BoardRole.Owner ? "Owner" : "Member")</span>
+                    </span>
+                </FluentAnchorButton>
+            }
+
+            @if (_adding)
+            {
+                <NameForm Placeholder="Board name" InputLabel="Name of the new board" SubmitText="Create board"
+                          MaxLength="FieldLimits.BoardName" InputTestId="board-name-input"
+                          SubmitTestId="board-create-submit" OnSubmit="CreateAsync" OnCancel="CloseForm" />
+            }
+            else
+            {
+                <FluentButton @ref="_addButton" Id="board-add-button" Class="board-add" IconStart="@(new Icons.Regular.Size16.Add())"
+                              OnClick="() => _adding = true" data-testid="board-create">
+                    Create a board
+                </FluentButton>
+            }
+        </div>
+    }
+    else if (_error is null)
+    {
+        <Loading />
+    }
+</div>
+
+@code {
+    private List<BoardSummary>? _boards;
+    private bool _adding;
+    private bool _focusAdd;
+    private FluentButton? _addButton;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusAdd && !_adding && _addButton is not null)
+        {
+            _focusAdd = false;
+            await _addButton.FocusAsync();
+        }
+    }
+
+    private void CloseForm()
+    {
+        _adding = false;
+        _focusAdd = true;
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _boards = await Api.GetBoardsAsync();
+            _error = null;
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private async Task<bool> CreateAsync(string name)
+    {
+        try
+        {
+            var board = await Api.CreateBoardAsync(name);
+            Navigation.NavigateTo($"boards/{board.Id}");
+            return true;
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+            StateHasChanged();
+            return false;
+        }
+    }
+}

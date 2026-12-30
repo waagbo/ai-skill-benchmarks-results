@@ -1,0 +1,87 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@layout EmptyLayout
+@inject Session Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in – Task board</PageTitle>
+
+<div class="login">
+    <form class="login-form" @onsubmit="SignInAsync" @onsubmit:preventDefault novalidate>
+        <h1>Task board</h1>
+        <p>Sign in to see your boards.</p>
+
+        <FluentTextInput @bind-Value="_email" Label="Email" TextInputType="TextInputType.Email" Name="email"
+                         AutoComplete="username" Id="email" Immediate="true" ImmediateDelay="0"
+                         data-testid="login-email" />
+        <FluentTextInput @bind-Value="_password" Label="Password" TextInputType="TextInputType.Password"
+                         Name="password" AutoComplete="current-password" Id="password" Immediate="true"
+                         ImmediateDelay="0" data-testid="login-password" />
+
+        <ErrorBar Message="@_error" />
+
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="@_busy"
+                      data-testid="login-submit">
+            Sign in
+        </FluentButton>
+    </form>
+</div>
+
+@code {
+    private string? _email;
+    private string? _password;
+    private string? _error;
+    private bool _busy;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if ((await AuthenticationState).User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo(Destination, replace: true);
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrEmpty(_password))
+        {
+            _error = "Enter your email address and password.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Session.SignInAsync(_email, _password);
+            Navigation.NavigateTo(Destination, replace: true);
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // Only a path of this application, so that a link to the sign-in page cannot send the user elsewhere.
+    private string Destination =>
+        ReturnUrl is ['/', ..] and not ['/', '/' or '\\', ..] && !ReturnUrl.StartsWith("/login")
+        // A browser drops tabs and line breaks from an address, which can put two slashes in front.
+        && !ReturnUrl.Any(char.IsControl)
+            ? ReturnUrl
+            : "/";
+}

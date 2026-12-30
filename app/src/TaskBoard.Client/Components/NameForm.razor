@@ -1,0 +1,85 @@
+@* One name and a button to submit it. Adds and renames boards, lists, cards and checklist items. *@
+<form class="name-form" @onsubmit="SubmitAsync" @onsubmit:preventDefault @onkeydown="KeyDownAsync" @onkeydown:stopPropagation
+      novalidate>
+    <FluentTextInput @ref="_input" @bind-Value="_name" Immediate="true" ImmediateDelay="0" MaxLength="MaxLength"
+                     Placeholder="@Placeholder" AutoComplete="off" AriaLabel="@InputLabel" ReadOnly="_busy"
+                     data-testid="@InputTestId" />
+    <div class="name-form-actions">
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="@SubmitTestId">
+            @SubmitText
+        </FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" aria-label="Cancel" title="Cancel"
+                      IconStart="@(new Icons.Regular.Size20.Dismiss())" OnClick="OnCancel" />
+    </div>
+</form>
+
+@code {
+    private FluentTextInput? _input;
+    private string? _name;
+    private bool _busy;
+
+    /// <summary>The name to start from, for a rename.</summary>
+    [Parameter]
+    public string? InitialName { get; set; }
+
+    [Parameter, EditorRequired]
+    public string InputLabel { get; set; } = "";
+
+    [Parameter]
+    public string? Placeholder { get; set; }
+
+    [Parameter, EditorRequired]
+    public string SubmitText { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public int MaxLength { get; set; }
+
+    [Parameter]
+    public string? InputTestId { get; set; }
+
+    [Parameter]
+    public string? SubmitTestId { get; set; }
+
+    /// <summary>Gets the name, trimmed and not empty. False keeps the text, to try again.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, Task<bool>> OnSubmit { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public EventCallback OnCancel { get; set; }
+
+    protected override void OnInitialized() => _name = InitialName;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _input is not null)
+        {
+            await _input.FocusAsync();
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        var name = _name?.Trim();
+        if (_busy || string.IsNullOrEmpty(name))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            if (await OnSubmit(name))
+            {
+                // The form stays open where one name often follows another.
+                _name = null;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task KeyDownAsync(KeyboardEventArgs args) =>
+        args.Key == "Escape" ? OnCancel.InvokeAsync() : Task.CompletedTask;
+}

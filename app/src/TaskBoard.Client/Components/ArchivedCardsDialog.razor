@@ -1,0 +1,97 @@
+@using System.Globalization
+@inject ApiClient Api
+
+@* Back in the browser would leave the dialog open over another page. *@
+<NavigationLock OnBeforeInternalNavigation="_ => Dialog.CloseAsync()" />
+
+<FluentDialogBody>
+    <div class="panel-dialog">
+        <DialogHeader @ref="_header" Title="Archived cards" OnClose="() => Dialog.CloseAsync()" />
+        <ErrorBar Message="@_error" />
+
+        @if (_cards is null)
+        {
+            if (_error is null)
+            {
+                <Loading />
+            }
+        }
+        else if (_cards.Count == 0)
+        {
+            <p class="muted">No cards have been removed from this board.</p>
+        }
+        else
+        {
+            <ul class="archived-list">
+                @foreach (var card in _cards)
+                {
+                    <li @key="card.Id">
+                        <span class="person">
+                            <span>@card.Title</span>
+                            <span class="muted">
+                                From @card.ListName · removed @card.ArchivedAt.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture)
+                            </span>
+                        </span>
+                        <FluentButton OnClick="() => RestoreAsync(card.Id)" aria-label="@($"Restore {card.Title}")">
+                            Restore
+                        </FluentButton>
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+</FluentDialogBody>
+
+@code {
+    private List<ArchivedCard>? _cards;
+    private string? _error;
+    private DialogHeader? _header;
+    private bool _focusClose;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _cards = await Api.GetArchivedCardsAsync(BoardId);
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private async Task RestoreAsync(Guid cardId)
+    {
+        _error = null;
+        try
+        {
+            await Api.RestoreCardAsync(BoardId, cardId);
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+
+        await LoadAsync();
+        // The button that was clicked is gone.
+        _focusClose = true;
+    }
+
+    // Not called once the dialog is closed, where focusing would fail.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusClose && _header is not null)
+        {
+            _focusClose = false;
+            await _header.FocusCloseAsync();
+        }
+    }
+}

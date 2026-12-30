@@ -1,0 +1,190 @@
+@* One list of the board. The whole column takes a dropped card, and so does each card in it. *@
+<FluentDropZone TItem="DragItem" Item="@(new DragItem(List.Id, null))" Droppable="true" Draggable="false"
+                Class="list-zone">
+    <section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+        <header class="list-header">
+            @if (_renaming)
+            {
+                <NameForm InitialName="@List.Name" InputLabel="Name of the list" SubmitText="Save"
+                          MaxLength="FieldLimits.ListName" OnSubmit="RenameAsync" OnCancel="CancelRename" />
+            }
+            else
+            {
+                <h2>@List.Name</h2>
+                <span class="list-count">@Count</span>
+                @* A menu loses its button when the browser moves the list, so both are made anew then. *@
+                <div @key="Position" class="list-actions">
+                    <FluentButton @ref="_menuButton" Id="@MenuId" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                                  IconStart="@(new Icons.Regular.Size20.MoreHorizontal())"
+                                  aria-label="@($"Actions for list {List.Name}")" title="List actions" />
+                    <FluentMenu Trigger="@MenuId">
+                        <FluentMenuList>
+                            <FluentMenuItem OnClick="() => _renaming = true">Rename</FluentMenuItem>
+                            <FluentMenuItem Disabled="Position == 0" OnClick="() => MoveAsync(-1)">Move left</FluentMenuItem>
+                            <FluentMenuItem Disabled="IsLast" OnClick="() => MoveAsync(1)">Move right</FluentMenuItem>
+                        </FluentMenuList>
+                    </FluentMenu>
+                </div>
+            }
+        </header>
+
+        <div class="cards">
+            @foreach (var card in VisibleCards)
+            {
+                <FluentDropZone @key="card.Id" TItem="DragItem" Item="@(new DragItem(List.Id, card.Id))"
+                                Draggable="true" Droppable="true" StopPropagation="true"
+                                Class="@(Dragged?.CardId == card.Id ? "card-zone dragged" : "card-zone")">
+                    @if (PlaceholderBefore == card.Id)
+                    {
+                        <div class="drop-placeholder" aria-hidden="true"></div>
+                    }
+                    <BoardCard Card="card" Labels="Labels" Members="Members" OnOpen="() => OnOpenCard.InvokeAsync(card.Id)" />
+                </FluentDropZone>
+            }
+
+            @if (DropAt?.ListId == List.Id && PlaceholderBefore is null)
+            {
+                <div class="drop-placeholder" aria-hidden="true"></div>
+            }
+        </div>
+
+        @if (IsAddingCard)
+        {
+            <NameForm InputLabel="Title of the new card" Placeholder="Card title" SubmitText="Add card"
+                      MaxLength="FieldLimits.CardTitle" InputTestId="card-title-input" SubmitTestId="card-add-submit"
+                      OnSubmit="AddCardAsync" OnCancel="CloseCardFormAsync" />
+        }
+        else
+        {
+            <FluentButton @ref="_addButton" Id="@($"card-add-{List.Id}")" Class="card-add"
+                          Appearance="ButtonAppearance.Subtle"
+                          IconStart="@(new Icons.Regular.Size16.Add())" OnClick="() => OnAddingCard.InvokeAsync(true)"
+                          data-testid="card-add">
+                Add a card
+            </FluentButton>
+        }
+    </section>
+</FluentDropZone>
+
+@code {
+    private bool _renaming;
+    private bool _focusMenu;
+    private FluentButton? _menuButton;
+    private bool _focusAdd;
+    private FluentButton? _addButton;
+
+    [Parameter, EditorRequired]
+    public ListDetails List { get; set; } = null!;
+
+    /// <summary>The cards of the list that pass the filter.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<CardSummary> VisibleCards { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyDictionary<Guid, LabelInfo> Labels { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyDictionary<Guid, MemberInfo> Members { get; set; } = null!;
+
+    /// <summary>The place of the list on the board, from 0.</summary>
+    [Parameter]
+    public int Position { get; set; }
+
+    [Parameter]
+    public bool IsLast { get; set; }
+
+    [Parameter]
+    public DragItem? Dragged { get; set; }
+
+    [Parameter]
+    public Placement? DropAt { get; set; }
+
+    [Parameter]
+    public bool IsAddingCard { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OnAddingCard { get; set; }
+
+    [Parameter, EditorRequired]
+    public Func<string, Task<bool>> OnAddCard { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Func<string, Task<bool>> OnRename { get; set; } = null!;
+
+    /// <summary>One place to the left (-1) or to the right (1).</summary>
+    [Parameter]
+    public EventCallback<int> OnMove { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid> OnOpenCard { get; set; }
+
+    private string MenuId => $"list-menu-{List.Id}";
+
+    // The card that the placeholder goes in front of. A card that the filter hides cannot show it, so it is
+    // the next one that shows.
+    private Guid? PlaceholderBefore => DropAt?.ListId == List.Id && DropAt.BeforeCardId is { } before
+        ? List.Cards.SkipWhile(c => c.Id != before).FirstOrDefault(c => VisibleCards.Any(v => v.Id == c.Id))?.Id
+        : null;
+
+    private string Count => VisibleCards.Count == List.Cards.Count
+        ? $"{List.Cards.Count}"
+        : $"{VisibleCards.Count} of {List.Cards.Count}";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // While the name is edited, the button is not on the page, and focusing it would fail.
+        if (_focusMenu && !_renaming && _menuButton is not null)
+        {
+            _focusMenu = false;
+            await _menuButton.FocusAsync();
+        }
+
+        if (_focusAdd && !IsAddingCard && _addButton is not null)
+        {
+            _focusAdd = false;
+            await _addButton.FocusAsync();
+        }
+    }
+
+    private Task CloseCardFormAsync()
+    {
+        _focusAdd = true;
+        return OnAddingCard.InvokeAsync(false);
+    }
+
+    // The keyboard focus stays with the list that moved. The board shows the move at once, so the focus is set
+    // then, and not when the server answers, as the user can be somewhere else by then.
+    private Task MoveAsync(int offset)
+    {
+        _focusMenu = true;
+        return OnMove.InvokeAsync(offset);
+    }
+
+    private void CancelRename()
+    {
+        _renaming = false;
+        _focusMenu = true;
+    }
+
+    private async Task<bool> RenameAsync(string name)
+    {
+        var renamed = await OnRename(name);
+        _renaming = !renamed;
+        _focusMenu = renamed;
+        StateHasChanged();
+        return renamed;
+    }
+
+    private async Task<bool> AddCardAsync(string title)
+    {
+        var added = await OnAddCard(title);
+        // Not if the user has opened the form of another list in the meantime.
+        if (added && IsAddingCard)
+        {
+            await CloseCardFormAsync();
+            StateHasChanged();
+        }
+
+        return added;
+    }
+}

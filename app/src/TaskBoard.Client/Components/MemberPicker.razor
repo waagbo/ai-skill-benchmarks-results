@@ -1,0 +1,56 @@
+@* Assigns members of the board to a card. *@
+<FluentButton Class="link-button" Appearance="ButtonAppearance.Transparent"
+              IconStart="@(new Icons.Regular.Size16.Add())" OnClick="() => OpenChanged.InvokeAsync(!Open)"
+              aria-expanded="@(Open ? "true" : "false")">
+    Assign a member
+</FluentButton>
+
+@if (Open)
+{
+    <div class="picker" role="group" aria-label="Members of this board">
+        <ul>
+            @foreach (var member in Members)
+            {
+                <li @key="member.UserId">
+                    <FluentCheckbox Id="@($"assign-{member.UserId}")" Value="Selected.Contains(member.UserId)"
+                                    ValueChanged="selected => Toggle(member.UserId, selected)"
+                                    aria-label="@member.DisplayName" />
+                    <label for="@($"assign-{member.UserId}")">@member.DisplayName</label>
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<MemberInfo> Members { get; set; } = null!;
+
+    /// <summary>The members on the card, which this changes.</summary>
+    [Parameter, EditorRequired]
+    public HashSet<Guid> Selected { get; set; } = null!;
+
+    /// <summary>The selection changed. The component that shows the card renders it then.</summary>
+    [Parameter]
+    public EventCallback SelectedChanged { get; set; }
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OpenChanged { get; set; }
+
+    private Task Toggle(Guid userId, bool selected)
+    {
+        if (selected)
+        {
+            Selected.Add(userId);
+        }
+        else
+        {
+            Selected.Remove(userId);
+        }
+
+        return SelectedChanged.InvokeAsync();
+    }
+}
