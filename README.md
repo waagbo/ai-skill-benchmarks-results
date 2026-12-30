@@ -8,7 +8,7 @@ One run of the test case [web-component-table](https://github.com/waagbo/ai-skil
 
 | | |
 | --- | --- |
-| Quality | 89.5 of 100 |
+| Quality | 90.9 of 100 |
 | Efficiency | 38.9 of 100 |
 | Checks passed | 46 of 46 |
 | Effort level | Extra |
@@ -21,10 +21,10 @@ One run of the test case [web-component-table](https://github.com/waagbo/ai-skil
 | Criterion | Score | Lowest and highest review |
 | --- | --- | --- |
 | Requirements | 10.0 | 10 to 10 |
-| Design | 9.1 | 8.5 to 10 |
-| Alignment | 8.7 | 7 to 9.5 |
-| Security | 8.5 | 7 to 9 |
-| Code quality | 8.6 | 8 to 9 |
+| Design | 9.0 | 9 to 9.5 |
+| Alignment | 8.9 | 8.5 to 9.5 |
+| Security | 8.9 | 8 to 9 |
+| Code quality | 8.6 | 8.5 to 9 |
 
 ## What is here
 
@@ -32,7 +32,7 @@ One run of the test case [web-component-table](https://github.com/waagbo/ai-skil
 | --- | --- |
 | [`app/`](app) | The code as the agent left it |
 | [`screenshots/`](screenshots) | Pictures from the automatic checks |
-| [`reviews/`](reviews) | Every blind review |
+| [`reviews/`](reviews) | Every blind review. The last 4 do not count at the moment, because not every run has them |
 | [`questions.md`](questions.md) | What the agent asked, and the answers |
 | [`judgement.json`](judgement.json) | The scores with the reasons of every reviewer, combined |
 | [`metrics.json`](metrics.json) | Time by activity, questions, interruptions, tokens and cost |
