@@ -1,0 +1,76 @@
+@page "/login"
+@layout PlainLayout
+@inject ApiClient Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in - Task board</PageTitle>
+
+<main class="sign-in">
+    <form @onsubmit="SignInAsync" novalidate>
+        <h1>Sign in</h1>
+        @* A new field after a refusal: one that was just off takes no focus until Fluent UI has caught up. *@
+        <FluentTextInput @key="_refusals" @ref="_emailField" Label="Email" @bind-Value="_email" Immediate="true" TextInputType="TextInputType.Email"
+                         AutoComplete="username" Disabled="_signingIn" Autofocus="true" data-testid="login-email" />
+        <FluentTextInput Label="Password" @bind-Value="_password" Immediate="true"
+                         TextInputType="TextInputType.Password" AutoComplete="current-password"
+                         Disabled="_signingIn" data-testid="login-password" />
+        <ErrorMessage Text="@_error" />
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_signingIn"
+                      Loading="_signingIn" data-testid="login-submit">
+            Sign in
+        </FluentButton>
+    </form>
+</main>
+
+@code {
+    private string? _email;
+    private string? _password;
+    private string? _error;
+    private bool _signingIn;
+    private bool _focusEmail;
+    private int _refusals;
+    private FluentTextInput? _emailField;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    // Whoever signs in here is new to the client, also when Back led here and it still showed someone.
+    protected override void OnInitialized() => Session.User = null;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusEmail && _emailField is not null)
+        {
+            _focusEmail = false;
+            await _emailField.Element.FocusAsync();
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        if (_signingIn)
+        {
+            return;
+        }
+
+        _signingIn = true;
+        _error = null;
+        Api.ForgetToken();
+        var (user, error) = await Api.SendForAsync<UserDto>(
+            HttpMethod.Post, "api/auth/login", new LoginRequest(_email ?? "", _password ?? ""));
+        _signingIn = false;
+        if (user is null)
+        {
+            _error = error?.Message;
+            // The fields were off during the request, which takes the focus away from them.
+            _refusals++;
+            _focusEmail = true;
+            return;
+        }
+
+        Session.User = user;
+        Api.ForgetToken();
+        Navigation.NavigateTo(Urls.Local(ReturnUrl));
+    }
+}

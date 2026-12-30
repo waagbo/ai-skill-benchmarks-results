@@ -1,0 +1,574 @@
+@page "/boards/{BoardId:guid}"
+@implements IDisposable
+@inject ApiClient Api
+@inject Notices Notices
+@inject UnsavedInput Unsaved
+@inject PageEvents Page
+@inject NavigationManager Navigation
+@inject TimeProvider Time
+
+<PageTitle>@(_board?.Name ?? "Board") - Task board</PageTitle>
+
+@if (_board is null)
+{
+    <main class="overview">
+        @if (_loadError is null)
+        {
+            <p role="status">Loading the board…</p>
+        }
+        else
+        {
+            <ErrorMessage Text="@_loadError" />
+            <FluentButton Class="retry" OnClick="LoadAsync">Try again</FluentButton>
+        }
+    </main>
+}
+else
+{
+    <main class="board">
+        <div class="board-header">
+            <h1 data-testid="board-title">@_board.Name</h1>
+            <div class="board-members">
+                @foreach (var member in _board.Members)
+                {
+                    <Avatar @key="member.Id" Name="@member.Name" Color="@member.Color" />
+                }
+            </div>
+            <FluentButton Class="open-members" IconStart="@(new Icons.Regular.Size20.Person())"
+                          OnClick="@(() => _panel = Panel.Members)">
+                Members
+            </FluentButton>
+            <FluentButton Class="open-archive" IconStart="@(new Icons.Regular.Size20.Archive())"
+                          OnClick="@(() => _panel = Panel.Archive)">
+                Archived cards
+            </FluentButton>
+            @if (_board.IsOwner)
+            {
+                <FluentButton Class="delete-board" Appearance="ButtonAppearance.Transparent"
+                              IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="@(() => _panel = Panel.Delete)">
+                    Delete board
+                </FluentButton>
+            }
+            <div class="filters" role="group" aria-label="Filter cards">
+                @foreach (var label in _board.Labels)
+                {
+                    var pressed = _filterLabels.Contains(label.Id);
+                    <FluentToggleButton @key="label.Id" Class="@($"label-filter {label.Color.ToCss()}")"
+                                        Pressed="pressed" aria-pressed="@(pressed ? "true" : "false")"
+                                        IconStart="@(pressed ? new Icons.Regular.Size16.Checkmark() : null)"
+                                        data-label="@label.Name" OnClick="() => ToggleFilter(label.Id)">
+                        @label.Name
+                    </FluentToggleButton>
+                }
+                <FluentTextInput @bind-Value="_filterText" Immediate="true" Placeholder="Filter cards"
+                                 AriaLabel="Filter cards by text" data-testid="filter-text">
+                    <StartTemplate>
+                        <FluentIcon Value="@(new Icons.Regular.Size16.Search())" />
+                    </StartTemplate>
+                </FluentTextInput>
+            </div>
+        </div>
+        @if (_outOfDate)
+        {
+            <p class="out-of-date" role="status">@Modal.OutOfDateMessage</p>
+        }
+        <ErrorMessage Text="@_loadError" />
+        <ErrorMessage Text="@_message" />
+        @foreach (var lost in _lost)
+        {
+            <div class="lost-input" role="alert">
+                <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false">
+                    @lost
+                    <FluentButton Class="dismiss" OnClick="@(() => _lost.Remove(lost))">Dismiss</FluentButton>
+                </FluentMessageBar>
+            </div>
+        }
+        @if (_board.Lists.Count == 0)
+        {
+            <p class="board-empty">This board has no lists yet.</p>
+        }
+        <FluentDragContainer TItem="DragItem" Class="lists" OnDragStart="StartDrag" OnDragOver="DragOver"
+                             OnDragEnd="EndDrag" OnDropEnd="DropAsync">
+            @foreach (var list in _board.Lists)
+            {
+                <ListColumn @key="list.Id" @ref="_columns[list.Id]" List="list" Cards="Shown(list)" Board="_board" Today="Today"
+                            OnAddCard="AddCardAsync" OnOpen="OpenCard" OnRename="RenameListAsync"
+                            OnMove="MoveListAsync" OnRemove="RemoveListAsync" MovePending="_moving"
+                            Dragged="_dragged" Over="_over" />
+            }
+            <div class="list-new">
+                <NameForm ReadOnly="!_board.CanEdit" OpenText="Add a list" SubmitText="Add list" Label="List name"
+                          OpenTestId="list-add" InputTestId="list-name-input" SubmitTestId="list-add-submit"
+                          Check="TextRules.CheckListName" Save="AddListAsync" />
+            </div>
+        </FluentDragContainer>
+    </main>
+
+    <CascadingValue Name="OutOfDate" Value="_outOfDate">
+        @if (_openCard is { } card)
+        {
+            <CardDialog @key="card" @ref="_cardDialog" CardId="card" Board="_board" Change="ChangeAsync"
+                        OnClose="CloseCard" MovePending="_moving" />
+        }
+
+        @switch (_panel)
+        {
+            case Panel.Members:
+                <MembersDialog Board="_board" Change="ChangeAsync" Send="SendToBoardAsync" OnClose="ClosePanel"
+                               MovePending="_moving" />
+                break;
+            case Panel.Archive:
+                <ArchiveDialog @ref="_archive" BoardId="_board.Id" CanEdit="_board.CanEdit" Revision="_board.Revision"
+                               Change="ChangeAsync"
+                               OnOpen="OpenArchived" OnClose="ClosePanel" />
+                break;
+            case Panel.Delete:
+                <DeleteBoardDialog Board="_board" Delete="DeleteAsync" OnClose="ClosePanel" />
+                break;
+        }
+    </CascadingValue>
+}
+
+@code {
+    private enum Panel { None, Members, Archive, Delete }
+
+    /// <summary>How long after an answer the board asks again whether it has changed.</summary>
+    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
+
+    private readonly CancellationTokenSource _closed = new();
+    private readonly Dictionary<Guid, ListColumn> _columns = [];
+    private readonly List<string> _lost = [];
+    private TaskCompletionSource _askNow = new();
+    private CardDialog? _cardDialog;
+    private ArchiveDialog? _archive;
+    private bool _outOfDate;
+    private int _changing;
+
+    private BoardDto? _board;
+    private Panel _panel;
+    private DragItem? _dragged;
+    private DragItem? _over;
+    private CardDto? _pickedUp;
+    private bool _moving;
+    private string? _loadError;
+    private string? _message;
+    private int _loads;
+    private bool _gone;
+    private bool _left;
+    private string? _filterText;
+    private Guid? _openCard;
+    private readonly HashSet<Guid> _filterLabels = [];
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    private string Url => $"api/boards/{BoardId}";
+
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+
+    /// <summary>
+    /// A change of the user's own is being saved, which an update must not get in the way of. A card that is only
+    /// held is not one: others' changes show under it.
+    /// </summary>
+    private bool Busy => _moving || _changing > 0;
+
+    protected override void OnInitialized()
+    {
+        Page.Shown += AskNow;
+        Page.DragFinished += ClearDrag;
+        _ = WatchAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_board?.Id != BoardId)
+        {
+            _board = null;
+            _gone = false;
+            _filterText = null;
+            _filterLabels.Clear();
+            _openCard = null;
+            _panel = Panel.None;
+            _outOfDate = false;
+            _lost.Clear();
+            _columns.Clear();
+            await LoadAsync();
+        }
+    }
+
+    private void AskNow() => _askNow.TrySetResult();
+
+    // Every press of a pointer comes here too, so the board is drawn again only when there is something to take away.
+    private void ClearDrag()
+    {
+        if (_dragged is not null)
+        {
+            (_dragged, _over) = (null, null);
+            StateHasChanged();
+        }
+    }
+
+    // One check after the other: the next one waits until the last is answered or given up.
+    private async Task WatchAsync()
+    {
+        try
+        {
+            while (!_left)
+            {
+                using var pause = CancellationTokenSource.CreateLinkedTokenSource(_closed.Token);
+                await Task.WhenAny(Task.Delay(Interval, Time, pause.Token), _askNow.Task);
+                await pause.CancelAsync();
+                if (_left)
+                {
+                    return;
+                }
+
+                if (_askNow.Task.IsCompleted)
+                {
+                    _askNow = new();
+                }
+
+                await CheckAsync();
+            }
+        }
+        catch (Exception exception)
+        {
+            await DispatchExceptionAsync(exception);
+        }
+    }
+
+    private async Task CheckAsync()
+    {
+        if (_board is not { } asked || _gone)
+        {
+            return;
+        }
+
+        var (answer, error) = await Api.ReadByItselfAsync<RevisionDto>($"{Url}/revision", ApiClient.CheckTimeout);
+        if (_left || _gone || _board?.Id != asked.Id)
+        {
+            return;
+        }
+
+        if (answer is null)
+        {
+            Report(error);
+            return;
+        }
+
+        if (!Busy && (answer.Revision > _board.Revision || _loadError is not null))
+        {
+            await CatchUpAsync();
+        }
+        else if (answer.Revision <= _board.Revision && _outOfDate)
+        {
+            _outOfDate = false;
+            StateHasChanged();
+        }
+
+        // Each time, so that a dialog whose own loading failed tries again.
+        if (!Busy)
+        {
+            // The reference stays after the dialog has closed, so what is open is asked first.
+            if (_openCard is not null && _cardDialog is { } card)
+            {
+                await card.CatchUpAsync();
+            }
+
+            if (_panel == Panel.Archive && _archive is { } archive)
+            {
+                await archive.CatchUpAsync();
+            }
+        }
+    }
+
+    private async Task CatchUpAsync()
+    {
+        var load = ++_loads;
+        var (board, error) = await Api.ReadByItselfAsync<BoardDto>(Url, ApiClient.ReloadTimeout);
+        if (_left || _gone || load != _loads)
+        {
+            return;
+        }
+
+        if (board is null)
+        {
+            Report(error);
+        }
+        else if (!Busy)
+        {
+            _outOfDate = false;
+            _loadError = null;
+            await ShowAsync(board);
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>What a failed check or update means. An ended session leads to sign-in by itself.</summary>
+    private void Report(ApiError? error)
+    {
+        // A change of the user's own that is under way says itself how it went.
+        if (error is null || error.Status == 401 || _changing > 0)
+        {
+            return;
+        }
+
+        if (error.Code == ErrorCodes.BoardNotFound)
+        {
+            LeaveIfGone(error);
+        }
+        else if (!_outOfDate)
+        {
+            _outOfDate = true;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Puts a loaded board on screen without taking anything from the user.</summary>
+    private async Task ShowAsync(BoardDto board)
+    {
+        if (_board is null || _board.Id != board.Id)
+        {
+            _board = board;
+            return;
+        }
+
+        var load = _loads;
+        await Page.HoldAsync();
+
+        // A later load was asked for meanwhile, and it is the one to show.
+        if (load != _loads)
+        {
+            return;
+        }
+
+        // Text typed in a list that is now gone is kept to read.
+        foreach (var list in _board.Lists.Where(l => board.Lists.All(kept => kept.Id != l.Id)))
+        {
+            if (_columns.Remove(list.Id, out var column))
+            {
+                _lost.AddRange(column.TypedText.Select(
+                    text => $"The list “{list.Name}” was removed, so this was not saved: “{text}”"));
+            }
+        }
+
+        _board = board;
+        StateHasChanged();
+        await Page.ReleaseAsync();
+    }
+
+    private void OpenCard(Guid card) => _openCard = card;
+
+    private void CloseCard() => _openCard = null;
+
+    private void ClosePanel() => _panel = Panel.None;
+
+    private void OpenArchived(Guid card)
+    {
+        _panel = Panel.None;
+        _openCard = card;
+    }
+
+    private Task<ApiError?> SendToBoardAsync(HttpMethod method, string path, object? body) =>
+        Api.SendAsync(method, $"{Url}/{path}", body);
+
+    private async Task<ApiError?> DeleteAsync()
+    {
+        _changing++;
+        var error = await Api.SendAsync(HttpMethod.Delete, Url);
+        _changing--;
+        if (error is null)
+        {
+            LeaveGoneBoard($"The board “{_board!.Name}” was deleted.");
+        }
+        else
+        {
+            LeaveIfGone(error);
+        }
+
+        return error;
+    }
+
+    private CardDto? CardOnBoard(Guid? card) => _board?.Lists.SelectMany(l => l.Cards).FirstOrDefault(c => c.Id == card);
+
+    private void StartDrag(FluentDragEventArgs<DragItem> drag)
+    {
+        _dragged = drag.Source.Item;
+        // What the drop is based on: others can change the board while the card is held.
+        _pickedUp = CardOnBoard(_dragged?.Card);
+    }
+
+    private void DragOver(FluentDragEventArgs<DragItem> drag) => _over = drag.Target.Item;
+
+    private void EndDrag(FluentDragEventArgs<DragItem> drag) => (_dragged, _over) = (null, null);
+
+    // A drag is the one change that shows before the server has answered.
+    private async Task DropAsync(FluentDragEventArgs<DragItem> drop)
+    {
+        var (card, from, to) = (_pickedUp, drop.Source.Item, drop.Target.Item);
+        (_dragged, _over, _pickedUp) = (null, null, null);
+        if (_moving || card is null || card.Id != from?.Card || to is null || to.Card == card.Id || !_board!.CanEdit)
+        {
+            return;
+        }
+
+        var before = _board!;
+        // A card that others moved or archived meanwhile does not show as dropped: the server refuses the drop.
+        var after = CardOnBoard(card.Id) is { } now && now.Placement == card.Placement
+            ? BoardMoves.Move(before, now, to.List, to.Card)
+            : before;
+        _board = after;
+        _moving = true;
+        var error = await ChangeAsync(() => Api.SendAsync(
+            HttpMethod.Post, $"{Url}/cards/{card.Id}/move", new MoveCardRequest(to.List, to.Card, card.Placement)));
+        _moving = false;
+        if (error is not null)
+        {
+            // When the board could not be loaded either, the card goes back to where it was.
+            if (ReferenceEquals(_board, after))
+            {
+                _board = before;
+            }
+
+            _message = error.Message;
+        }
+
+        StateHasChanged();
+    }
+
+    private IReadOnlyList<CardDto> Shown(ListDto list) =>
+        [.. list.Cards.Where(card => CardFilter.Matches(card, _filterText, _filterLabels))];
+
+    private void ToggleFilter(Guid label)
+    {
+        if (!_filterLabels.Remove(label))
+        {
+            _filterLabels.Add(label);
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var load = ++_loads;
+        _loadError = null;
+        var (board, error) = await Api.GetAsync<BoardDto>(Url);
+
+        // Answers can arrive out of order: only the one that was asked for last counts.
+        if (load != _loads)
+        {
+            return;
+        }
+
+        if (board is not null)
+        {
+            _outOfDate = false;
+            await ShowAsync(board);
+        }
+
+        _loadError = error?.Message;
+        LeaveIfGone(error);
+    }
+
+    /// <summary>Every change goes through here: it is sent, and the board is loaded again, also after a failure.</summary>
+    private async Task<ApiError?> ChangeAsync(Func<Task<ApiError?>> send)
+    {
+        _message = null;
+        _changing++;
+        ApiError? error;
+        try
+        {
+            error = await send();
+            LeaveIfGone(error);
+
+            // Without a session there is nothing to load: sign-in is opening.
+            if (!_gone && error?.Status != 401)
+            {
+                await LoadAsync();
+            }
+        }
+        finally
+        {
+            _changing--;
+        }
+
+        // Forms call this, so the page does not render again by itself.
+        StateHasChanged();
+        return error;
+    }
+
+    private void LeaveIfGone(ApiError? error)
+    {
+        if (error?.Code == ErrorCodes.BoardNotFound && !_gone)
+        {
+            LeaveGoneBoard(error.Message);
+        }
+    }
+
+    public void Dispose()
+    {
+        _left = true;
+        Page.Shown -= AskNow;
+        Page.DragFinished -= ClearDrag;
+        _closed.Cancel();
+    }
+
+    private void LeaveGoneBoard(string notice)
+    {
+        // An answer can arrive after the user has gone elsewhere, where it must not touch anything.
+        if (_left)
+        {
+            return;
+        }
+
+        _gone = true;
+        Notices.Leave(notice);
+        // Whatever is still typed belongs to the board that is gone.
+        Unsaved.Clear();
+        Navigation.NavigateTo("");
+    }
+
+    private async Task<ApiError?> AddCardAsync(ListDto list, string title)
+    {
+        var error = await ChangeAsync(() => Api.SendAsync(
+            HttpMethod.Post, $"{Url}/lists/{list.Id}/cards", new CreateCardRequest(title)));
+        KeepTyped(list, error, $"The card “{title}” was not added.");
+        return error;
+    }
+
+    private Task<ApiError?> AddListAsync(string name) =>
+        ChangeAsync(() => Api.SendAsync(HttpMethod.Post, $"{Url}/lists", new ListNameRequest(name)));
+
+    private async Task<ApiError?> RenameListAsync(ListDto list, string name)
+    {
+        var error = await ChangeAsync(() => Api.SendAsync(
+            HttpMethod.Put, $"{Url}/lists/{list.Id}/name", new ListNameRequest(name)));
+        KeepTyped(list, error, $"The name “{name}” was not saved.");
+        return error;
+    }
+
+    /// <summary>
+    /// A list that is gone takes its forms with it, so what a save did not store is kept on the board to read.
+    /// </summary>
+    private void KeepTyped(ListDto list, ApiError? error, string lost)
+    {
+        if (error is not null && (error.Code == ErrorCodes.ListRemoved || _board!.Lists.All(l => l.Id != list.Id)))
+        {
+            _message = $"{error.Message} {lost}";
+            StateHasChanged();
+        }
+    }
+
+    private Task MoveListAsync(ListDto list, bool right) => ShowRefusalAsync(() => Api.SendAsync(
+        HttpMethod.Post, $"{Url}/lists/{list.Id}/move", new MoveListRequest(right)));
+
+    private Task RemoveListAsync(ListDto list) => ShowRefusalAsync(
+        () => Api.SendAsync(HttpMethod.Delete, $"{Url}/lists/{list.Id}"));
+
+    /// <summary>For a change without a form of its own: what went wrong shows on the board.</summary>
+    private async Task ShowRefusalAsync(Func<Task<ApiError?>> send)
+    {
+        var error = await ChangeAsync(send);
+        _message = error?.Message;
+        StateHasChanged();
+    }
+}

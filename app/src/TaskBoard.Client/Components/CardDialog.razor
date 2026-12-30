@@ -1,0 +1,408 @@
+@implements IDisposable
+@inject ApiClient Api
+@inject UnsavedInput Unsaved
+@inject PageEvents Page
+
+<Modal @ref="_dialog" Label="Card" Style="width: 920px; max-width: calc(100vw - 32px)" OnClose="OnClose">
+        <div class="card-dialog" data-testid="card-dialog">
+            @if (_draft is null)
+            {
+                if (_error is null)
+                {
+                    <p role="status">Loading the card…</p>
+                }
+                else
+                {
+                    <ErrorMessage Text="@_error" />
+                    <div class="dialog-actions">
+                        <FluentButton Class="retry" OnClick="LoadAsync">Try again</FluentButton>
+                        <FluentButton Class="cancel" OnClick="CloseAsync">Close</FluentButton>
+                    </div>
+                }
+            }
+            else
+            {
+                <div class="card-main">
+                    <FluentTextInput @bind-Value="_draft.Title" @bind-Value:after="Refresh" Immediate="true"
+                                     Class="card-title-field" AriaLabel="Title" Width="100%" ReadOnly="ReadOnly"
+                                     Disabled="_busy" data-testid="card-dialog-title" />
+                    <FluentTextArea @bind-Value="_draft.Description" @bind-Value:after="Refresh" Immediate="true"
+                                    Label="Description" Width="100%" Height="140px" Resize="TextAreaResize.Vertical"
+                                    ReadOnly="ReadOnly" Disabled="_busy" data-testid="card-dialog-description" />
+                    <CardChecklist Draft="_draft" Busy="_busy" ReadOnly="ReadOnly" Changed="Refresh" />
+                    <CardComments Comments="_comments" @bind-Text="_comment" CanWrite="CanComment"
+                                  CanDeleteAny="Board.IsOwner" Busy="_busy" Error="@(_commentError ?? CommentBlocked)"
+                                  Post="PostCommentAsync" Delete="DeleteCommentAsync" />
+                </div>
+                <div class="card-side">
+                    <FluentSelect TOption="ListDto" TValue="Guid" Items="Lists" @bind-Value="_draft.ListId"
+                                  @bind-Value:after="Refresh" OptionValue="@(list => list!.Id)"
+                                  OptionText="@(list => list!.Name)" Label="List" Width="100%"
+                                  Disabled="@(_busy || ReadOnly)" data-testid="card-dialog-list" />
+                    <FluentDatePicker TValue="DateOnly?" RenderStyle="DatePickerRenderStyle.Native" Label="Due date"
+                                      @bind-Value="_draft.Due" @bind-Value:after="Refresh" Width="100%"
+                                      ReadOnly="ReadOnly" Disabled="_busy" />
+                    <CardLabels Draft="_draft" Labels="Board.Labels" Busy="_busy" ReadOnly="ReadOnly" Changed="Refresh"
+                                Create="CreateLabelAsync" Rename="RenameLabelAsync" />
+                    <CardAssignees Draft="_draft" Members="Board.Members" Busy="_busy" ReadOnly="ReadOnly"
+                                   Changed="Refresh" />
+                </div>
+                <div class="card-footer">
+                    <ErrorMessage Text="@(_error ?? ChangedByOthers)">
+                        @if (_conflict || _newer is not null)
+                        {
+                            <FluentButton Class="reload-card" OnClick="LoadAsync" Disabled="_busy">
+                                Reload the card and discard my changes
+                            </FluentButton>
+                        }
+                    </ErrorMessage>
+                    @* Another message must not hide that the card has changed. *@
+                    @if (_error is not null && !_conflict)
+                    {
+                        <ErrorMessage Text="@ChangedByOthers" />
+                    }
+                    @if (!Board.CanEdit && (_draft.HasChanges || _comment.Trim().Length > 0))
+                    {
+                        <p class="read-only-reason" role="status">
+                            You are a viewer of this board now, so what you typed cannot be saved.
+                        </p>
+                    }
+                    <div class="dialog-actions">
+                        @if (ReadOnly)
+                        {
+                            @if (_archived && Board.CanEdit)
+                            {
+                                <FluentButton Class="restore" Appearance="ButtonAppearance.Primary" Disabled="_busy"
+                                              OnClick="RestoreAsync">Restore card</FluentButton>
+                            }
+                            <span class="spacer"></span>
+                            <FluentButton Class="cancel" Disabled="_busy" OnClick="CloseAsync">Close</FluentButton>
+                        }
+                        else
+                        {
+                            <FluentButton Class="remove-card" Appearance="ButtonAppearance.Transparent"
+                                          Disabled="@(_busy || MovePending)" OnClick="RemoveAsync"
+                                          data-testid="card-dialog-remove">
+                                Remove card
+                            </FluentButton>
+                            <span class="spacer"></span>
+                            <FluentButton Class="cancel" Disabled="_busy" OnClick="CloseAsync">Cancel</FluentButton>
+                            <FluentButton Appearance="ButtonAppearance.Primary" Disabled="_busy" Loading="_saving"
+                                          OnClick="SaveAsync" data-testid="card-dialog-save">
+                                Save
+                            </FluentButton>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+</Modal>
+
+@code {
+    private Modal? _dialog;
+    private CardDraft? _draft;
+    private string? _error;
+    private bool _conflict;
+    private bool _archived;
+    private bool _busy;
+    private bool _saving;
+    private IReadOnlyList<CommentDto> _comments = [];
+    private string _comment = "";
+    private string? _commentError;
+    private int _reads;
+    private long _seen;
+    private bool _sync;
+
+    /// <summary>Someone else's version of the card, held back because the draft has changes.</summary>
+    private CardDetailDto? _newer;
+
+    [Parameter, EditorRequired] public required Guid CardId { get; set; }
+    [Parameter, EditorRequired] public required BoardDto Board { get; set; }
+
+    /// <summary>The board's one way to change something: it sends and loads the board again.</summary>
+    [Parameter, EditorRequired] public required Func<Func<Task<ApiError?>>, Task<ApiError?>> Change { get; set; }
+
+    /// <summary>A drag is being saved.</summary>
+    [Parameter] public bool MovePending { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    /// <summary>An archived card only shows, and so does every card to a viewer.</summary>
+    private bool ReadOnly => _archived || !Board.CanEdit;
+
+    private bool CanComment => !_archived && _newer is not { Archived: true } && Board.CanEdit;
+
+    private string? CommentBlocked =>
+        _comment.Trim().Length > 0 && (_archived || _newer is { Archived: true })
+            ? "Someone removed this card, so your comment cannot be posted."
+            : null;
+
+    private string? ChangedByOthers => _newer switch
+    {
+        null => null,
+        { Archived: true } => "Someone removed this card. Your changes are still here.",
+        _ => "Someone else changed this card. Your changes are still here.",
+    };
+
+    private string BoardUrl => $"api/boards/{Board.Id}";
+
+    private string Url => $"{BoardUrl}/cards/{CardId}";
+
+    /// <summary>An archived card's list may be gone from the board.</summary>
+    private IReadOnlyList<ListDto> Lists =>
+        _draft is null || Board.Lists.Any(l => l.Id == _draft.ListId)
+            ? Board.Lists
+            : [.. Board.Lists, new ListDto(_draft.ListId, "Removed list", [])];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    // The board is loaded again after each change, and someone may have left it meanwhile.
+    protected override void OnParametersSet() => _draft?.DropLeavers(Board.Members);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        Unsaved.Set(this, (_draft is { HasChanges: true } && !_archived) || _comment.Trim().Length > 0);
+        if (_sync)
+        {
+            _sync = false;
+            await Page.SyncFieldsAsync(".card-dialog");
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        _conflict = false;
+        _draft = null;
+        _newer = null;
+        // What is on its way from before is older than what is asked for now.
+        _reads++;
+        var revision = Board.Revision;
+        var (card, error) = await Api.GetAsync<CardDetailDto>(Url);
+        if (card is null)
+        {
+            _error = error?.Message;
+            if (error?.Code == ErrorCodes.BoardNotFound)
+            {
+                // The board's own loading notices this and leaves.
+                await Change(() => Task.FromResult<ApiError?>(null));
+            }
+
+            return;
+        }
+
+        _seen = revision;
+        _archived = card.Archived;
+        _comments = card.Comments;
+        _draft = new CardDraft(card);
+    }
+
+    /// <summary>Reads the card again when the board has changed since it was read.</summary>
+    public Task CatchUpAsync() =>
+        _draft is not null && !_busy && Board.Revision > _seen ? ReadAgainAsync() : Task.CompletedTask;
+
+    // Comments show as they come. The rest of the card only takes the place of what has no changes.
+    private async Task ReadAgainAsync()
+    {
+        var read = ++_reads;
+        var revision = Board.Revision;
+        var (card, _) = await Api.ReadByItselfAsync<CardDetailDto>(Url, ApiClient.ReloadTimeout);
+        if (card is null || read != _reads || _draft is null || _busy)
+        {
+            return;
+        }
+
+        await Page.HoldAsync();
+        if (read != _reads || _draft is null || _busy)
+        {
+            return;
+        }
+
+        _seen = revision;
+        _comments = card.Comments;
+        if (card.Version != _draft.Version)
+        {
+            _newer = card;
+            TakeNewer();
+        }
+
+        StateHasChanged();
+        await Page.ReleaseAsync();
+    }
+
+    private void TakeNewer()
+    {
+        if (_newer is { } card && _draft is { HasChanges: false })
+        {
+            _draft.Show(card);
+            _archived = card.Archived;
+            _newer = null;
+            _error = null;
+            _conflict = false;
+            _sync = true;
+        }
+    }
+
+    // Whoever takes their changes back has nothing to keep the newer version from.
+    private void Refresh()
+    {
+        TakeNewer();
+        StateHasChanged();
+    }
+
+    /// <summary>Locks the dialog, makes the change of the card and unlocks. True when it was saved.</summary>
+    private async Task<bool> WhileLockedAsync(Func<Task<ApiError?>> send)
+    {
+        if (_busy)
+        {
+            return false;
+        }
+
+        _error = null;
+        _conflict = false;
+        var error = await LockedAsync(send);
+        _error = error?.Message;
+        _conflict = error?.Code is ErrorCodes.CardChanged or ErrorCodes.CardArchived;
+        StateHasChanged();
+        return error is null;
+    }
+
+    private async Task<ApiError?> LockedAsync(Func<Task<ApiError?>> send)
+    {
+        _busy = true;
+        StateHasChanged();
+        await _dialog!.LockAsync(true);
+        var error = await Change(send);
+        await _dialog.LockAsync(false);
+        _busy = false;
+        return error;
+    }
+
+    private async Task<bool> PostCommentAsync()
+    {
+        if (_busy)
+        {
+            return false;
+        }
+
+        _commentError = TextRules.CheckComment(_comment);
+        if (_commentError is not null)
+        {
+            StateHasChanged();
+            return false;
+        }
+
+        var request = new CreateCommentRequest(_comment.Trim());
+        var error = await LockedAsync(() => Api.SendAsync(HttpMethod.Post, $"{Url}/comments", request));
+        _commentError = error?.Message;
+        if (error is null)
+        {
+            _comment = "";
+            // The refusal of a save that the comment stood in the way of is out of date.
+            _error = null;
+        }
+
+        await ReadAgainAsync();
+        StateHasChanged();
+        return error is null;
+    }
+
+    private async Task<bool> DeleteCommentAsync(Guid comment)
+    {
+        if (_busy)
+        {
+            return false;
+        }
+
+        _commentError = null;
+        var error = await LockedAsync(() => Api.SendAsync(HttpMethod.Delete, $"{Url}/comments/{comment}"));
+        _commentError = error?.Message;
+        await ReadAgainAsync();
+        StateHasChanged();
+        return error is null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy || _draft is null)
+        {
+            return;
+        }
+
+        _error = _draft.Problem()
+            ?? (_comment.Trim().Length > 0 ? "Post your comment or clear it before you save." : null);
+        _conflict = false;
+        if (_error is not null)
+        {
+            return;
+        }
+
+        _saving = true;
+        var request = _draft.ToRequest();
+        if (await WhileLockedAsync(() => Api.SendAsync(HttpMethod.Put, Url, request)))
+        {
+            await CloseAsync();
+        }
+
+        _saving = false;
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (await WhileLockedAsync(() => Api.SendAsync(HttpMethod.Post, $"{Url}/archive")))
+        {
+            await CloseAsync();
+        }
+    }
+
+    private async Task RestoreAsync()
+    {
+        if (await WhileLockedAsync(() => Api.SendAsync(HttpMethod.Post, $"{Url}/restore")))
+        {
+            await CloseAsync();
+        }
+    }
+
+    // A label is stored at once, also when the dialog is cancelled afterwards.
+    private async Task<bool> CreateLabelAsync(string name, LabelColor color)
+    {
+        _error = TextRules.CheckLabelName(name);
+        if (_error is not null)
+        {
+            StateHasChanged();
+            return false;
+        }
+
+        Guid? created = null;
+        var saved = await WhileLockedAsync(async () =>
+        {
+            var (label, error) = await Api.SendForAsync<CreatedDto>(
+                HttpMethod.Post, $"{BoardUrl}/labels", new CreateLabelRequest(name.Trim(), color));
+            created = label?.Id;
+            return error;
+        });
+        if (created is { } id)
+        {
+            _draft?.LabelIds.Add(id);
+        }
+
+        return saved;
+    }
+
+    private Task<bool> RenameLabelAsync(Guid label, string name)
+    {
+        _error = TextRules.CheckLabelName(name);
+        if (_error is not null)
+        {
+            StateHasChanged();
+            return Task.FromResult(false);
+        }
+
+        return WhileLockedAsync(() => Api.SendAsync(
+            HttpMethod.Put, $"{BoardUrl}/labels/{label}", new RenameLabelRequest(name.Trim())));
+    }
+
+    private Task CloseAsync() => _dialog!.CloseAsync();
+
+    public void Dispose() => Unsaved.Set(this, false);
+}

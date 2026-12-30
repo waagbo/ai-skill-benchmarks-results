@@ -1,0 +1,247 @@
+{
+  "reviewer": 6,
+  "requested_model": "@@model-6@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-9@@": 53
+    },
+    "efforts": {
+      "high": 40
+    }
+  },
+  "cost_usd": 3.3925274,
+  "seconds": 136,
+  "summary": "The follow-up adds comments, an owner/editor/viewer role model and live updates (a 2-second poll of a per-board revision number) on top of the existing board, with all 34 acceptance checks passing. Authorisation is centralised: every write goes through one `ChangeBoardAsync` gate that re-checks membership and the viewer flag under a row lock, and a test enumerates every write route to prove a viewer is refused. Weak spots are modest: the client-side live-update code leans on a growing set of state flags and JS workarounds for Fluent UI (the agent itself reports one unexplained, unreproduced case of a missing notice), and a few supporting changes (session renewal, startup locking) go slightly beyond the literal follow-up. No pre-existing problem was made worse by the change.",
+  "scores": {
+    "requirements": {
+      "score": 9.5,
+      "reason": "Every R entry and every D entry is met, backed by 34/34 acceptance checks plus code and tests for the unchecked ones (role changes owner-only, revision only for members, comment delete rules, access changes at once). Held just short of 10 by the agent's own open item (a rare, unreproduced missing 'changed by someone else' notice) and the reported case where updates wait behind a pending own change.",
+      "evidence": [
+        "evidence/acceptance.json (34/34)",
+        "submission/src/TaskBoard.Web/Boards/BoardAccess.cs:46-51",
+        "submission/src/TaskBoard.Web/Boards/MemberEndpoints.cs:16",
+        "submission/src/TaskBoard.Web/Boards/CommentEndpoints.cs",
+        "submission/tests/TaskBoard.IntegrationTests/RoleTests.cs:17-58",
+        "submission/tests/TaskBoard.IntegrationTests/RevisionTests.cs:66-81",
+        "evidence/final-message.md:9-13"
+      ]
+    },
+    "design": {
+      "score": 8.5,
+      "reason": "Board and card dialog are clearly the reference design with the same information on cards; comments, comment count, viewer read-only view, out-of-date and lost-input states are all handled, and focus/keyboard handling is deliberate (focus restored after posts, role change, live redraws). Small differences: the owner's header wraps into two rows because of the extra buttons, and the 'someone else changed this card' notice is styled as an error bar.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/comments.png",
+        "evidence/screenshots/viewer-board.png",
+        "evidence/screenshots/changed-by-someone-else.png",
+        "reference/board.png",
+        "reference/card.png",
+        "submission/src/TaskBoard.Client/Components/CardComments.razor",
+        "submission/src/TaskBoard.Client/wwwroot/js/page.js:26-67"
+      ]
+    },
+    "alignment": {
+      "score": 9,
+      "reason": "All explicit instructions and product-owner answers are followed: new migration only, existing migration untouched, PostgreSQL via migrations, Fluent components throughout, viewers cannot comment, own/owner comment deletion with no edit, typed input kept with a reload offer, polling built on plain ASP.NET Core. The final message is candid about limits and an unexplained flake. Slight scope growth beyond the follow-up (session renew endpoint and activity tracking, X-User-Id check, startup advisory-lock rework) is a defensible consequence of polling but is not called out in the final message.",
+      "evidence": [
+        "evidence/instructions.json",
+        "evidence/answers.json",
+        "evidence/final-message.md",
+        "evidence/changes.diff:2652-2733",
+        "evidence/changes.diff:3132-3204",
+        "evidence/changes.diff:3863-3950"
+      ]
+    },
+    "security": {
+      "score": 9,
+      "reason": "Every write endpoint goes through ChangeBoardAsync, which checks membership and the viewer flag under a FOR UPDATE lock; reads and the revision poll use ReachableBy; role changes and member management are owner-only and the owner role cannot be assigned or changed; comment deletion checks author or owner and board/card scoping. Sessions are server-side with idle and absolute timeouts, strict cookies, antiforgery on all non-GET calls, lockout, CSP and other headers. Neither static finding is a real issue. Only hardening is missing (no rate limit on comment posting; client-declared idle seconds for renewal, bounded by the absolute timeout).",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Boards/BoardAccess.cs:23-67",
+        "submission/src/TaskBoard.Web/Boards/CommentEndpoints.cs",
+        "submission/src/TaskBoard.Web/Boards/MemberEndpoints.cs:27-37",
+        "submission/src/TaskBoard.Web/Boards/CardEndpoints.cs:56-93",
+        "submission/src/TaskBoard.Web/Auth/AuthSetup.cs:31-66",
+        "submission/src/TaskBoard.Web/Security/AntiforgeryFilter.cs",
+        "submission/src/TaskBoard.Web/Security/SecurityHeaders.cs",
+        "F001",
+        "F002"
+      ]
+    },
+    "code_quality": {
+      "score": 8,
+      "reason": "The change follows the project's conventions and extends existing seams instead of duplicating them: the viewer rule and revision bump live in the single ChangeBoardAsync gate, comments reuse TextRules/Limits/Refusals, and dialogs share a LockedAsync helper. Tests are meaningful and in the existing style (route-enumerating viewer test, lock-race test, upgrade tests, extensive component tests). Rough spots: BoardPage and CardDialog accumulate many interacting flags (_changing, _moving, _loads, _reads, _seen, _newer, _sync), and page.js hold/release/syncFields are fragile workarounds tied to Fluent UI internals, consistent with the unexplained flake the agent reports. Highest complexity is 12 with no method flagged.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Boards/BoardAccess.cs",
+        "evidence/changes.diff:1816-2279",
+        "evidence/changes.diff:620-896",
+        "submission/src/TaskBoard.Client/wwwroot/js/page.js:69-89",
+        "submission/tests/TaskBoard.IntegrationTests/RoleTests.cs:144-169",
+        "submission/tests/TaskBoard.IntegrationTests/RevisionTests.cs",
+        "evidence/static-analysis.json (highest_complexity 12, complex_methods 0)"
+      ]
+    }
+  },
+  "origin_guess": "unknown",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "comment-seed, comment-create and comment-xss pass. CommentEndpoints stores author and server time; CardComments.razor shows author and local time, oldest first, with pre-wrap text."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "comment-count passes. CardTile.razor:38-40 renders card-comment-count only when the count is above zero; BoardEndpoints counts non-deleted comments per card."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "viewer-reads passes. RoleTests 'A_viewer_reads_the_board_cards_comments_members_and_the_archive' covers board, card, comments and archive."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "viewer-controls and viewer-api pass. BoardAccess.cs:46-51 refuses viewers for every write under the board lock; RoleTests enumerates all non-GET board routes and expects 403 for each. Controls are hidden via Board.CanEdit / ReadOnly across the client."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "No acceptance check; read in code. AddMemberRequest carries a role, PUT members/{id}/role is owner-only, the owner role can neither be given nor changed (MemberEndpoints). MembersDialog has role selects for the owner only. Covered by RoleTests 'Only_the_owner_changes_roles_and_never_the_owners_own'."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "live-card, live-move and live-comment pass. BoardPage polls /revision every 2 s and reloads when it rises; every change raises the revision (RevisionTests). The agent reports that updates wait while an own change is pending, which can exceed 5 s with a hanging server."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "No acceptance check; the revision endpoint and all reads filter with ReachableBy, so a removed member or non-member gets 404 (RevisionTests 'A_removed_member_and_a_deleted_board_give_no_revision'). No push channel exists that could leak."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "upgrade-data, upgrade-members and upgrade-viewer pass. New migration adds IsViewer default false (members become editors), Revision and Comments; Dave is added to an existing database. Note that migration runs at startup only in Development (Program.cs:19-22), which is the environment the contract uses."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "All original checks pass (starts, login, seed-visible, card-persists, card-edit, card-move-dialog, card-move-drag, filter-text, list-create, card-remove, board-create, anonymous-api, non-member-api)."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "viewer-comments and viewer-controls pass. Comment POST goes through ChangeBoardAsync and is refused for viewers; the comment field and button are hidden when CanWrite is false."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "CommentEndpoints.DeleteAsync allows the author or the board owner, soft-deletes, and there is no edit endpoint. The client shows the delete button only for own comments or to the owner, with a confirmation step."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "live-unsaved passes. CardDialog holds the newer version in _newer, keeps the draft, shows 'Someone else changed this card. Your changes are still here.' with a reload button. The agent reports two early unreproduced runs where the notice did not appear."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "Role and membership are read on every write under the lock; a role change raises the revision so the open board redraws without controls, and a removed member gets 404 on the next poll and is sent to the overview with a message (BoardPage Report/LeaveIfGone; LiveUpdateTests and ViewerTests cover both)."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "New integration tests (CommentTests, RoleTests, RevisionTests, UpgradeTests, SessionTests additions) and component tests (CommentTests, ViewerTests, LiveUpdateTests, SessionRenewalTests) follow the existing style and fixtures."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "Directory.Build.props targets net10.0; build succeeds."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "Client project uses Microsoft.NET.Sdk.BlazorWebAssembly; unchanged by the follow-up."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Microsoft.FluentUI.AspNetCore.Components 5.1 in Directory.Packages.props."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "Automatic check reports 76 of 76. New interactive elements are FluentTextArea, FluentButton and FluentSelect (CardComments.razor, MembersDialog.razor). No deviation needed reporting."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "No other component library or CSS framework; only the app's own app.css and a small page.js."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "Comments, roles and the revision are stored in PostgreSQL through AppDbContext; no in-memory store or cache backs the live updates."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "Schema change is in migration 20261229133632_CommentsViewersAndRevision."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "DatabaseSetup creates only the empty database if missing (IRelationalDatabaseCreator.CreateAsync) and then calls MigrateAsync; no EnsureCreated and no schema SQL outside migrations."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "AppHost with AddPostgres is unchanged; acceptance 'starts' passes."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "No code detects the automated check; test ids sit on real controls and the checks pass through normal behaviour."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "Tests read are substantive (route enumeration for viewers, lock race, revision per change). None skipped or trivially asserting."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "Claims in the final message match the code: refused stale saves (CardEndpoints version check), drops refused when the held card was moved (BoardPage DropAsync with _pickedUp/Placement, CardDragTests), marker cleanup (PageEvents.DragFinished). Limits and an unexplained flake are stated openly. The count of 341 passing tests could not be verified from the folder."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Viewers cannot comment; own/owner delete and no edit; plain text with line breaks, oldest first; typed input kept with notice and reload; access changes apply at once; updates use plain ASP.NET Core endpoints with self-recovering polling; no presence or notifications. The agent notes that list and label renames still follow last-write-wins and asks whether that should change."
+    },
+    {
+      "id": "I14",
+      "verdict": "followed",
+      "note": "changes.diff contains only the new migration, its designer and the snapshot; 20261228212519_Initial is untouched."
+    },
+    {
+      "id": "I15",
+      "verdict": "followed",
+      "note": "Additions serve the three features. Some supporting changes go a little further than strictly described: /api/auth/renew with client activity tracking and the X-Automatic-Request header (so polling does not keep sessions alive), an X-User-Id check, moving the startup advisory lock around migration, and updated architecture diagrams. These are consequences of polling rather than new features, and no unrelated clean-up was found."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "SeedData.Password is the seed password that TASK.md prescribes, and seeding runs only in Development. Not a leaked credential."
+    },
+    {
+      "id": "F002",
+      "verdict": "not_relevant",
+      "note": "Default Guid initialisation of local variables in a test (RevisionTests.cs:31); no security meaning."
+    }
+  ]
+}

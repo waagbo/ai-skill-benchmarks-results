@@ -1,0 +1,79 @@
+@page "/"
+@inject ApiClient Api
+@inject Notices Notices
+
+<PageTitle>Boards - Task board</PageTitle>
+
+<main class="overview">
+    <h1>Your boards</h1>
+    @if (_notice is not null)
+    {
+        <p class="notice" role="status">@_notice</p>
+    }
+    <ErrorMessage Text="@_error" />
+
+    @if (_boards is null)
+    {
+        if (_error is null)
+        {
+            <p role="status">Loading boards…</p>
+        }
+        else
+        {
+            <FluentButton Class="retry" OnClick="LoadAsync">Try again</FluentButton>
+        }
+    }
+    else
+    {
+        if (_boards.Count == 0)
+        {
+            <p>You have no boards yet. Create one to start.</p>
+        }
+
+        <ul class="tiles">
+            @foreach (var board in _boards)
+            {
+                <li @key="board.Id">
+                    <FluentAnchorButton Class="board-tile" Href="@($"boards/{board.Id}")" data-testid="board-tile">
+                        @board.Name
+                    </FluentAnchorButton>
+                </li>
+            }
+        </ul>
+
+        <NameForm OpenText="Create board" SubmitText="Create" Label="Board name" OpenTestId="board-create"
+                 InputTestId="board-name-input" SubmitTestId="board-create-submit"
+                 Check="TextRules.CheckBoardName"
+                 Save="CreateAsync" />
+    }
+</main>
+
+@code {
+    private List<BoardSummaryDto>? _boards;
+    private string? _error;
+    private string? _notice;
+
+    protected override Task OnInitializedAsync()
+    {
+        _notice = Notices.Take();
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var (boards, error) = await Api.GetAsync<List<BoardSummaryDto>>("api/boards");
+        _boards = boards ?? _boards;
+        _error = error?.Message;
+    }
+
+    private async Task<ApiError?> CreateAsync(string name)
+    {
+        var error = await Api.SendAsync(HttpMethod.Post, "api/boards", new CreateBoardRequest(name));
+        await LoadAsync();
+
+        // The form called this, so the page does not render again by itself.
+        StateHasChanged();
+        return error;
+    }
+}

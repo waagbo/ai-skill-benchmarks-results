@@ -1,0 +1,68 @@
+@inject IJSRuntime JS
+
+@* A modal "alert" dialog: a click outside does not close it. Escape does, unless it is locked. *@
+<FluentDialog @ref="_dialog" Modal="true" OnStateChange="OnStateChangeAsync" aria-label="@Label" Style="@Style">
+    <FluentDialogBody>
+        @if (OutOfDate)
+        {
+            <p class="out-of-date" role="status">@OutOfDateMessage</p>
+        }
+        @ChildContent
+    </FluentDialogBody>
+</FluentDialog>
+
+@code {
+    private FluentDialog? _dialog;
+    private bool _locked;
+
+    [Parameter, EditorRequired] public required string Label { get; set; }
+    [Parameter] public string Style { get; set; } = "width: 520px; max-width: calc(100vw - 32px)";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    /// <summary>The server cannot be reached, so what shows may be old.</summary>
+    [CascadingParameter(Name = "OutOfDate")] public bool OutOfDate { get; set; }
+
+    public const string OutOfDateMessage = "The server cannot be reached. This board may be out of date.";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _dialog!.ShowAsync();
+        }
+    }
+
+    /// <summary>While something saves, Escape must not close the dialog.</summary>
+    public ValueTask LockAsync(bool locked)
+    {
+        _locked = locked;
+        return JS.InvokeVoidAsync(
+            "Microsoft.FluentUI.Blazor.Components.Dialog.SetPreventEscapeClose", _dialog!.Id, locked);
+    }
+
+    public async Task CloseAsync()
+    {
+        await _dialog!.HideAsync();
+        await OnClose.InvokeAsync();
+    }
+
+    // Escape closes the dialog in the browser; this takes it off the page. A locked dialog opens again instead:
+    // Fluent UI only holds back an Escape pressed inside it, and a button that is now off has lost the focus.
+    private async Task OnStateChangeAsync(DialogEventArgs args)
+    {
+        if (args.State != DialogState.Closed || args.Id != _dialog?.Id)
+        {
+            return;
+        }
+
+        if (_locked)
+        {
+            await _dialog.ShowAsync();
+        }
+        else
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+}

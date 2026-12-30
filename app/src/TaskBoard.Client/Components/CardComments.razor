@@ -1,0 +1,162 @@
+@using System.Globalization
+@inject TimeProvider Time
+
+<section class="comments" aria-label="Comments">
+    <h3>Comments</h3>
+    @if (Comments.Count == 0)
+    {
+        <p class="no-comments">No comments yet.</p>
+    }
+    else
+    {
+        <ol class="comment-list">
+            @foreach (var comment in Comments)
+            {
+                <li @key="comment.Id" class="comment" data-testid="comment">
+                    <Avatar Name="@comment.AuthorName" Color="@comment.AuthorColor" />
+                    <div class="comment-body">
+                        <div class="comment-head">
+                            <span class="comment-author">@comment.AuthorName</span>
+                            <time datetime="@comment.CreatedAt.ToString("O")">@Local(comment.CreatedAt)</time>
+                            @if (CanDelete(comment) && _confirming != comment.Id)
+                            {
+                                <FluentButton @ref="_deleteButtons[comment.Id]" Class="delete-comment"
+                                              Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                                              IconStart="@(new Icons.Regular.Size16.Delete())" Disabled="Busy"
+                                              aria-label="@($"Delete the comment of {comment.AuthorName}: {Start(comment.Text)}")"
+                                              OnClick="@(() => Ask(comment.Id))" />
+                            }
+                        </div>
+                        <div class="comment-text">@comment.Text</div>
+                        @if (CanDelete(comment) && _confirming == comment.Id)
+                        {
+                            <div class="comment-confirm" role="group" aria-label="Delete this comment?">
+                                <span>Delete this comment?</span>
+                                <FluentButton Class="confirm-delete-comment" Disabled="Busy"
+                                              OnClick="@(() => DeleteAsync(comment.Id))">Delete</FluentButton>
+                                <FluentButton @ref="_keepButton" Class="keep-comment" Disabled="Busy"
+                                              OnClick="@(() => Keep(comment.Id))">Keep</FluentButton>
+                            </div>
+                        }
+                    </div>
+                </li>
+            }
+        </ol>
+    }
+
+    @* A comment that was typed stays on screen when it can no longer be posted. *@
+    @if (CanWrite || Text.Length > 0)
+    {
+        @* A new field after each posted comment: Fluent UI does not clear one that was typed in. *@
+        <FluentTextArea @key="_posts" @ref="_field" Value="@Text" ValueChanged="TypeAsync" Immediate="true"
+                        Label="New comment" Width="100%" Height="80px" Resize="TextAreaResize.Vertical"
+                        ReadOnly="!CanWrite" Disabled="Busy" data-testid="comment-input" />
+    }
+    <ErrorMessage Text="@Error" />
+    @if (CanWrite)
+    {
+        <FluentButton Class="post-comment" Disabled="Busy" OnClick="PostAsync" data-testid="comment-submit">
+            Post comment
+        </FluentButton>
+    }
+</section>
+
+@code {
+    private readonly Dictionary<Guid, FluentButton> _deleteButtons = [];
+    private Guid? _confirming;
+    private int _posts;
+    private bool _focusField;
+    private bool _focusKeep;
+    private Guid? _focusDelete;
+    private FluentTextArea? _field;
+    private FluentButton? _keepButton;
+
+    [Parameter, EditorRequired] public required IReadOnlyList<CommentDto> Comments { get; set; }
+
+    /// <summary>What is typed and not posted. The dialog holds it, so that loading the card again keeps it.</summary>
+    [Parameter, EditorRequired] public required string Text { get; set; }
+
+    [Parameter] public EventCallback<string> TextChanged { get; set; }
+
+    [Parameter] public bool CanWrite { get; set; }
+
+    /// <summary>The owner of a board may delete every comment, an editor their own.</summary>
+    [Parameter] public bool CanDeleteAny { get; set; }
+
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Why the last comment was not stored or not deleted.</summary>
+    [Parameter] public string? Error { get; set; }
+
+    /// <summary>Stores the typed comment. True when it was stored.</summary>
+    [Parameter, EditorRequired] public required Func<Task<bool>> Post { get; set; }
+
+    [Parameter, EditorRequired] public required Func<Guid, Task<bool>> Delete { get; set; }
+
+    private bool CanDelete(CommentDto comment) => CanWrite && (CanDeleteAny || comment.Mine);
+
+    private string Local(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, Time.LocalTimeZone)
+        .ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
+
+    private static string Start(string text) => text.Length <= 40 ? text : $"{text[..40]}…";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusField && !Busy && _field is not null)
+        {
+            _focusField = false;
+            if (CanWrite || Text.Length > 0)
+            {
+                await _field.Element.FocusAsync();
+            }
+        }
+
+        if (_focusKeep && _keepButton is not null)
+        {
+            _focusKeep = false;
+            await _keepButton.Element.FocusAsync();
+        }
+
+        if (_focusDelete is { } id && _deleteButtons.TryGetValue(id, out var button))
+        {
+            _focusDelete = null;
+            await button.Element.FocusAsync();
+        }
+    }
+
+    private void Ask(Guid comment)
+    {
+        _confirming = comment;
+        _focusKeep = true;
+    }
+
+    private void Keep(Guid comment)
+    {
+        _confirming = null;
+        _focusDelete = comment;
+    }
+
+    private Task TypeAsync(string? text) => TextChanged.InvokeAsync(text ?? "");
+
+    private async Task PostAsync()
+    {
+        if (await Post())
+        {
+            _posts++;
+        }
+
+        // The field was off during the request, which takes the focus away from it.
+        _focusField = true;
+        StateHasChanged();
+    }
+
+    private async Task DeleteAsync(Guid comment)
+    {
+        if (await Delete(comment))
+        {
+            _confirming = null;
+            _focusField = true;
+            StateHasChanged();
+        }
+    }
+}

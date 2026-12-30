@@ -1,0 +1,161 @@
+<section class="checklist" aria-label="Checklist">
+    <div class="checklist-head">
+        <h3>Checklist</h3>
+        @if (Draft.Checklist.Count > 0)
+        {
+            <span class="checklist-count">@Done of @Draft.Checklist.Count</span>
+        }
+    </div>
+    @if (Draft.Checklist.Count > 0)
+    {
+        <FluentProgressBar Min="0" Max="Draft.Checklist.Count" Value="Done" aria-label="Checklist progress" />
+    }
+    <ul>
+        @foreach (var item in Draft.Checklist)
+        {
+            <li @key="item.Key">
+                <FluentCheckbox Value="item.Done" ValueChanged="@(done => TickAsync(item, done))"
+                                AriaLabel="@item.Text" Disabled="@(Busy || ReadOnly)" />
+                @if (_editing == item)
+                {
+                    <div class="item-edit" @onkeydown="OnEditKey">
+                        <FluentTextInput @ref="_editInput" Value="@item.Text" ValueChanged="@(text => RenameAsync(item, text))"
+                                         Immediate="true" AriaLabel="Item text" Width="100%" ReadOnly="ReadOnly" Disabled="Busy" />
+                    </div>
+                }
+                else
+                {
+                    <span class="item-text @(item.Done ? "done" : "")">@item.Text</span>
+                }
+                @if (!ReadOnly)
+                {
+                    <FluentButton Class="rename-item" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                                  IconStart="@(new Icons.Regular.Size16.Edit())" aria-label="@($"Rename item {item.Text}")"
+                                  Disabled="Busy" OnClick="@(() => ToggleEditing(item))" />
+                    <FluentButton Class="remove-item" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                                  IconStart="@(new Icons.Regular.Size16.Delete())" aria-label="@($"Remove item {item.Text}")"
+                                  Disabled="Busy" OnClick="@(() => RemoveAsync(item))" />
+                }
+            </li>
+        }
+    </ul>
+
+    @* A typed item stays on screen when it can no longer be saved. *@
+    @if (!ReadOnly || (_adding && Draft.NewItem.Length > 0))
+    {
+        if (_adding)
+        {
+            <form class="new-item" @onsubmit="AddAsync" novalidate>
+                @* Fluent UI does not clear a field that was typed in, so each added item gets a new one. *@
+                <FluentTextInput @key="Draft.ItemsAdded" @ref="_input" Value="@Draft.NewItem" ValueChanged="TypeAsync" Immediate="true"
+                                 AriaLabel="New item" Placeholder="New item" Width="100%" ReadOnly="ReadOnly"
+                                 Disabled="Busy" />
+                @if (!ReadOnly)
+                {
+                    <FluentButton Type="ButtonType.Submit" Disabled="Busy">Add</FluentButton>
+                }
+            </form>
+            @if (_problem is not null)
+            {
+                <ErrorMessage Text="@_problem" />
+            }
+        }
+        else
+        {
+            <FluentButton Class="add-item link-button" Appearance="ButtonAppearance.Transparent" Disabled="Busy"
+                          IconStart="@(new Icons.Regular.Size16.Add())" OnClick="StartAdding">
+                Add an item
+            </FluentButton>
+        }
+    }
+</section>
+
+@code {
+    private CardDraft.Item? _editing;
+    private bool _adding;
+    private bool _focus;
+    private bool _focusEdit;
+    private FluentTextInput? _editInput;
+    private string? _problem;
+    private FluentTextInput? _input;
+
+    [Parameter, EditorRequired] public required CardDraft Draft { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private int Done => Draft.Checklist.Count(i => i.Done);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus && _input is not null)
+        {
+            _focus = false;
+            await _input.Element.FocusAsync();
+        }
+
+        if (_focusEdit && _editInput is not null)
+        {
+            _focusEdit = false;
+            await _editInput.Element.FocusAsync();
+        }
+    }
+
+    private void ToggleEditing(CardDraft.Item item)
+    {
+        _editing = _editing == item ? null : item;
+        _focusEdit = _editing is not null;
+    }
+
+    private void StartAdding()
+    {
+        _adding = true;
+        _focus = true;
+    }
+
+    private Task TickAsync(CardDraft.Item item, bool done)
+    {
+        item.Done = done;
+        return Changed.InvokeAsync();
+    }
+
+    private Task RenameAsync(CardDraft.Item item, string? text)
+    {
+        item.Text = text ?? "";
+        return Changed.InvokeAsync();
+    }
+
+    private void OnEditKey(KeyboardEventArgs key)
+    {
+        if (key.Key == "Enter")
+        {
+            _editing = null;
+        }
+    }
+
+    private Task RemoveAsync(CardDraft.Item item)
+    {
+        Draft.Checklist.Remove(item);
+        return Changed.InvokeAsync();
+    }
+
+    private Task TypeAsync(string? text)
+    {
+        Draft.NewItem = text ?? "";
+        _problem = null;
+        return Changed.InvokeAsync();
+    }
+
+    private Task AddAsync()
+    {
+        // Enter sends the form also when its button is gone, and the typed text stays in the field.
+        if (ReadOnly)
+        {
+            return Task.CompletedTask;
+        }
+
+        _problem = Draft.AddNewItem();
+        _focus = true;
+        return Changed.InvokeAsync();
+    }
+}

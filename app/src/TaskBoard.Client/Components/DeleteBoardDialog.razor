@@ -1,0 +1,42 @@
+<Modal @ref="_dialog" Label="Delete board" OnClose="OnClose">
+    <div class="delete-dialog">
+        <h2>Delete this board?</h2>
+        <p>“@Board.Name” disappears for everyone on it. You cannot bring it back from the screen.</p>
+        <ErrorMessage Text="@_error" />
+        <div class="dialog-actions">
+            <span class="spacer"></span>
+            <FluentButton Class="cancel" Disabled="_deleting" OnClick="@(() => _dialog!.CloseAsync())">Cancel</FluentButton>
+            <FluentButton Class="confirm-delete" Appearance="ButtonAppearance.Primary" Disabled="_deleting"
+                          OnClick="DeleteAsync">
+                Delete board
+            </FluentButton>
+        </div>
+    </div>
+</Modal>
+
+@code {
+    private Modal? _dialog;
+    private string? _error;
+    private bool _deleting;
+
+    [Parameter, EditorRequired] public required BoardDto Board { get; set; }
+
+    /// <summary>Deletes and leaves the board. Returns why it did not, or null.</summary>
+    [Parameter, EditorRequired] public required Func<Task<ApiError?>> Delete { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private async Task DeleteAsync()
+    {
+        _deleting = true;
+        _error = null;
+        await _dialog!.LockAsync(true);
+        var error = await Delete();
+        if (error is not null)
+        {
+            await _dialog.LockAsync(false);
+            _error = error.Message;
+            _deleting = false;
+        }
+    }
+}

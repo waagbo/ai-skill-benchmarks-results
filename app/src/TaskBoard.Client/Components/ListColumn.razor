@@ -1,0 +1,151 @@
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+    <header class="list-header">
+        @if (_renaming)
+        {
+            <NameForm @ref="_renameForm" Class="rename-list" SubmitText="Rename" Label="List name" Initial="@List.Name"
+                      ReadOnly="!CanEdit"
+                      Check="TextRules.CheckListName"
+                      Save="@(name => OnRename(List, name))" OnClosed="CloseRename" />
+        }
+        else
+        {
+            <h2>@List.Name</h2>
+            <span class="list-count">@Cards.Count</span>
+        }
+        @if (CanEdit && !_renaming)
+        {
+            @* The button is slotted in the menu: a menu wired to a button by its id stops opening when a list moves. *@
+            <FluentMenu Class="list-menu">
+                <FluentButton @ref="_menuButton" slot="trigger" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                              IconStart="@(new Icons.Regular.Size20.MoreHorizontal())"
+                              aria-label="@($"Actions for list {List.Name}")" />
+                <FluentMenuList>
+                    <FluentMenuItem Data="@List.Name" OnClick="@(_ => _renaming = true)">Rename list</FluentMenuItem>
+                    <FluentMenuItem Data="@List.Name" Disabled="IsFirst" OnClick="@(_ => OnMove(List, false))">
+                        Move left
+                    </FluentMenuItem>
+                    <FluentMenuItem Data="@List.Name" Disabled="IsLast" OnClick="@(_ => OnMove(List, true))">
+                        Move right
+                    </FluentMenuItem>
+                    <FluentMenuItem Data="@List.Name" Disabled="MovePending" OnClick="@(_ => OnRemove(List))">
+                        Remove list
+                    </FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        }
+    </header>
+    <div class="list-cards">
+        @foreach (var card in Cards)
+        {
+            <FluentDropZone @key="card.Id" TItem="DragItem" Item="@(new DragItem(card.Id, List.Id))"
+                            Class="card-slot" Draggable="CanEdit && !MovePending" Droppable="CanEdit">
+                @if (IsOver(card.Id) && !MovesDownTo(card.Id))
+                {
+                    <div class="drop-marker"></div>
+                }
+                <CardTile Card="card" Board="Board" Today="Today" OnOpen="OnOpen" />
+                @if (IsOver(card.Id) && MovesDownTo(card.Id))
+                {
+                    <div class="drop-marker"></div>
+                }
+            </FluentDropZone>
+        }
+    </div>
+    @* Everything below the cards, so that a card dropped there goes to the bottom. *@
+    <FluentDropZone TItem="DragItem" Item="@(new DragItem(null, List.Id))" Class="list-end" Droppable="CanEdit">
+        @if (IsOver(null))
+        {
+            <div class="drop-marker"></div>
+        }
+        <NameForm @ref="_addForm" ReadOnly="!CanEdit" OpenText="Add a card" SubmitText="Add card" Label="Card title"
+                  OpenTestId="card-add" InputTestId="card-title-input" SubmitTestId="card-add-submit"
+                  Check="TextRules.CheckCardTitle" Save="@(title => OnAddCard(List, title))" />
+    </FluentDropZone>
+</section>
+
+@code {
+    private bool _renaming;
+    private bool _focusMenu;
+    private NameForm? _addForm;
+    private NameForm? _renameForm;
+    private FluentButton? _menuButton;
+
+    [Parameter, EditorRequired] public required ListDto List { get; set; }
+
+    /// <summary>The cards to show: those of the list that match the filter.</summary>
+    [Parameter, EditorRequired] public required IReadOnlyList<CardDto> Cards { get; set; }
+
+    [Parameter, EditorRequired] public required BoardDto Board { get; set; }
+    [Parameter, EditorRequired] public required DateOnly Today { get; set; }
+
+    [Parameter, EditorRequired] public required Func<ListDto, string, Task<ApiError?>> OnAddCard { get; set; }
+    [Parameter, EditorRequired] public required Func<ListDto, string, Task<ApiError?>> OnRename { get; set; }
+    [Parameter, EditorRequired] public required Func<ListDto, bool, Task> OnMove { get; set; }
+    [Parameter, EditorRequired] public required Func<ListDto, Task> OnRemove { get; set; }
+
+    /// <summary>A drag is being saved.</summary>
+    [Parameter] public bool MovePending { get; set; }
+
+    /// <summary>The card being dragged and where it is now, or null.</summary>
+    [Parameter] public DragItem? Dragged { get; set; }
+    [Parameter] public DragItem? Over { get; set; }
+
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+
+    /// <summary>Whether the user may change the board.</summary>
+    private bool CanEdit => Board.CanEdit;
+
+    protected override void OnParametersSet()
+    {
+        // A rename form with nothing typed gives way to the name.
+        if (!CanEdit && _renaming && _renameForm?.HasInput != true)
+        {
+            _renaming = false;
+        }
+
+        // A closed form is gone, and its reference must not report old text.
+        if (!_renaming)
+        {
+            _renameForm = null;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusMenu && !_renaming && _menuButton is not null)
+        {
+            _focusMenu = false;
+            if (CanEdit)
+            {
+                await _menuButton.Element.FocusAsync();
+            }
+        }
+    }
+
+    private void CloseRename()
+    {
+        _renaming = false;
+        _focusMenu = true;
+    }
+
+    /// <summary>What is typed in this list's forms and not saved, or on its way to being saved.</summary>
+    public IEnumerable<string> TypedText =>
+        new[] { _renameForm, _addForm }
+            .Where(form => form is { HasInput: true, Saving: false })
+            .Select(form => form!.Text);
+
+    private bool IsOver(Guid? card) =>
+        Dragged is not null && Over is not null && Over.List == List.Id && Over.Card == card && Dragged.Card != card;
+
+    /// <summary>Dragged down its own list, a card lands below the one it is over.</summary>
+    private bool MovesDownTo(Guid card)
+    {
+        var ids = Cards.Select(c => c.Id).ToList();
+        var from = Dragged?.Card is { } dragged ? ids.IndexOf(dragged) : -1;
+        return from >= 0 && from < ids.IndexOf(card);
+    }
+
+    private bool IsFirst => Board.Lists[0].Id == List.Id;
+
+    private bool IsLast => Board.Lists[^1].Id == List.Id;
+}

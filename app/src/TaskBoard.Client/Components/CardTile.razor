@@ -1,0 +1,58 @@
+@{
+    var labels = Card.LabelIds.Select(id => Board.Labels.FirstOrDefault(l => l.Id == id)).OfType<LabelDto>().ToList();
+    var assignees = Card.AssigneeIds.Select(id => Board.Members.FirstOrDefault(m => m.Id == id)).OfType<MemberDto>().ToList();
+    var overdue = Card.Due is { } date && DueDates.IsOverdue(date, Today);
+}
+
+<FluentCard Class="card-tile" Role="button" OnClick="@(_ => OnOpen.InvokeAsync(Card.Id))"
+            data-testid="card" data-card-title="@Card.Title" data-focus-key="@($"card-{Card.Id}")">
+    @if (labels.Count > 0)
+    {
+        <div class="card-labels">
+            @foreach (var label in labels)
+            {
+                <LabelChip @key="label.Id" Label="label" />
+            }
+        </div>
+    }
+    <div class="card-title">@Card.Title</div>
+    @if (Card.Due is not null || Card.ChecklistTotal > 0 || Card.CommentCount > 0 || assignees.Count > 0)
+    {
+        <div class="card-meta">
+            @if (Card.Due is { } due)
+            {
+                <span class="due @(overdue ? "overdue" : "")" title="Due date">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.CalendarLtr())" Color="Color.Custom" CustomColor="currentColor" />
+                    @DueDates.Short(due) @(overdue ? "overdue" : "")
+                </span>
+            }
+            @if (Card.ChecklistTotal > 0)
+            {
+                <span class="progress @(Card.ChecklistDone == Card.ChecklistTotal ? "complete" : "")" title="Checklist">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+                    @Card.ChecklistDone of @Card.ChecklistTotal
+                </span>
+            }
+            @if (Card.CommentCount > 0)
+            {
+                <span class="comment-count" title="Comments">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.Comment())" Color="Color.Custom" CustomColor="currentColor" />
+                    <span data-testid="card-comment-count">@Card.CommentCount</span>
+                </span>
+            }
+            <span class="assignees">
+                @foreach (var member in assignees)
+                {
+                    <Avatar @key="member.Id" Name="@member.Name" Color="@member.Color" />
+                }
+            </span>
+        </div>
+    }
+</FluentCard>
+
+@code {
+    [Parameter, EditorRequired] public required CardDto Card { get; set; }
+    [Parameter, EditorRequired] public required BoardDto Board { get; set; }
+    [Parameter, EditorRequired] public required DateOnly Today { get; set; }
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+}
