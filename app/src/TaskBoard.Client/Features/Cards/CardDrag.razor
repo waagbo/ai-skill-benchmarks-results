@@ -1,0 +1,55 @@
+@inject HttpClient Http
+
+@* Dragging cards with the mouse. The lists inside mark the places to drop on and show the placeholder. *@
+<FluentDragContainer TItem="CardSlot" OnDragStart="Start" OnDragEnter="Enter" OnDragEnd="End" OnDropEnd="DropAsync">
+    <CascadingValue Value="this">
+        @ChildContent
+    </CascadingValue>
+</FluentDragContainer>
+
+@code {
+    private CardSlot? _picked;
+    private CardSlot? _over;
+
+    [CascadingParameter] public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    /// <summary>The card being dragged, or null.</summary>
+    public CardSummary? Card => State.Board.Lists
+        .SelectMany(list => list.Cards)
+        .FirstOrDefault(card => card.Id == _picked?.CardId);
+
+    /// <summary>Whether the card would land here if dropped now. Over its own place it just stays.</summary>
+    public bool LandsAt(CardSlot slot) => slot == _over && slot != _picked;
+
+    /// <summary>
+    /// Whether to dim the card as the one being dragged. Not before it is over a place: the browser takes the image
+    /// that follows the mouse when the drag starts.
+    /// </summary>
+    public bool IsLifted(Guid cardId) => _over is not null && _picked?.CardId == cardId;
+
+    private void Start(FluentDragEventArgs<CardSlot> drag) => _picked = drag.Source.Item;
+
+    // Text or a link dragged onto a list also gets here, with no card picked up.
+    private void Enter(FluentDragEventArgs<CardSlot> drag) => _over = _picked is null ? null : drag.Target.Item;
+
+    private void End() => (_picked, _over) = (null, null);
+
+    private async Task DropAsync(FluentDragEventArgs<CardSlot> drag)
+    {
+        var (picked, target) = (_picked, drag.Target.Item);
+        End();
+        if (picked?.CardId is not { } cardId || target is null || target == picked)
+        {
+            return;
+        }
+
+        var move = new MoveCardRequest(picked.ListId, target.ListId, target.CardId);
+        await State.ChangeAsync(
+            () => Http.PostAsJsonAsync(ApiRoutes.CardMoveById(State.Board.Id, cardId), move),
+            "The card could not be moved. The board shows what is stored.",
+            conflict: "The card was not moved, because someone else has moved or removed it, or removed the list. "
+                + "The board has been reloaded.");
+    }
+}

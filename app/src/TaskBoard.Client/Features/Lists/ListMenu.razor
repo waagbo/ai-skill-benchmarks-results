@@ -1,0 +1,63 @@
+@* The menu at the right of a list's name. *@
+@inject HttpClient Http
+
+@* Fluent's menu stops opening once its elements are moved in the page, so a list that changes place gets a new one. *@
+<div @key="Index">
+    <FluentButton @ref="_button" Id="@ButtonId" Appearance="ButtonAppearance.Subtle" IconOnly="true" Size="ButtonSize.Small"
+                  IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" Title="@Title" aria-label="@Title" />
+    <FluentMenu Trigger="@ButtonId">
+        <FluentMenuList>
+            <FluentMenuItem OnClick="@(() => OnRename.InvokeAsync())">Rename</FluentMenuItem>
+            <FluentMenuItem Disabled="@(Index == 0)" OnClick="@(() => MoveAsync(ListDirection.Left))">Move left</FluentMenuItem>
+            <FluentMenuItem Disabled="@(Index == State.Board.Lists.Length - 1)" OnClick="@(() => MoveAsync(ListDirection.Right))">
+                Move right
+            </FluentMenuItem>
+            <FluentMenuItem OnClick="RemoveAsync">Remove</FluentMenuItem>
+        </FluentMenuList>
+    </FluentMenu>
+</div>
+
+@code {
+    private FluentButton? _button;
+    private bool _takeFocus;
+
+    [CascadingParameter] public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired] public ListDetails List { get; set; } = default!;
+
+    [Parameter] public EventCallback OnRename { get; set; }
+
+    /// <summary>Takes the keyboard focus when it appears.</summary>
+    [Parameter] public bool TakeFocus { get; set; }
+
+    private string ButtonId => $"list-menu-{List.Id}";
+
+    private string Title => $"Actions for {List.Name}";
+
+    private int Index => Array.FindIndex(State.Board.Lists, list => list.Id == List.Id);
+
+    protected override void OnInitialized() => _takeFocus = TakeFocus;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_takeFocus)
+        {
+            _takeFocus = false;
+            await _button!.FocusAsync();
+        }
+    }
+
+    private async Task MoveAsync(ListDirection direction)
+    {
+        await State.ChangeAsync(
+            () => Http.PostAsJsonAsync(ApiRoutes.ListMoveById(State.Board.Id, List.Id), new MoveListRequest(direction)),
+            $"The list “{List.Name}” could not be moved.");
+        // The keyboard stays on the menu, also when it was replaced.
+        _takeFocus = true;
+    }
+
+    private Task RemoveAsync() => State.ChangeAsync(
+        () => Http.DeleteAsync(ApiRoutes.ListById(State.Board.Id, List.Id)),
+        $"The list “{List.Name}” could not be removed.",
+        conflict: $"“{List.Name}” cannot be removed while it has cards. Move or archive them first.");
+}

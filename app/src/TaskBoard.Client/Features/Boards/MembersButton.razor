@@ -1,0 +1,29 @@
+@* The Members button of the header. *@
+@using TaskBoard.Client.Features.Members
+@inject IDialogService Dialogs
+
+<FluentButton IconStart="@(new Icons.Regular.Size16.Person())" OnClick="ShowAsync">Members</FluentButton>
+
+@code {
+    private bool _opened;
+
+    [CascadingParameter] public BoardState State { get; set; } = default!;
+
+    private async Task ShowAsync()
+    {
+        if (_opened)
+        {
+            return;
+        }
+
+        _opened = true;
+        // Others may have changed who belongs to the board, and this user may no longer be one of them.
+        await State.ReloadAsync();
+        if (!State.IsGone)
+        {
+            await MembersDialog.ShowAsync(Dialogs, State);
+        }
+
+        _opened = false;
+    }
+}

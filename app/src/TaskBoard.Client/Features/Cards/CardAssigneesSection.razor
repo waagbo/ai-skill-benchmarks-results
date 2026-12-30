@@ -1,0 +1,59 @@
+@* Who the card is assigned to. Assigning and unassigning edit the draft and wait for Save. Only members of the
+   board are offered. *@
+
+<div class="card-assignees" role="group" aria-label="Assigned to">
+    <h3>Assigned to</h3>
+    @if (Assigned.Length > 0)
+    {
+        <ul class="assigned" aria-label="Assigned to this card">
+            @foreach (var member in Assigned)
+            {
+                <li @key="member.UserId">
+                    <span aria-hidden="true"><UserAvatar Name="@member.DisplayName" /></span>
+                    @member.DisplayName
+                </li>
+            }
+        </ul>
+    }
+    <FluentButton Class="card-assignees-add" Appearance="ButtonAppearance.Transparent"
+                  IconStart="@(new Icons.Regular.Size16.Add().WithColor("currentColor"))"
+                  OnClick="@(() => _open = !_open)" aria-expanded="@(_open ? "true" : "false")">
+        Assign a member
+    </FluentButton>
+    @if (_open)
+    {
+        <ul class="options" aria-label="Members of the board">
+            @foreach (var member in State.Board.Members)
+            {
+                var assigned = Draft.AssigneeIds.Contains(member.UserId);
+                <li @key="member.UserId">
+                    <FluentToggleButton Class="card-assignee-option" Pressed="assigned"
+                                        IconStart="@(assigned ? new Icons.Regular.Size16.Checkmark().WithColor("currentColor") : null)"
+                                        OnClick="@(() => Toggle(member.UserId))">
+                        @member.DisplayName
+                    </FluentToggleButton>
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    private bool _open;
+
+    [CascadingParameter] public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired] public SaveCardRequest Draft { get; set; } = default!;
+
+    private BoardMember[] Assigned =>
+        [.. State.Board.Members.Where(member => Draft.AssigneeIds.Contains(member.UserId))];
+
+    // Someone may have joined the board and been put on this card since the board was loaded.
+    protected override Task OnInitializedAsync() =>
+        Assigned.Length == Draft.AssigneeIds.Length ? Task.CompletedTask : State.ReloadAsync();
+
+    private void Toggle(Guid userId) =>
+        Draft.AssigneeIds = Draft.AssigneeIds.Contains(userId)
+            ? [.. Draft.AssigneeIds.Where(id => id != userId)]
+            : [.. Draft.AssigneeIds, userId];
+}

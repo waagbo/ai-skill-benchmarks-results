@@ -1,0 +1,129 @@
+@* Who belongs to the board. The owner also adds and removes members here; the server refuses everyone else,
+   with or without these controls. *@
+@using TaskBoard.Contracts.Members
+@inherits BoardDialog
+@inject HttpClient Http
+
+@* Stays while a change is on its way, as the card dialog does (CardDialog). *@
+<FluentDialogBody data-dialog-name="Members" data-busy="@_busy">
+    <TitleTemplate>Members</TitleTemplate>
+    <ChildContent>
+        <AuthorizeView>
+            @{
+                var isOwner = State.IsOwnedBy(context.User);
+            }
+            @if (_problem is not null)
+            {
+                <div role="alert">
+                    <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_problem</FluentMessageBar>
+                </div>
+            }
+            <ul class="member-list" aria-label="Members">
+                @foreach (var member in State.Board.Members)
+                {
+                    <li @key="member.UserId">
+                        <span aria-hidden="true"><UserAvatar Name="@member.DisplayName" /></span>
+                        <span class="name">@member.DisplayName</span>
+                        @if (member.UserId == State.Board.OwnerId)
+                        {
+                            <span class="owner">Owner</span>
+                        }
+                        else if (isOwner)
+                        {
+                            <FluentButton aria-label="@($"Remove {member.DisplayName}")" Disabled="_busy"
+                                          OnClick="@(() => RemoveAsync(member.UserId))">Remove</FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (isOwner)
+            {
+                <form @onsubmit="AddAsync" @onsubmit:preventDefault novalidate>
+                    @* The key empties the field after an addition. *@
+                    <FluentTextInput @key="_additions" @bind-Value="_email" Immediate="true" Label="Email address"
+                                     TextInputType="TextInputType.Email" />
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy">
+                        Add member
+                    </FluentButton>
+                </form>
+            }
+        </AuthorizeView>
+    </ChildContent>
+    <ActionTemplate>
+        <div class="actions">
+            <FluentButton OnClick="@(() => Dialog.CancelAsync())" Disabled="_busy">Close</FluentButton>
+        </div>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private string _email = "";
+    private int _additions;
+    private string? _problem;
+    private bool _busy;
+
+    public static Task ShowAsync(IDialogService dialogs, BoardState state) =>
+        dialogs.ShowDialogAsync<MembersDialog>(options =>
+        {
+            options.Modal = true;
+            options.Width = "480px";
+            options.Parameters.Add(nameof(State), state);
+        });
+
+    private async Task AddAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _problem = null;
+        var email = (_email ?? "").Trim();
+        if (email.Length == 0)
+        {
+            _problem = "Enter an email address.";
+            return;
+        }
+
+        _busy = true;
+        var unknown = false;
+        var added = await State.ChangeAsync(
+            async () =>
+            {
+                var response = await Http.PostAsJsonAsync(
+                    ApiRoutes.MembersOf(State.Board.Id), new AddMemberRequest(email));
+                unknown = response.StatusCode == HttpStatusCode.BadRequest;
+                return response;
+            },
+            "The member could not be added. Try again.",
+            conflict: "That user is already a member of this board.",
+            show: message => _problem = message);
+        if (unknown)
+        {
+            _problem = "No user has that email address.";
+        }
+        else if (added)
+        {
+            _email = "";
+            _additions++;
+        }
+
+        _busy = false;
+    }
+
+    private async Task RemoveAsync(Guid userId)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _problem = null;
+        await State.ChangeAsync(
+            () => Http.DeleteAsync(ApiRoutes.MemberById(State.Board.Id, userId)),
+            "The member could not be removed. Try again.",
+            show: message => _problem = message);
+        _busy = false;
+    }
+}

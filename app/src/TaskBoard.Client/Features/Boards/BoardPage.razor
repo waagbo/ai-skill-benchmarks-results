@@ -1,0 +1,123 @@
+@page "/boards/{BoardId:guid}"
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<PageTitle>@(_state?.Board.Name ?? "Board") · Task board</PageTitle>
+
+@if (_state?.Error is { } error)
+{
+    <div class="board-error" role="alert">
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
+            <ChildContent>@error</ChildContent>
+            <ActionsTemplate>
+                <FluentButton Size="ButtonSize.Small" OnClick="@(() => _state.DismissError())">Dismiss</FluentButton>
+            </ActionsTemplate>
+        </FluentMessageBar>
+    </div>
+}
+
+@if (_failed)
+{
+    <p class="page-message">The board could not be loaded. Reload the page to try again.</p>
+}
+else if (_state is null)
+{
+    <p class="page-message">Loading…</p>
+}
+else
+{
+    <CascadingValue Value="_state">
+        <BoardHeader />
+        <CardDrag>
+            <div class="board-lists">
+                @foreach (var list in _state.Board.Lists)
+                {
+                    <BoardList @key="list.Id" List="list" />
+                }
+                <AddList />
+            </div>
+        </CardDrag>
+    </CascadingValue>
+}
+
+@code {
+    private BoardState? _state;
+    private bool _failed;
+    private int _asked;
+    private Task _latest = Task.CompletedTask;
+
+    [Parameter] public Guid BoardId { get; set; }
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (_state?.Board.Id != BoardId)
+        {
+            _state = null;
+        }
+
+        return LoadAsync();
+    }
+
+    // Reloads overlap, and their answers can arrive in any order: only the one asked for last is shown.
+    private Task LoadAsync() => _latest = LoadAsync(++_asked);
+
+    private async Task LoadAsync(int asked)
+    {
+        _failed = false;
+        BoardDetails? board = null;
+        var gone = false;
+        try
+        {
+            using var response = await Http.GetAsync(ApiRoutes.BoardById(BoardId));
+            gone = response.StatusCode == HttpStatusCode.NotFound;
+            if (!gone)
+            {
+                response.EnsureSuccessStatusCode();
+                board = await response.Content.ReadFromJsonAsync<BoardDetails>();
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        {
+        }
+
+        if (asked != _asked)
+        {
+            // Overtaken. Whoever waits for this one goes on when the newer answer is on the screen.
+            await _latest;
+            return;
+        }
+
+        if (gone)
+        {
+            if (_state is null)
+            {
+                Navigation.NotFound();
+            }
+            else
+            {
+                // It was there before: the user has been removed from it, or it has been deleted.
+                _state.MarkGone();
+                Navigation.NavigateTo("/", replace: true);
+            }
+
+            return;
+        }
+
+        if (board is null)
+        {
+            _failed = true;
+        }
+        else if (_state is null)
+        {
+            _state = new BoardState(board, LoadAsync);
+            _state.FilterChanged += StateHasChanged;
+        }
+        else
+        {
+            _state.Board = board;
+        }
+
+        // A reload is asked for by a part of the board, which would otherwise be the only one to render again.
+        StateHasChanged();
+    }
+}

@@ -1,0 +1,209 @@
+@* The card dialog of the reference. Its fields edit a SaveCardRequest, and nothing is stored until Save sends
+   all of it. Each section is its own component. *@
+@using TaskBoard.Rules
+@inherits BoardDialog
+@inject HttpClient Http
+@inject IDialogService Dialogs
+
+@* While a change is on its way, of the card or of a label, the dialog stays, so that a failure has somewhere to
+   show: the ways out are off, and data-busy turns Escape off (js/fluent-fixes.js). *@
+<FluentDialogBody data-testid="card-dialog" data-dialog-name="@_name" data-busy="@Busy">
+    <ChildContent>
+        <CascadingValue Value="State">
+            @if (_problem is not null)
+            {
+                <div class="card-problem" role="alert">
+                    <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_problem</FluentMessageBar>
+                    @if (_offerReload)
+                    {
+                        <FluentButton OnClick="ReloadAsync" Disabled="Busy">Reload</FluentButton>
+                    }
+                </div>
+            }
+            @if (_draft is null)
+            {
+                <p class="card-loading">Loading…</p>
+            }
+            else
+            {
+                @* The key makes a reload start every section afresh. *@
+                <div class="card-form" @key="_loads">
+                    <div class="card-main">
+                        <CardTitleField Draft="_draft" />
+                        <CardDescriptionField Draft="_draft" />
+                        <CardChecklistSection Draft="_draft" />
+                    </div>
+                    <div class="card-side">
+                        <CardListField Draft="_draft" />
+                        <CardDueDateField Draft="_draft" />
+                        <CardLabelsSection Draft="_draft" Saving="_busy"
+                                           SendingChanged="sending => _sendingLabel = sending" />
+                        <CardAssigneesSection Draft="_draft" />
+                    </div>
+                </div>
+            }
+        </CascadingValue>
+    </ChildContent>
+    <ActionTemplate>
+        <div class="card-actions">
+            <RemoveCardButton OnClick="RemoveAsync" Disabled="@(_draft is null || Busy)" />
+            <FluentSpacer />
+            <FluentButton OnClick="@(() => Dialog.CancelAsync())" Disabled="Busy">Cancel</FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SaveAsync" Loading="_busy"
+                          Disabled="@(_draft is null || _sendingLabel)" data-testid="card-dialog-save">Save</FluentButton>
+        </div>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private SaveCardRequest? _draft;
+    private int _loads;
+    private string? _problem;
+    private bool _offerReload;
+    private bool _busy;
+    private bool _sendingLabel;
+    private string? _name;
+
+    private bool Busy => _busy || _sendingLabel;
+
+    [Parameter, EditorRequired] public Guid CardId { get; set; }
+
+    /// <summary>Opens the card and, however the dialog is closed, then shows the board as it is stored.</summary>
+    public static async Task ShowAsync(IDialogService dialogs, BoardState state, Guid cardId)
+    {
+        var result = await dialogs.ShowDialogAsync<CardDialog>(options =>
+        {
+            options.Modal = true; // A click outside does nothing.
+            options.Width = "780px";
+            options.Parameters.Add(nameof(State), state);
+            options.Parameters.Add(nameof(CardId), cardId);
+        });
+        if (result.Cancelled)
+        {
+            await state.ReloadAsync(); // A save has reloaded already.
+        }
+    }
+
+    protected override Task OnInitializedAsync()
+    {
+        var card = State.Board.Lists.SelectMany(list => list.Cards).FirstOrDefault(card => card.Id == CardId);
+        _name = card is null ? "Card" : $"Card: {card.Title}";
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            using var response = await Http.GetAsync(ApiRoutes.CardById(State.Board.Id, CardId));
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                // Either the board is no longer the user's to see, which this finds out and closes the dialog, or
+                // the card has been archived: cards are never deleted.
+                await State.ReloadAsync();
+                if (!State.IsGone)
+                {
+                    await Dialog.CancelAsync();
+                    await Dialogs.ShowInfoAsync(
+                        "This card has been archived, so it is no longer on the board.", "Card archived");
+                }
+
+                return;
+            }
+
+            response.EnsureSuccessStatusCode();
+            _draft = (await response.Content.ReadFromJsonAsync<CardDetails>())!.ToSaveRequest();
+            _loads++;
+            _problem = null;
+        }
+        catch (HttpRequestException)
+        {
+            _problem = "The card could not be loaded.";
+            _offerReload = true;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        await State.ReloadAsync(); // The lists to choose from may have changed too.
+        if (!State.IsGone)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private Task SaveAsync()
+    {
+        if (!NameRules.IsValid(_draft!.Title))
+        {
+            _problem = "A card needs a title.";
+            _offerReload = false;
+            return Task.CompletedTask;
+        }
+
+        return ChangeAsync(
+            () => Http.PutAsJsonAsync(ApiRoutes.CardById(State.Board.Id, CardId), _draft),
+            "The card could not be saved. Try again.",
+            "Someone else has changed this card or its lists since you opened it, so nothing was saved. " +
+            "Copy what you want to keep, then reload.");
+    }
+
+    // The card is archived as it is stored: of this dialog only the version that was opened is sent.
+    private Task RemoveAsync() => ChangeAsync(
+        () => Http.PostAsJsonAsync(
+            ApiRoutes.CardArchiveById(State.Board.Id, CardId), new ArchiveCardRequest(_draft!.Version)),
+        "The card could not be removed. Try again.",
+        "Someone else has changed this card since you opened it, so it was not removed. " +
+        "Copy what you want to keep, then reload.");
+
+    /// <summary>
+    /// Sends a change to the card that was opened, and closes the dialog if it was made. If not, the dialog
+    /// stays open with the user's text.
+    /// </summary>
+    private async Task ChangeAsync(Func<Task<HttpResponseMessage>> send, string failure, string onConflict)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _problem = null;
+        _offerReload = false;
+        var conflict = false;
+        var changed = await State.ChangeAsync(
+            async () =>
+            {
+                var response = await send();
+                conflict = response.StatusCode == HttpStatusCode.Conflict;
+                return response;
+            },
+            failure,
+            conflict: onConflict,
+            show: message => _problem = message);
+        if (changed)
+        {
+            await Dialog.CloseAsync();
+            return;
+        }
+
+        _offerReload = conflict;
+        _busy = false;
+        if (!conflict)
+        {
+            DropFormerMembers();
+        }
+    }
+
+    // The board has just been reloaded. Someone who has left it since cannot be saved as an assignee.
+    private void DropFormerMembers()
+    {
+        Guid[] members = [.. _draft!.AssigneeIds.Where(id => State.Board.Members.Any(m => m.UserId == id))];
+        if (members.Length < _draft.AssigneeIds.Length)
+        {
+            _draft.AssigneeIds = members;
+            _problem = "Someone you assigned is no longer a member of this board, so nothing was saved. " +
+                "Check who is assigned, then save again.";
+        }
+    }
+}

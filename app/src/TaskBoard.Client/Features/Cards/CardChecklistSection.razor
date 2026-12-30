@@ -1,0 +1,156 @@
+@* The checklist, below the description. It edits the dialog's draft, so nothing is stored until Save. *@
+@using TaskBoard.Rules
+
+<section class="checklist" aria-label="Checklist">
+    <div class="heading">
+        <h3>Checklist</h3>
+        @if (Progress.HasItems)
+        {
+            <span>@Progress.Text</span>
+        }
+    </div>
+    @if (Progress.HasItems)
+    {
+        <FluentProgressBar Value="Progress.Done" Max="Progress.Total" Thickness="ProgressThickness.Large"
+                           aria-label="Checklist progress" />
+    }
+    <ul>
+        @foreach (var item in Draft.Checklist.Where(item => item != _new))
+        {
+            <li @key="item" class="@(item.IsTicked ? "ticked" : null)">
+                <span class="tick"><FluentCheckbox @bind-Value="item.IsTicked" AriaLabel="@item.Text" /></span>
+                @if (item == _renaming)
+                {
+                    <div class="edit" @onkeydown="EndRenameOnEnter" @onfocusout="EndRename">
+                        <FluentTextInput @ref="_input" @bind-Value="item.Text" Immediate="true" AriaLabel="Item text" />
+                    </div>
+                }
+                else
+                {
+                    <FluentButton Class="text" Appearance="ButtonAppearance.Transparent" Title="Rename item"
+                                  OnClick="@(() => Rename(item))">
+                        <span class="item-text">@item.Text</span>
+                    </FluentButton>
+                    <FluentButton Class="remove" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                                  IconStart="@(new Icons.Regular.Size16.Dismiss())" Title="Remove item"
+                                  aria-label="@($"Remove {item.Text}")" OnClick="@(() => Draft.Checklist.Remove(item))" />
+                }
+            </li>
+        }
+    </ul>
+    <div class="add">
+        @if (_adding)
+        {
+            <div class="edit" @onkeydown="FinishNewItemOnEnter" @onfocusout="StopAdding">
+                <FluentTextInput @key="_added" @ref="_input" Value="@_newText" ValueChanged="TypeNewItem" Immediate="true"
+                                 AriaLabel="New item" Placeholder="Add an item" />
+            </div>
+        }
+        else
+        {
+            <FluentButton Appearance="ButtonAppearance.Transparent" IconStart="@(new Icons.Regular.Size16.Add())"
+                          OnClick="StartAdding">Add an item</FluentButton>
+        }
+    </div>
+</section>
+
+@code {
+    private ChecklistItemDraft? _renaming;
+    private string _textBeforeRename = "";
+    private bool _adding;
+    private string _newText = "";
+
+    // Each new item gets a fresh field, because a field that was typed in keeps its text when Value is cleared.
+    private int _added;
+    private bool _replacingField;
+
+    // The item being typed. It is in the draft as soon as it has text, so that Save cannot miss it.
+    private ChecklistItemDraft? _new;
+
+    private FluentTextInput? _input;
+    private bool _focusInput;
+
+    [Parameter, EditorRequired] public SaveCardRequest Draft { get; set; } = default!;
+
+    private ChecklistProgress Progress => ChecklistProgress.Of([.. Draft.Checklist.Select(item => item.IsTicked)]);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusInput && _input?.Element is { } element)
+        {
+            _focusInput = false;
+            _replacingField = false;
+            await element.FocusAsync();
+        }
+    }
+
+    private void Rename(ChecklistItemDraft item)
+    {
+        _renaming = item;
+        _textBeforeRename = item.Text;
+        _focusInput = true;
+    }
+
+    private void EndRenameOnEnter(KeyboardEventArgs key)
+    {
+        if (key.Key == "Enter")
+        {
+            EndRename();
+        }
+    }
+
+    // An item cannot be left without text: it keeps the one it had.
+    private void EndRename()
+    {
+        if (_renaming is { } item)
+        {
+            item.Text = NameRules.IsValid(item.Text) ? item.Text.Trim() : _textBeforeRename;
+            _renaming = null;
+        }
+    }
+
+    private void StartAdding()
+    {
+        _adding = true;
+        _focusInput = true;
+    }
+
+    private void TypeNewItem(string? text)
+    {
+        _newText = text ?? "";
+        if (!NameRules.IsValid(_newText))
+        {
+            if (_new is not null)
+            {
+                Draft.Checklist.Remove(_new);
+                _new = null;
+            }
+        }
+        else if (_new is null)
+        {
+            _new = new ChecklistItemDraft { Text = _newText };
+            Draft.Checklist.Add(_new);
+        }
+        else
+        {
+            _new.Text = _newText;
+        }
+    }
+
+    // The field stays, ready for the next item.
+    private void FinishNewItemOnEnter(KeyboardEventArgs key)
+    {
+        if (key.Key == "Enter" && _new is not null)
+        {
+            _new.Text = _new.Text.Trim();
+            _new = null;
+            _newText = "";
+            _added++;
+            _focusInput = _replacingField = true;
+        }
+    }
+
+    // A field with text stays open: turning it into a row now would move Save from under the pointer. Replacing
+    // the field also takes the focus from it, which is not the user leaving.
+    private void StopAdding() => _adding = _replacingField || _new is not null;
+}

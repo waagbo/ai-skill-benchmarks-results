@@ -1,0 +1,54 @@
+@* Asks for the name of a label, and for a new one also its colour. Enter submits and Escape cancels, which leaves the
+   card dialog around it open (js/fluent-fixes.js). *@
+@using TaskBoard.Contracts.Labels
+@inherits NameFormBase
+
+<form class="label-form" @onsubmit="SubmitAsync" @onsubmit:preventDefault @onkeydown="CancelOnEscapeAsync"
+      data-own-escape novalidate>
+    <FluentTextInput @ref="Input" @bind-Value="EnteredName" Immediate="true" Placeholder="Label name"
+                     AriaLabel="Label name" />
+    @if (NewLabel)
+    {
+        <FluentRadioGroup TValue="LabelColor" @bind-Value="_color" Label="Colour" Orientation="Orientation.Vertical">
+            @foreach (var color in Enum.GetValues<LabelColor>())
+            {
+                <FluentRadio @key="color" Value="color">
+                    <LabelTemplate>
+                        <LabelChip Label="new LabelDetails(Guid.Empty, color.ToString(), color)" />
+                    </LabelTemplate>
+                </FluentRadio>
+            }
+        </FluentRadioGroup>
+    }
+    @if ((Missing ? "Enter a name for the label." : Problem) is { } problem)
+    {
+        <span class="problem" role="alert">@problem</span>
+    }
+    <div class="actions">
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="CardSaving">
+            @(NewLabel ? "Create" : "Rename")
+        </FluentButton>
+        <FluentButton OnClick="@(() => OnCancel.InvokeAsync())" Disabled="Sending">Cancel</FluentButton>
+    </div>
+</form>
+
+@code {
+    private LabelColor _color;
+
+    /// <summary>A new label has its colour chosen too; it cannot be changed later.</summary>
+    [Parameter] public bool NewLabel { get; set; }
+
+    /// <summary>The label is on its way to the server.</summary>
+    [Parameter] public bool Sending { get; set; }
+
+    /// <summary>The card is on its way to the server, so no label can be sent.</summary>
+    [Parameter] public bool CardSaving { get; set; }
+
+    /// <summary>Why the server refused the last submit.</summary>
+    [Parameter] public string? Problem { get; set; }
+
+    /// <summary>Gets a name that is not empty. The colour means something only for a new label.</summary>
+    [Parameter] public EventCallback<(string Name, LabelColor Color)> OnSubmit { get; set; }
+
+    private Task SubmitAsync() => SubmitNameAsync(name => OnSubmit.InvokeAsync((name, _color)));
+}

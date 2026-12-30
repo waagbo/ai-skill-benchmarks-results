@@ -1,0 +1,18 @@
+@* The list of the card. Choosing another one edits the draft and waits for Save. *@
+@if (ListIsKnown)
+{
+    <FluentSelect TOption="ListDetails" TValue="Guid" @bind-Value="Draft.ListId" Items="State.Board.Lists"
+                  OptionValue="@(list => list!.Id)" OptionText="@(list => list.Name)" Label="List" Width="100%"
+                  data-testid="card-dialog-list" />
+}
+
+@code {
+    [CascadingParameter] public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired] public SaveCardRequest Draft { get; set; } = default!;
+
+    private bool ListIsKnown => State.Board.Lists.Any(list => list.Id == Draft.ListId);
+
+    // Someone else may have added a list and moved this card there since the board was loaded.
+    protected override Task OnInitializedAsync() => ListIsKnown ? Task.CompletedTask : State.ReloadAsync();
+}

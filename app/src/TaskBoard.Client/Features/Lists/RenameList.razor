@@ -1,0 +1,22 @@
+@* Takes the place of a list's heading while it is being renamed. *@
+@inject HttpClient Http
+
+<ListNameForm Name="@List.Name" SubmitText="Save" OnSubmit="RenameAsync" OnCancel="OnDone" />
+
+@code {
+    [CascadingParameter] public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired] public ListDetails List { get; set; } = default!;
+
+    [Parameter] public EventCallback OnDone { get; set; }
+
+    private async Task RenameAsync(string name)
+    {
+        if (await State.ChangeAsync(
+                () => Http.PutAsJsonAsync(ApiRoutes.ListById(State.Board.Id, List.Id), new RenameListRequest(name)),
+                $"The list “{List.Name}” could not be renamed."))
+        {
+            await OnDone.InvokeAsync();
+        }
+    }
+}

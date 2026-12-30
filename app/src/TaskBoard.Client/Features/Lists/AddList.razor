@@ -1,0 +1,48 @@
+@* "Add a list", to the right of the last list. *@
+@inject HttpClient Http
+
+<div class="add-list">
+    @if (_open)
+    {
+        <ListNameForm SubmitText="Add list" InputTestId="list-name-input" SubmitTestId="list-add-submit"
+                      OnSubmit="AddAsync" OnCancel="Close" />
+    }
+    else
+    {
+        <FluentButton @ref="_button" Id="add-list-button" Appearance="ButtonAppearance.Transparent" IconStart="@(new Icons.Regular.Size20.Add())"
+                      OnClick="() => _open = true" data-testid="list-add">
+            Add a list
+        </FluentButton>
+    }
+</div>
+
+@code {
+    private bool _open;
+    private bool _takeFocus;
+    private FluentButton? _button;
+
+    [CascadingParameter] public BoardState State { get; set; } = default!;
+
+    private async Task AddAsync(string name)
+    {
+        // On failure the form stays, with what was typed.
+        if (await State.ChangeAsync(
+                () => Http.PostAsJsonAsync(ApiRoutes.ListsOf(State.Board.Id), new AddListRequest(name)),
+                $"The list “{name}” could not be added."))
+        {
+            Close();
+        }
+    }
+
+    private void Close() => (_open, _takeFocus) = (false, true);
+
+    // So that the keyboard does not start again at the top of the page.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_takeFocus && _button is not null && !_open)
+        {
+            _takeFocus = false;
+            await _button.FocusAsync();
+        }
+    }
+}

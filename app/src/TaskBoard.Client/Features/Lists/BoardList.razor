@@ -1,0 +1,55 @@
+@using TaskBoard.Client.Features.Boards
+@{
+    var cards = State.VisibleCards(List);
+    var end = new CardSlot(List.Id, null);
+}
+
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+    @* All of the list that is not a card means its end, so an empty list is easy to hit. *@
+    <FluentDropZone TItem="CardSlot" Item="end" Id="@($"end-{List.Id}")" Droppable="true" Class="list-drop">
+        <header>
+            @if (_renaming)
+            {
+                <RenameList List="List" OnDone="() => (_renaming, _renamed) = (false, true)" />
+            }
+            else
+            {
+                <h2>@List.Name</h2>
+                <span class="count">@cards.Length</span>
+                <FluentSpacer />
+                <ListMenu List="List" TakeFocus="_renamed" OnRename="() => _renaming = true" />
+            }
+        </header>
+        <div class="cards">
+            @foreach (var card in cards)
+            {
+                var slot = new CardSlot(List.Id, card.Id);
+                <FluentDropZone @key="card.Id" TItem="CardSlot" Item="slot" Id="@($"slot-{List.Id}-{card.Id}")"
+                                Draggable="true" Droppable="true" StopPropagation="true"
+                                Class="@(Drag.IsLifted(card.Id) ? "slot lifted" : "slot")">
+                    @if (Drag.LandsAt(slot))
+                    {
+                        <CardPlaceholder />
+                    }
+                    <CardTile Card="card" />
+                </FluentDropZone>
+            }
+        </div>
+        @if (Drag.LandsAt(end))
+        {
+            <CardPlaceholder />
+        }
+        <AddCard List="List" />
+    </FluentDropZone>
+</section>
+
+@code {
+    private bool _renaming;
+    private bool _renamed;
+
+    [CascadingParameter] public BoardState State { get; set; } = default!;
+
+    [CascadingParameter] public CardDrag Drag { get; set; } = default!;
+
+    [Parameter, EditorRequired] public ListDetails List { get; set; } = default!;
+}

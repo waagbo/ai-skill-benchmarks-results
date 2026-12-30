@@ -1,0 +1,90 @@
+@* "Add a card", at the bottom of a list: a button that opens a form for the title. *@
+@using TaskBoard.Rules
+@inject HttpClient Http
+
+<div class="add-card">
+    @if (!_open)
+    {
+        <FluentButton Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size16.Add())" OnClick="Open"
+                      data-testid="card-add">Add a card</FluentButton>
+    }
+    else
+    {
+        <form @onsubmit="AddAsync" @onsubmit:preventDefault @onkeydown="CloseOnEscape" novalidate>
+            <FluentTextInput @ref="_input" @bind-Value="_title" Immediate="true" Placeholder="Card title"
+                             AriaLabel="Card title" data-testid="card-title-input" />
+            @if (_error is not null)
+            {
+                <p class="error" role="alert">@_error</p>
+            }
+            <div class="buttons">
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy"
+                              data-testid="card-add-submit">Add card</FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Close">Cancel</FluentButton>
+            </div>
+        </form>
+    }
+</div>
+
+@code {
+    private FluentTextInput? _input;
+    private string _title = "";
+    private string? _error;
+    private bool _open;
+    private bool _focus;
+    private bool _busy;
+
+    [CascadingParameter] public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired] public ListDetails List { get; set; } = default!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus && _input is not null)
+        {
+            _focus = false;
+            await _input.FocusAsync();
+        }
+    }
+
+    private void Open() => _open = _focus = true;
+
+    private void Close()
+    {
+        _open = false;
+        _title = "";
+        _error = null;
+    }
+
+    private void CloseOnEscape(KeyboardEventArgs key)
+    {
+        if (key.Key == "Escape")
+        {
+            Close();
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (!NameRules.IsValid(_title))
+        {
+            _error = "Enter a title for the card.";
+            return;
+        }
+
+        _busy = true;
+        if (await State.ChangeAsync(
+                () => Http.PostAsJsonAsync(ApiRoutes.CardsOfBoard(State.Board.Id), new AddCardRequest(List.Id, _title)),
+                "The card could not be added."))
+        {
+            Close();
+        }
+
+        _busy = false;
+    }
+}

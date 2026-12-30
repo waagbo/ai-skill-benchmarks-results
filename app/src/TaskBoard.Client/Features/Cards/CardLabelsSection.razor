@@ -1,0 +1,166 @@
+@* The labels of the card. Putting one on or taking it off edits the draft and waits for Save; creating and
+   renaming go to the server at once. *@
+@using TaskBoard.Contracts.Labels
+@inject HttpClient Http
+
+<div class="card-labels" role="group" aria-label="Labels">
+    <h3>Labels</h3>
+    @if (OnCard.Length > 0)
+    {
+        <ul class="chips" aria-label="On this card">
+            @foreach (var label in OnCard)
+            {
+                <li @key="label.Id"><LabelChip Label="label" /></li>
+            }
+        </ul>
+    }
+    <FluentButton Class="card-labels-add" Appearance="ButtonAppearance.Transparent"
+                  IconStart="@(new Icons.Regular.Size16.Add().WithColor("currentColor"))"
+                  OnClick="TogglePicker" Disabled="_sending" aria-expanded="@(_open ? "true" : "false")">
+        Add a label
+    </FluentButton>
+    @if (_open)
+    {
+        <div class="picker">
+            <ul class="options" aria-label="Labels of the board">
+                @foreach (var label in State.Board.Labels)
+                {
+                    <li @key="label.Id">
+                        @if (_renaming == label.Id)
+                        {
+                            <LabelForm Name="@label.Name" Problem="@_problem" OnCancel="Cancel"
+                                       Sending="_sending" CardSaving="Saving"
+                                       OnSubmit="@(form => RenameAsync(label.Id, form.Name))" />
+                        }
+                        else
+                        {
+                            var selected = Draft.LabelIds.Contains(label.Id);
+                            var rename = $"Rename {label.Name}";
+                            <FluentToggleButton Class="@($"card-label-option {LabelChip.CssClass(label.Color)}")"
+                                                Pressed="selected"
+                                                IconStart="@(selected ? new Icons.Regular.Size16.Checkmark().WithColor("currentColor") : null)"
+                                                OnClick="@(() => Toggle(label.Id))">
+                                @label.Name
+                            </FluentToggleButton>
+                            <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" IconOnly="true"
+                                          IconStart="@(new Icons.Regular.Size16.Edit())" Title="@rename" aria-label="@rename"
+                                          Disabled="_sending" OnClick="@(() => OpenForm(label.Id))" />
+                        }
+                    </li>
+                }
+            </ul>
+            @if (_creating)
+            {
+                <LabelForm NewLabel="true" Problem="@_problem" OnCancel="Cancel" Sending="_sending" CardSaving="Saving"
+                           OnSubmit="CreateAsync" />
+            }
+            else
+            {
+                <FluentButton OnClick="@(() => OpenForm(null))" Disabled="_sending">Create a label</FluentButton>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool _open;
+    private bool _creating;
+    private Guid? _renaming;
+    private string? _problem;
+    private bool _sending;
+
+    [CascadingParameter] public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired] public SaveCardRequest Draft { get; set; } = default!;
+
+    /// <summary>True while the card itself is on its way to the server.</summary>
+    [Parameter] public bool Saving { get; set; }
+
+    /// <summary>Told when a label is sent and when the answer is in, so that the dialog can stay meanwhile.</summary>
+    [Parameter] public EventCallback<bool> SendingChanged { get; set; }
+
+    private LabelDetails[] OnCard =>
+        [.. Draft.LabelIds.Select(id => State.Board.Labels.FirstOrDefault(label => label.Id == id)).OfType<LabelDetails>()];
+
+    // Someone else may have created a label and put it on this card since the board was loaded.
+    protected override Task OnInitializedAsync() =>
+        OnCard.Length == Draft.LabelIds.Length ? Task.CompletedTask : State.ReloadAsync();
+
+    private void TogglePicker()
+    {
+        _open = !_open;
+        CloseForm();
+    }
+
+    private void Toggle(Guid labelId) =>
+        Draft.LabelIds = Draft.LabelIds.Contains(labelId)
+            ? [.. Draft.LabelIds.Where(id => id != labelId)]
+            : [.. Draft.LabelIds, labelId];
+
+    /// <summary>Opens the form to rename this label, or with null the form for a new one. One form at a time.</summary>
+    private void OpenForm(Guid? labelId)
+    {
+        CloseForm();
+        _renaming = labelId;
+        _creating = labelId is null;
+    }
+
+    // Not while the label is on its way: a refusal is shown in the form.
+    private void Cancel()
+    {
+        if (!_sending)
+        {
+            CloseForm();
+        }
+    }
+
+    private void CloseForm()
+    {
+        _renaming = null;
+        _creating = false;
+        _problem = null;
+    }
+
+    private Task CreateAsync((string Name, LabelColor Color) label) => SendAsync(
+        () => Http.PostAsJsonAsync(ApiRoutes.LabelsOf(State.Board.Id), new CreateLabelRequest(label.Name, label.Color)),
+        "The label could not be created. Try again.");
+
+    private Task RenameAsync(Guid labelId, string name) => SendAsync(
+        () => Http.PutAsJsonAsync(ApiRoutes.LabelById(State.Board.Id, labelId), new RenameLabelRequest(name)),
+        "The label could not be renamed. Try again.");
+
+    // Reloads the board, so that its filters and cards show the change at once. The form stays open if refused.
+    private async Task SendAsync(Func<Task<HttpResponseMessage>> send, string failure)
+    {
+        // The dialog closes once the card has arrived, and a refusal of the label would have nowhere to show.
+        if (Saving)
+        {
+            return;
+        }
+
+        _problem = null;
+        await SetSendingAsync(true);
+        var sent = false;
+        try
+        {
+            sent = await State.ChangeAsync(
+                send, failure, conflict: "The board already has a label with that name.",
+                show: message => _problem = message);
+        }
+        finally
+        {
+            await SetSendingAsync(false);
+        }
+
+        if (sent)
+        {
+            CloseForm();
+        }
+    }
+
+    private Task SetSendingAsync(bool sending)
+    {
+        _sending = sending;
+        return SendingChanged.InvokeAsync(sending);
+    }
+}

@@ -1,0 +1,113 @@
+@* The archived cards of a board, each with the list it came from. They can be restored here, but not opened. *@
+@inherits BoardDialog
+@inject HttpClient Http
+
+@* Stays while a change is on its way, as the card dialog does (CardDialog). *@
+<FluentDialogBody data-dialog-name="Archived cards" data-busy="@_busy">
+    <TitleTemplate>Archived cards</TitleTemplate>
+    <ChildContent>
+        @if (_problem is not null)
+        {
+            <div role="alert">
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_problem</FluentMessageBar>
+            </div>
+        }
+        @if (_cards is null)
+        {
+            @if (_problem is null)
+            {
+                <p>Loading…</p>
+            }
+        }
+        else if (_cards.Length == 0)
+        {
+            <p>This board has no archived cards.</p>
+        }
+        else
+        {
+            @if (NoLists)
+            {
+                <p>Cards cannot be restored, because the board has no lists. Add a list first.</p>
+            }
+            <ul>
+                @foreach (var card in _cards)
+                {
+                    <li @key="card.Id">
+                        <div class="archived-card">
+                            <span>@card.Title</span>
+                            <span class="former-list">From @card.ListName</span>
+                        </div>
+                        <FluentButton OnClick="@(() => RestoreAsync(card.Id))" Disabled="@(NoLists || _busy)">
+                            Restore
+                        </FluentButton>
+                    </li>
+                }
+            </ul>
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <div class="actions">
+            <FluentButton OnClick="@(() => Dialog.CancelAsync())" Disabled="_busy">Close</FluentButton>
+        </div>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private ArchivedCard[]? _cards;
+    private string? _problem;
+    private bool _busy;
+
+    private bool NoLists => State.Board.Lists.Length == 0;
+
+    public static Task ShowAsync(IDialogService dialogs, BoardState state) =>
+        dialogs.ShowDialogAsync<ArchivedCardsDialog>(options =>
+        {
+            options.Modal = true;
+            options.Width = "480px";
+            options.Parameters.Add(nameof(State), state);
+        });
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.ReloadAsync(); // Others may have added or removed lists since the board was shown.
+        if (!State.IsGone)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _cards = await Http.GetFromJsonAsync<ArchivedCard[]>(ApiRoutes.ArchivedCardsOf(State.Board.Id));
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        {
+            _cards = null;
+            _problem = "The archived cards could not be loaded.";
+        }
+    }
+
+    private async Task RestoreAsync(Guid cardId)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _problem = null;
+        await State.ChangeAsync(
+            () => Http.PostAsync(ApiRoutes.CardRestoreById(State.Board.Id, cardId), null),
+            "The card could not be restored. Try again.",
+            conflict: "The card was not restored: it is no longer archived, or the board has no lists.",
+            show: message => _problem = message);
+        if (!State.IsGone)
+        {
+            await LoadAsync();
+        }
+
+        _busy = false;
+    }
+}

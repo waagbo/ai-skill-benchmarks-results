@@ -1,0 +1,85 @@
+@using System.Globalization
+@using TaskBoard.Rules
+@inject IDialogService Dialogs
+
+<div class="card-tile" @onkeydown="OpenOnEnterAsync" @onkeyup="OpenOnSpaceAsync">
+    <FluentCard data-testid="card" data-card-title="@Card.Title" role="button" OnClick="OpenAsync">
+        @if (Card.LabelIds.Length > 0)
+        {
+            <ul class="labels" aria-label="Labels">
+                @foreach (var id in Card.LabelIds)
+                {
+                    <li @key="id"><LabelChip Label="State.Label(id)" /></li>
+                }
+            </ul>
+        }
+        <p class="title">@Card.Title</p>
+        @if (Card.DueDate is not null || Progress.HasItems || Assignees.Length > 0)
+        {
+            <div class="details">
+                @if (Card.DueDate is { } dueDate)
+                {
+                    var overdue = DueDateRules.IsOverdue(dueDate, DateOnly.FromDateTime(DateTime.Now));
+                    <span class="due @(overdue ? "overdue" : null)">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CalendarEmpty())" Color="Color.Custom" CustomColor="currentColor" />
+                        @dueDate.ToString("d MMM", CultureInfo.InvariantCulture)@(overdue ? " overdue" : "")
+                    </span>
+                }
+                @if (Progress.HasItems)
+                {
+                    <span class="progress @(Progress.IsComplete ? "complete" : null)"
+                          title="@(Progress.IsComplete ? "Checklist complete" : "Checklist")">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+                        @Progress.Text
+                    </span>
+                }
+                @if (Assignees.Length > 0)
+                {
+                    <ul class="assignees" aria-label="Assigned to">
+                        @foreach (var member in Assignees)
+                        {
+                            <li @key="member.UserId"><UserAvatar Name="@member.DisplayName" Size="AvatarSize.Size20" /></li>
+                        }
+                    </ul>
+                }
+            </div>
+        }
+    </FluentCard>
+</div>
+
+@code {
+    private bool _opened;
+
+    [CascadingParameter] public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired] public CardSummary Card { get; set; } = default!;
+
+    private ChecklistProgress Progress => new(Card.ChecklistDone, Card.ChecklistTotal);
+
+    // In the order of the board's members, so that the same people appear in the same order on every card.
+    private BoardMember[] Assignees =>
+        [.. State.Board.Members.Where(member => Card.AssigneeIds.Contains(member.UserId))];
+
+    // As a button: Enter acts when pressed, Space when released.
+    private Task OpenOnEnterAsync(KeyboardEventArgs key) => key.Key == "Enter" ? OpenAsync() : Task.CompletedTask;
+
+    private Task OpenOnSpaceAsync(KeyboardEventArgs key) => key.Key == " " ? OpenAsync() : Task.CompletedTask;
+
+    private async Task OpenAsync()
+    {
+        if (_opened)
+        {
+            return;
+        }
+
+        _opened = true;
+        try
+        {
+            await CardDialog.ShowAsync(Dialogs, State, Card.Id);
+        }
+        finally
+        {
+            _opened = false;
+        }
+    }
+}

@@ -1,0 +1,79 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@using TaskBoard.Contracts.Auth
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<div class="sign-in">
+    <form @onsubmit="SignInAsync" @onsubmit:preventDefault novalidate>
+        <h1>Sign in</h1>
+        @if (Notice is { } notice)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false" role="alert">@notice</FluentMessageBar>
+        }
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@_error</FluentMessageBar>
+        }
+        <FluentTextInput @bind-Value="_email" Label="Email" TextInputType="TextInputType.Email" AutoComplete="username"
+                         Immediate="true" Autofocus="true" data-testid="login-email" />
+        <FluentTextInput @bind-Value="_password" Label="Password" TextInputType="TextInputType.Password"
+                         AutoComplete="current-password" Immediate="true" data-testid="login-password" />
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy" data-testid="login-submit">
+            Sign in
+        </FluentButton>
+    </form>
+</div>
+
+@code {
+    /// <summary>Values of <see cref="Ended"/>.</summary>
+    internal const string SessionEnded = "session", ChangeNotSaved = "change";
+
+    private string _email = "";
+    private string _password = "";
+    private string? _error;
+    private bool _busy;
+
+    /// <summary>Why the user was sent here, if a session ended under them.</summary>
+    [SupplyParameterFromQuery] private string? Ended { get; set; }
+
+    private string? Notice => Ended switch
+    {
+        SessionEnded => "Your session has ended. Sign in again.",
+        ChangeNotSaved => "Your session has ended, so your last change was not saved. Sign in and make it again.",
+        _ => null,
+    };
+
+    private async Task SignInAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync(ApiRoutes.SignIn, new SignInRequest(_email, _password));
+            if (response.IsSuccessStatusCode)
+            {
+                Navigation.NavigateTo("/", forceLoad: true);
+                return;
+            }
+
+            // One message for every refusal: it must not tell whether the email exists.
+            _error = response.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                ? "Wrong email or password."
+                : "Sign-in failed. Try again.";
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Sign-in failed. Try again.";
+        }
+
+        _busy = false;
+    }
+}

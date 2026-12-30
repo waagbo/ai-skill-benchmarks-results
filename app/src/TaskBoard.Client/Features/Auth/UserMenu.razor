@@ -1,0 +1,34 @@
+@using System.Security.Claims
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject IDialogService Dialogs
+
+<div class="user-menu">
+    <span class="ring"><UserAvatar Name="@(User.Identity!.Name!)" Size="AvatarSize.Size28" /></span>
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="sign-out" OnClick="SignOutAsync" data-testid="logout">
+        Sign out
+    </FluentButton>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ClaimsPrincipal User { get; set; } = default!;
+
+    private async Task SignOutAsync()
+    {
+        try
+        {
+            using var response = await Http.PostAsync(ApiRoutes.SignOut, null);
+            if (response.IsSuccessStatusCode)
+            {
+                // A full reload drops everything the client remembers about the user.
+                Navigation.NavigateTo("/login", forceLoad: true);
+                return;
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        {
+        }
+
+        await Dialogs.ShowErrorAsync("You could not be signed out, so you may still be signed in. Try again.");
+    }
+}

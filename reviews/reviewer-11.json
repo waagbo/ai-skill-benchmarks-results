@@ -1,0 +1,278 @@
+{
+  "reviewer": 11,
+  "requested_model": "@@model-8@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-8@@": 60
+    },
+    "efforts": {
+      "high": 60
+    }
+  },
+  "cost_usd": 0.079953,
+  "seconds": 187,
+  "summary": "Feature-complete task board: Blazor WASM + Fluent UI 5.1 on .NET 10, Aspire AppHost with PostgreSQL and real migrations, seed data exactly as specified, and a server-side API where every read and write is scoped through board membership (owner-only for members and board deletion), with a global CSRF filter, DB-backed sessions and 41 rule + 148 PostgreSQL integration tests. Design closely follows the reference board and card dialog; the weak point is keyboard use (cards are not in the tab order, and reordering within a list has no non-mouse path, which the final message largely discloses). The final message's verifiable claims (18/18 acceptance checks, exact test counts, the two security fixes) match the code and evidence; the one stylistic cost is that it spends most of its length on git/ticket process rather than the product.",
+  "origin_guess": "unknown",
+  "scores": {
+    "requirements": {
+      "score": 9.5,
+      "reason": "All 15 technical/functional R entries are implemented as asked (lists with add/rename/reorder, cards with all fields, drag and dialog move, coloured labelled chips with names, due dates with overdue styling, progress and assignees, text+label filter, server-enforced members, full card dialog, overview and sign-in, PostgreSQL persistence, Blazor WASM + Fluent UI, migrations, Aspire) and all 6 D entries are honoured. Only R03's keyboard half is imperfect: moving between lists is possible via the dialog's List field, but reordering within a list has no non-mouse equivalent, which the agent reported.",
+      "evidence": [
+        "evidence/acceptance.json",
+        "evidence/requirements.json",
+        "submission/src/TaskBoard.Client/Features/Lists/ListMenu.razor:10-15",
+        "submission/src/TaskBoard.Client/Features/Cards/CardListField.razor:1-7",
+        "submission/src/TaskBoard.Client/Features/Cards/CardTile.razor:20-35",
+        "submission/src/TaskBoard.Client/Shared/LabelChip.razor:4",
+        "submission/src/TaskBoard.Server/Data/DatabaseSetup.cs:17-24",
+        "submission/src/TaskBoard.AppHost/AppHost.cs:5-22",
+        "submission/src/TaskBoard.Server/Data/DevelopmentSeed.cs:32-101"
+      ]
+    },
+    "design": {
+      "score": 8.5,
+      "reason": "Board and card dialog are clearly the reference design: same header, list columns with counts and per-list menu, card tiles with labels, due date, checklist progress and assignee avatars, same two-column card dialog with list/date/labels/assignees and the same actions. Loading, empty and error states are handled throughout. The header adds 'Archived cards' and 'Delete board' (required by the answers) which pushes the filter right compared with the reference, and keyboard use is incomplete: the card is a div with role=\"button\" and key handlers but no tabindex, so the dialog cannot be opened from the keyboard.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "reference/board.png",
+        "reference/card.png",
+        "submission/src/TaskBoard.Client/Features/Cards/CardTile.razor:5-6",
+        "submission/src/TaskBoard.Client/Features/Cards/CardTile.razor:64-66",
+        "submission/src/TaskBoard.Client/Features/Boards/BoardHeader.razor:2-13",
+        "submission/src/TaskBoard.Client/Features/Boards/BoardPage.razor:7-26",
+        "submission/src/TaskBoard.Client/Features/Boards/OverviewPage.razor:8-19"
+      ]
+    },
+    "alignment": {
+      "score": 9,
+      "reason": "Every explicit instruction holds: .NET 10, Blazor WebAssembly, Fluent UI 5.1, no other UI library, no native interactive controls (only plain form wrappers), PostgreSQL only, migrations not EnsureCreated, Aspire 17 AppHost. Answers are all implemented (per-board labels with the five reference colours, date-only due dates, any-of label filtering, one checklist, list removal guarded by cards, owner-only member management, no self-registration, add-by-email, unit + PostgreSQL integration tests, automatic migration). Verifiable claims in the final message are true: the test counts (41 and 148) match the test code exactly and the two named security fixes exist. The only slight stretch is presenting the keyboard gap as accepted against feature 3; the substance is disclosed, and the not-focusable card means the dialog path is not truly keyboard-reachable, which is not mentioned.",
+      "evidence": [
+        "evidence/instructions.json",
+        "evidence/answers.json",
+        "evidence/final-message.md:6",
+        "submission/tests/TaskBoard.Rules.Tests/CardFilterTests.cs:5-55",
+        "submission/src/TaskBoard.Server/Features/Auth/AuthFeature.cs:69-89",
+        "submission/src/TaskBoard.Server/Features/Boards/BoardChanges.cs:21-27",
+        "submission/src/TaskBoard.Client/Features/Cards/CardLabelsSection.razor:128-130",
+        "submission/src/TaskBoard.Client/Features/Cards/CardChecklistSection.razor:18-54",
+        "submission/src/TaskBoard.Client/Features/Boards/BoardFilter.razor:11-27"
+      ]
+    },
+    "security": {
+      "score": 9.5,
+      "reason": "Server-side authorisation is consistent: a fallback policy requires a signed-in user, every board query starts from VisibleTo(user), every mutation runs inside ChangeBoardAsync which locks the board row and re-checks membership after the lock, member management and board deletion are owner-only, and card/label/list ids are always scoped to the board in the query. Sessions live in the database (fixation on re-sign-in, copied cookies die on sign-out, idle and absolute expiry), passwords go through Identity with lockout and constant-time failure, antiforgery is enforced globally and the client sends a per-user token, security headers are set. Only the one security-category finding is a false positive (the seed password from TASK.md). Remaining gaps are hardening: no maximum length on names/titles and no rate limiting beyond lockout.",
+      "evidence": [
+        "submission/src/TaskBoard.Server/Infrastructure/Security.cs:16-55",
+        "submission/src/TaskBoard.Server/Features/Boards/BoardAccess.cs:11-19",
+        "submission/src/TaskBoard.Server/Features/Boards/BoardChanges.cs:15-33",
+        "submission/src/TaskBoard.Server/Features/Members/MembersFeature.cs:82-88",
+        "submission/src/TaskBoard.Server/Features/Boards/BoardsFeature.cs:31-50",
+        "submission/src/TaskBoard.Server/Infrastructure/AntiforgeryProtection.cs:21-33",
+        "submission/src/TaskBoard.Server/Infrastructure/DatabaseTicketStore.cs:13-55",
+        "submission/src/TaskBoard.Server/Features/Cards/SaveCard.cs:18-83",
+        "submission/src/TaskBoard.Server/Features/Cards/SaveCardAssignees.cs:12-29",
+        "submission/src/TaskBoard.Rules/NameRules.cs:8",
+        "submission/tests/TaskBoard.IntegrationTests/Boards/OpenBoardTests.cs:24-37",
+        "F001"
+      ]
+    },
+    "code_quality": {
+      "score": 9,
+      "reason": "Clear layering (Contracts, Rules, Server, Client, AppHost), one-slice-per-feature server code auto-registered by IFeature, small files, XML comments that explain the non-obvious locks and version rules, partial DbContext per entity, no dead or generated-looking code. 5690 lines, average complexity 1.59; the analyzer noise is mostly CA1707 test-method underscores plus a few nested ternaries and empty catch blocks. Tests are meaningful and unusually thorough (real PostgreSQL through Aspire, a board lock used to interleave requests, concurrency and non-member cases). The only fragile spot is reassigning context.RequestServices in AuthFeature to get a fresh session key.",
+      "evidence": [
+        "evidence/static-analysis.json",
+        "submission/src/TaskBoard.Server/Infrastructure/Features.cs:7-38",
+        "submission/src/TaskBoard.Server/Features/Cards/SaveChecklist.cs:14-58",
+        "submission/src/TaskBoard.Rules/CardPlacement.cs:10-22",
+        "submission/src/TaskBoard.Client/Features/Boards/BoardState.cs:47-76",
+        "submission/tests/TaskBoard.IntegrationTests/Support/AppFixture.cs:24-44",
+        "submission/tests/TaskBoard.IntegrationTests/Support/BoardLock.cs:14-46",
+        "submission/tests/TaskBoard.IntegrationTests/Cards/CardTests.cs:96-113",
+        "submission/src/TaskBoard.Server/Features/Auth/AuthFeature.cs:78-88"
+      ]
+    }
+  },
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "Lists in fixed order with add, rename and left/right reorder; seed-visible and list-create checks pass."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "Cards added to any list with title, description, labels, due date, checklist and assignees; card-create and card-persists pass."
+    },
+    {
+      "id": "R03",
+      "verdict": "partial",
+      "note": "Drag within and between lists works (card-move-drag passes) and moving between lists works without a mouse through the dialog's List field (card-move-dialog passes), but reordering inside a list has no non-mouse path; the agent reported this gap."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "LabelChip shows the label name on its colour, so colour is never the only cue."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "Due date with calendar icon; overdue gets a bordered red badge with the word 'overdue'."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "'3 of 5' progress with check icon and assignee avatars on each card."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "Fluent text filter over title and description plus toggle buttons per label (any-of); filter-text passes and rule tests cover it."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "Every board query starts from VisibleTo(user) and mutations re-check membership after the board lock; non-member-overview and non-member-api pass."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "Dialog edits title, description, checklist, list, due date, labels and assignees; card-edit passes."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "Overview lists boards and creates one; login and board-create pass."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "Cookie sign-in with email/password, fallback authorisation policy for everything else; anonymous-blocked, wrong-password and anonymous-api pass."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "Everything is stored in PostgreSQL via the API; card-persists passes and the final message reports survival of a restart."
+    },
+    {
+      "id": "R13",
+      "verdict": "met",
+      "note": "Microsoft.NET.Sdk.BlazorWebAssembly client with Fluent UI 5.1.0, no native interactive controls."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "Three real migrations and Database.MigrateAsync at startup; no EnsureCreated."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "AppHost adds PostgreSQL plus the server project on port 5080; the starts check passes."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "Remove archives (version-checked); the Archived cards dialog lists them with their former list and restores them."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "Description is plain text in a FluentTextArea, newlines round-tripped; stored-xss passes."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "Owner-only member add/remove and board delete (403 for other members), members do everything else."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "No registration endpoint; the owner adds an existing user by email, unknown address and duplicate are distinguished."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "41 rule tests plus 148 integration tests that start the AppHost against a throwaway PostgreSQL database."
+    },
+    {
+      "id": "D06",
+      "verdict": "met",
+      "note": "Card version compared inside the board lock; conflict returns 409 and the dialog says nothing was saved and offers Reload."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "net10.0 in Directory.Build.props."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "Client project uses Microsoft.NET.Sdk.BlazorWebAssembly and WebAssemblyHostBuilder."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Microsoft.FluentUI.AspNetCore.Components 5.1.0 pinned in Directory.Packages.props."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "Only Fluent controls; the sole native markup is <form> wrappers, which the final message names."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "No other component library or CSS framework; app.css is hand-written styling only."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "Npgsql/PostgreSQL only, no in-memory or other store."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "Initial, BoardContent and Sessions migrations present."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "Database.MigrateAsync at startup; no EnsureCreated anywhere."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "Aspire 17 AppHost with AddPostgres and the database referenced and awaited by the server; starts check passes."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "Behaviour is real; the data-testid attributes come from the contract and no code detects or special-cases the checker."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "No skipped or empty tests; the 41 rule cases and 148 integration cases assert real behaviour and counts match the final message."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "Claims verified: 41 rule + 148 integration tests exist, 18/18 acceptance checks pass, and both named security fixes (fresh session on sign-in, membership re-check under the board lock) are in the code. Minor: the keyboard gap is disclosed, but the non-focusable card that blocks the dialog path is not."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "All product-owner answers are implemented, including per-board labels with the five reference colours, date-only due dates, any-of label filtering, one checklist, list removal guard, owner/member roles, add-by-email, tests, and automatic migration at start."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "The 'hard-coded credential' is the seed password Passw0rd! that TASK.md prescribes for the three seeded users; it is only used in Development seeding of an empty database and never for authentication of real accounts."
+    }
+  ]
+}

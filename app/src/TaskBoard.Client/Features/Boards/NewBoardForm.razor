@@ -1,0 +1,80 @@
+@* The overview's way to create a board: a button that opens a one-field form. *@
+@using TaskBoard.Rules
+@inject HttpClient Http
+
+<div class="new-board">
+    @if (!_open)
+    {
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="Open" data-testid="board-create">New board</FluentButton>
+    }
+    else
+    {
+        <form @onsubmit="CreateAsync" @onsubmit:preventDefault novalidate>
+            @if (_error is not null)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@_error</FluentMessageBar>
+            }
+            <FluentTextInput @bind-Value="_name" Label="Board name" Immediate="true" Autofocus="true" data-testid="board-name-input" />
+            <div class="actions">
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy" data-testid="board-create-submit">
+                    Create board
+                </FluentButton>
+                <FluentButton OnClick="Close">Cancel</FluentButton>
+            </div>
+        </form>
+    }
+</div>
+
+@code {
+    private bool _open;
+    private bool _busy;
+    private string _name = "";
+    private string? _error;
+
+    [Parameter, EditorRequired] public EventCallback Created { get; set; }
+
+    private void Open() => _open = true;
+
+    private void Close()
+    {
+        _open = false;
+        _name = "";
+        _error = null;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (!NameRules.IsValid(_name))
+        {
+            _error = "Give the board a name.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync(ApiRoutes.Boards, new CreateBoardRequest(_name));
+            if (response.IsSuccessStatusCode)
+            {
+                Close();
+                await Created.InvokeAsync();
+            }
+            else
+            {
+                _error = "The board could not be created. Try again.";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            _error = "The board could not be created. Try again.";
+        }
+
+        _busy = false;
+    }
+}

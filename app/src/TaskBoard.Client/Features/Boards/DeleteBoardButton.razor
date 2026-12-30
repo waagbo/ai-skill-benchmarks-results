@@ -1,0 +1,46 @@
+@* The owner's way to delete the board. The server refuses everyone else, with or without this button. *@
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject IDialogService Dialogs
+
+<AuthorizeView>
+    @if (State.IsOwnedBy(context.User))
+    {
+        <FluentButton OnClick="DeleteAsync">Delete board</FluentButton>
+    }
+</AuthorizeView>
+
+@code {
+    [CascadingParameter] public BoardState State { get; set; } = default!;
+
+    private async Task DeleteAsync()
+    {
+        var board = State.Board;
+        // The dialog renders its message as HTML, so the name must not be read as markup.
+        var answer = await Dialogs.ShowConfirmationAsync(
+            $"Delete “{WebUtility.HtmlEncode(board.Name)}”? It disappears for all its members and cannot be restored here.",
+            "Delete board",
+            "Delete",
+            "Cancel");
+        if (answer.Cancelled)
+        {
+            return;
+        }
+
+        try
+        {
+            using var response = await Http.DeleteAsync(ApiRoutes.BoardById(board.Id));
+            if (response.IsSuccessStatusCode)
+            {
+                Navigation.NavigateTo("/");
+                return;
+            }
+        }
+        catch (HttpRequestException)
+        {
+        }
+
+        await Dialogs.ShowErrorAsync("The board could not be deleted.");
+        await State.ReloadAsync();
+    }
+}
