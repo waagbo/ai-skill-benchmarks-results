@@ -1,0 +1,80 @@
+@* Chooses the labels of a card, and creates and renames the labels of the board. *@
+@inject ApiClient Api
+
+<div class="picker">
+    @foreach (var label in Labels)
+    {
+        <div class="row" @key="label.Id">
+            <span class="check"><FluentCheckbox Value="Selected.Contains(label.Id)" ValueChanged="on => Toggle(label.Id, on)" AriaLabel="@label.Name" /></span>
+            <LabelChip Label="label" />
+            <span class="spacer"></span>
+            <FluentButton Appearance="ButtonAppearance.Transparent" IconOnly="true" IconStart="@(new Icons.Regular.Size16.Edit())"
+                          aria-label="@($"Rename label {label.Name}")" OnClick="() => Edit(label)" />
+        </div>
+    }
+    @if (_editing)
+    {
+        <div class="stack label-editor">
+            <FluentTextInput @bind-Value="_name" Immediate="true" ImmediateDelay="0" Label="Label name" MaxLength="@Limits.LabelName"
+                             Autofocus="true" Width="100%" />
+            <FluentSelect TOption="LabelColour" TValue="LabelColour" Label="Colour" Items="Enum.GetValues<LabelColour>()" @bind-Value="_colour"
+                          OptionValue="@(c => c)" OptionText="@(c => c.ToString())" Width="100%" />
+            @if (_error is not null)
+            {
+                <p class="error" role="alert">@_error</p>
+            }
+            <div class="row">
+                <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SaveAsync">Save label</FluentButton>
+                <FluentButton OnClick="() => _editing = false">Cancel</FluentButton>
+            </div>
+        </div>
+    }
+    else
+    {
+        <FluentButton Appearance="ButtonAppearance.Transparent" Class="add-link" OnClick="() => Edit(null)">Create a new label</FluentButton>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid BoardId { get; set; }
+    [Parameter] public List<LabelDto> Labels { get; set; } = [];
+    [Parameter] public HashSet<Guid> Selected { get; set; } = [];
+    [Parameter] public EventCallback<List<LabelDto>> LabelsChanged { get; set; }
+    [Parameter] public EventCallback SelectionChanged { get; set; }
+
+    private bool _editing;
+    private Guid? _id;
+    private string? _name;
+    private LabelColour _colour;
+    private string? _error;
+
+    private async Task Toggle(Guid id, bool on)
+    {
+        if (on) Selected.Add(id);
+        else Selected.Remove(id);
+        // Lets the dialog redraw its chips.
+        await LabelsChanged.InvokeAsync(Labels);
+    }
+
+    private void Edit(LabelDto? label)
+    {
+        (_editing, _id, _name, _colour, _error) = (true, label?.Id, label?.Name, label?.Colour ?? LabelColour.Purple, null);
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            var request = new LabelRequest(_name ?? "", _colour);
+            var board = _id is { } id
+                ? await Api.PutAsync<BoardDto>($"api/boards/{BoardId}/labels/{id}", request)
+                : await Api.PostAsync<BoardDto>($"api/boards/{BoardId}/labels", request);
+            // A new label is meant for the card at hand.
+            if (_id is null) Selected.Add(board.Labels.First(l => l.Name == _name!.Trim()).Id);
+            Labels = board.Labels;
+            _editing = false;
+            await LabelsChanged.InvokeAsync(Labels);
+        }
+        catch (ApiException e) { _error = e.Message; }
+    }
+}

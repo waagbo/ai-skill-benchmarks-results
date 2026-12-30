@@ -1,0 +1,58 @@
+@inject ApiClient Api
+
+<FluentDialogBody>
+    <ChildContent>
+        @if (_cards is null)
+        {
+            <FluentSpinner />
+        }
+        else if (_cards.Count == 0)
+        {
+            <p>No cards are archived.</p>
+        }
+        else
+        {
+            <ul class="members">
+                @foreach (var card in _cards)
+                {
+                    <li @key="card.Id">
+                        <span class="member-name">@card.Title<small>From @card.ListName · archived @card.ArchivedAt.ToLocalTime().ToString("d MMM yyyy")</small></span>
+                        <span class="spacer"></span>
+                        <FluentButton aria-label="@($"Restore {card.Title}")" OnClick="() => RestoreAsync(card)">Restore</FluentButton>
+                    </li>
+                }
+            </ul>
+        }
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="() => Dialog.CloseAsync()">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    [CascadingParameter] public IDialogInstance Dialog { get; set; } = null!;
+    [Parameter] public Guid BoardId { get; set; }
+
+    private List<ArchivedCardDto>? _cards;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try { _cards = await Api.GetAsync<List<ArchivedCardDto>>($"api/boards/{BoardId}/archived-cards"); }
+        catch (ApiException e) { _cards = []; _error = e.Message; }
+    }
+
+    private async Task RestoreAsync(ArchivedCardDto card)
+    {
+        _error = null;
+        try { await Api.PostAsync<BoardDto>($"api/boards/{BoardId}/cards/{card.Id}/restore"); }
+        catch (ApiException e) { _error = e.Message; return; }
+        await LoadAsync();
+    }
+}

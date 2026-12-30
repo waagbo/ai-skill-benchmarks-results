@@ -1,0 +1,53 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject ApiClient Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<main class="sign-in">
+    <h1>Task board</h1>
+    <form @onsubmit="SignInAsync" @onsubmit:preventDefault>
+        <FluentTextInput @bind-Value="_email" Immediate="true" ImmediateDelay="0" Label="Email" TextInputType="TextInputType.Email"
+                         AutoComplete="username" Autofocus="true" Width="100%" data-testid="login-email" />
+        <FluentTextInput @bind-Value="_password" Immediate="true" ImmediateDelay="0" Label="Password" TextInputType="TextInputType.Password"
+                         AutoComplete="current-password" Width="100%" data-testid="login-password" />
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy" data-testid="login-submit">Sign in</FluentButton>
+    </form>
+</main>
+
+@code {
+    private string? _email;
+    private string? _password;
+    private string? _error;
+    private bool _busy;
+
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
+    private async Task SignInAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            Session.Set(await Api.PostAsync<UserDto>("api/auth/login", new LoginRequest(_email ?? "", _password ?? "")));
+            // Only paths within this application.
+            var target = ReturnUrl is { } url && url.StartsWith("boards/") ? url : "";
+            Navigation.NavigateTo(target, replace: true);
+        }
+        catch (ApiException e)
+        {
+            _error = e.Status == System.Net.HttpStatusCode.Unauthorized ? "Wrong email or password." : e.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

@@ -1,0 +1,45 @@
+@* What a card shows on the board. *@
+@if (Labels.Count > 0)
+{
+    <span class="labels">
+        @foreach (var label in Labels)
+        {
+            <LabelChip Label="label" />
+        }
+    </span>
+}
+<span class="card-title">@Card.Title</span>
+@if (Card.DueDate is not null || Card.Checklist.Count > 0 || Card.AssigneeIds.Count > 0)
+{
+    <span class="card-meta">
+        @if (Card.DueDate is { } due)
+        {
+            var overdue = DueDates.IsOverdue(due);
+            <span class="meta due @(overdue ? "overdue" : null)">
+                <FluentIcon Value="@(new Icons.Regular.Size16.CalendarLtr())" Color="Color.Custom" CustomColor="currentColor" />
+                <span class="sr-only">Due </span>@DueDates.Format(due)@(overdue ? " overdue" : "")
+            </span>
+        }
+        @if (Card.Checklist.Count > 0)
+        {
+            var done = Card.Checklist.Count(i => i.Done);
+            <span class="meta @(done == Card.Checklist.Count ? "complete" : null)">
+                <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+                <span class="sr-only">Checklist </span>@done of @Card.Checklist.Count
+            </span>
+        }
+        <span class="avatars assignees">
+            @foreach (var member in Board.Members.Where(m => Card.AssigneeIds.Contains(m.UserId)))
+            {
+                <PersonAvatar Name="@member.Name" />
+            }
+        </span>
+    </span>
+}
+
+@code {
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+
+    private List<LabelDto> Labels => [.. Card.LabelIds.Select(id => Board.Labels.First(l => l.Id == id))];
+}

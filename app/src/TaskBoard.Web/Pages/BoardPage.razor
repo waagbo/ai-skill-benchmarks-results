@@ -1,0 +1,163 @@
+@page "/boards/{BoardId:guid}"
+@implements IAsyncDisposable
+@inject ApiClient Api
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>@(_board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (_board is null)
+{
+    <main class="page">
+        @if (_error is null)
+        {
+            <FluentSpinner />
+        }
+        else
+        {
+            <p class="error" role="alert">@_error</p>
+            <FluentLink Href="">Go to your boards</FluentLink>
+        }
+    </main>
+}
+else
+{
+    <div class="board-bar">
+        <h1 data-testid="board-title">@_board.Name</h1>
+        <span class="avatars">
+            @foreach (var member in _board.Members)
+            {
+                <PersonAvatar Name="@member.Name" />
+            }
+        </span>
+        <FluentButton IconStart="@(new Icons.Regular.Size20.Person())" OnClick="ShowMembersAsync">Members</FluentButton>
+        <FluentButton IconStart="@(new Icons.Regular.Size20.Archive())" OnClick="ShowArchiveAsync">Archived cards</FluentButton>
+        <span class="spacer"></span>
+        <div class="label-filter" role="group" aria-label="Filter by label">
+            @foreach (var label in _board.Labels)
+            {
+                var pressed = _labelFilter.Contains(label.Id);
+                <FluentButton @key="label.Id" Class="@($"label-toggle label-{label.Colour.ToString().ToLowerInvariant()} {(pressed ? "pressed" : "")}")"
+                              aria-pressed="@(pressed ? "true" : "false")" OnClick="() => ToggleLabel(label.Id)">
+                    @if (pressed)
+                    {
+                        <span aria-hidden="true">✓&nbsp;</span>
+                    }
+                    @label.Name
+                </FluentButton>
+            }
+        </div>
+        <FluentTextInput @bind-Value="_textFilter" Immediate="true" ImmediateDelay="100" Placeholder="Filter cards" AriaLabel="Filter cards"
+                         Class="filter-text" data-testid="filter-text">
+            <StartTemplate><FluentIcon Value="@(new Icons.Regular.Size20.Search())" /></StartTemplate>
+        </FluentTextInput>
+    </div>
+
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>
+    }
+    <p class="sr-only" role="status">@_announcement</p>
+
+    <main class="lists" id="lists">
+        <FluentDragContainer TItem="DragItem" OnDropEnd="DropAsync">
+            @foreach (var (list, index) in _board.Lists.Select((l, i) => (l, i)))
+            {
+                var visible = Visible(list);
+                <section @key="list.Id" class="list" data-testid="list" data-list-name="@list.Name" aria-label="@list.Name">
+                    <FluentDropZone TItem="DragItem" Item="@(new DragItem(list.Id, null))" Droppable="true">
+                        <div class="list-body">
+                            @* Keyed by position too: a menu stops opening once its elements have been moved. *@
+                            <div class="list-header" @key="(list.Id, index)">
+                                @if (_renaming == list.Id)
+                                {
+                                    <form class="stack" @onsubmit="() => RenameListAsync(list)" @onsubmit:preventDefault>
+                                        <FluentTextInput @bind-Value="_renameText" Immediate="true" ImmediateDelay="0" AriaLabel="List name"
+                                                         MaxLength="@Limits.Name" Autofocus="true" Width="100%" />
+                                        <div class="row">
+                                            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Save name</FluentButton>
+                                            <FluentButton OnClick="() => _renaming = null">Cancel</FluentButton>
+                                        </div>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <h2>@list.Name</h2>
+                                    <span class="count" title="Cards shown">@visible.Count</span>
+                                    <span class="spacer"></span>
+                                    <FluentButton Id="@($"list-menu-{list.Id}")" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                                                  IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" aria-label="@($"Actions for {list.Name}")" />
+                                    <FluentMenu Trigger="@($"list-menu-{list.Id}")">
+                                        <FluentMenuList>
+                                            <FluentMenuItem OnClick="() => StartRename(list)">Rename</FluentMenuItem>
+                                            <FluentMenuItem Disabled="index == 0" OnClick="() => MoveListAsync(list, index - 1)">Move left</FluentMenuItem>
+                                            <FluentMenuItem Disabled="index == _board.Lists.Count - 1" OnClick="() => MoveListAsync(list, index + 1)">Move right</FluentMenuItem>
+                                        </FluentMenuList>
+                                    </FluentMenu>
+                                }
+                            </div>
+
+                            <div class="cards">
+                                @foreach (var card in visible)
+                                {
+                                    <FluentDropZone @key="card.Id" TItem="DragItem" Item="@(new DragItem(list.Id, card.Id))" Draggable="true"
+                                                    Droppable="true" StopPropagation="true">
+                                        @* The library has no component for a clickable tile, so this is a plain element with button semantics. *@
+                                        <div class="card" id="@($"card-{card.Id}")" role="button" tabindex="0" data-testid="card" data-card-title="@card.Title"
+                                             aria-describedby="card-keys" @onclick="() => OpenCardAsync(list, card)" @onkeydown="e => CardKeyAsync(e, list, card)">
+                                            <CardFace Card="card" Board="_board" />
+                                        </div>
+                                    </FluentDropZone>
+                                }
+                            </div>
+
+                            @if (_addingCardTo == list.Id)
+                            {
+                                <form class="stack" @onsubmit="() => AddCardAsync(list)" @onsubmit:preventDefault>
+                                    <FluentTextInput @bind-Value="_newCardTitle" @key="_cardFormVersion" Immediate="true" ImmediateDelay="0"
+                                                     Placeholder="Card title" AriaLabel="Card title" MaxLength="@Limits.CardTitle"
+                                                     Autofocus="true" Width="100%" data-testid="card-title-input" />
+                                    <div class="row">
+                                        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="card-add-submit">Add card</FluentButton>
+                                        <FluentButton OnClick="() => _addingCardTo = null">Cancel</FluentButton>
+                                    </div>
+                                </form>
+                            }
+                            else
+                            {
+                                <FluentButton Appearance="ButtonAppearance.Transparent" Class="add-card" IconStart="@(new Icons.Regular.Size20.Add())"
+                                              data-testid="card-add" OnClick="() => StartAddCard(list)">Add a card</FluentButton>
+                            }
+                        </div>
+                    </FluentDropZone>
+                </section>
+            }
+        </FluentDragContainer>
+
+        @if (_addingList)
+        {
+            <form class="list stack new-list" @onsubmit="AddListAsync" @onsubmit:preventDefault>
+                <FluentTextInput @bind-Value="_newListName" Immediate="true" ImmediateDelay="0" Placeholder="List name" AriaLabel="List name"
+                                 MaxLength="@Limits.Name" Autofocus="true" Width="100%" data-testid="list-name-input" />
+                <div class="row">
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="list-add-submit">Add list</FluentButton>
+                    <FluentButton OnClick="() => _addingList = false">Cancel</FluentButton>
+                </div>
+            </form>
+        }
+        else
+        {
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="add-list" IconStart="@(new Icons.Regular.Size20.Add())"
+                          data-testid="list-add" OnClick="() => _addingList = true">Add a list</FluentButton>
+        }
+    </main>
+    <p id="card-keys" class="sr-only">Press Enter to open. Press Alt and an arrow key to move the card.</p>
+
+    @if (_board.IsOwner)
+    {
+        <footer class="board-footer">
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="danger" OnClick="DeleteBoardAsync">Delete board</FluentButton>
+        </footer>
+    }
+}

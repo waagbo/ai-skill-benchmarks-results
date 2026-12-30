@@ -1,0 +1,66 @@
+@inject ApiClient Api
+
+<FluentDialogBody>
+    <ChildContent>
+        <ul class="members">
+            @foreach (var member in _board.Members)
+            {
+                <li @key="member.UserId">
+                    <PersonAvatar Name="@member.Name" />
+                    <span class="member-name">@member.Name<small>@member.Email · @(member.IsOwner ? "Owner" : "Member")</small></span>
+                    <span class="spacer"></span>
+                    @if (_board.IsOwner && !member.IsOwner)
+                    {
+                        <FluentButton aria-label="@($"Remove {member.Name}")" OnClick="() => RemoveAsync(member)">Remove</FluentButton>
+                    }
+                </li>
+            }
+        </ul>
+        @if (_board.IsOwner)
+        {
+            <form class="stack" @onsubmit="AddAsync" @onsubmit:preventDefault>
+                <FluentTextInput @bind-Value="_email" Immediate="true" ImmediateDelay="0" Label="Add a member by email" TextInputType="TextInputType.Email" Width="100%" />
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Add member</FluentButton>
+            </form>
+        }
+        else
+        {
+            <p>Only the owner can add or remove members.</p>
+        }
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="() => Dialog.CloseAsync()">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    [CascadingParameter] public IDialogInstance Dialog { get; set; } = null!;
+    [Parameter] public BoardDto Board { get; set; } = null!;
+
+    private BoardDto _board = null!;
+    private string? _email;
+    private string? _error;
+
+    protected override void OnInitialized() => _board = Board;
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_email)) return;
+        if (await ChangeAsync(() => Api.PostAsync<BoardDto>($"api/boards/{_board.Id}/members", new AddMemberRequest(_email))))
+            _email = null;
+    }
+
+    private Task RemoveAsync(MemberDto member) =>
+        ChangeAsync(() => Api.DeleteAsync<BoardDto>($"api/boards/{_board.Id}/members/{member.UserId}"));
+
+    private async Task<bool> ChangeAsync(Func<Task<BoardDto>> change)
+    {
+        _error = null;
+        try { _board = await change(); return true; }
+        catch (ApiException e) { _error = e.Message; return false; }
+    }
+}

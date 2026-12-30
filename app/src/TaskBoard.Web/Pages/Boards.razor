@@ -1,0 +1,79 @@
+@page "/"
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Your boards · Task board</PageTitle>
+
+<main class="page">
+    <h1>Your boards</h1>
+    @if (_error is not null)
+    {
+        <p class="error" role="alert">@_error</p>
+    }
+    @if (_boards is null)
+    {
+        <FluentSpinner />
+    }
+    else
+    {
+        <div class="tiles">
+            @foreach (var board in _boards)
+            {
+                <FluentAnchorButton @key="board.Id" Href="@($"boards/{board.Id}")" Class="tile" data-testid="board-tile">
+                    <span class="tile-content">
+                    <span class="tile-name">@board.Name</span>
+                    <span class="avatars">
+                        @foreach (var member in board.Members)
+                        {
+                            <PersonAvatar Name="@member.Name" />
+                        }
+                    </span>
+                    </span>
+                </FluentAnchorButton>
+            }
+            @if (_adding)
+            {
+                <form class="tile new-board" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+                    <FluentTextInput @bind-Value="_name" Immediate="true" ImmediateDelay="0" Label="Board name" MaxLength="@Limits.Name"
+                                     Autofocus="true" Width="100%" data-testid="board-name-input" />
+                    <div class="row">
+                        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="board-create-submit">Create board</FluentButton>
+                        <FluentButton OnClick="() => _adding = false">Cancel</FluentButton>
+                    </div>
+                </form>
+            }
+            else
+            {
+                <FluentButton Class="tile add-tile" IconStart="@(new Icons.Regular.Size20.Add())" data-testid="board-create"
+                              OnClick="() => _adding = true">Create a board</FluentButton>
+            }
+        </div>
+    }
+</main>
+
+@code {
+    private List<BoardSummaryDto>? _boards;
+    private bool _adding;
+    private bool _busy;
+    private string? _name;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _boards = await Api.GetAsync<List<BoardSummaryDto>>("api/boards"); }
+        catch (ApiException e) { _boards = []; _error = e.Message; }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_busy || string.IsNullOrWhiteSpace(_name)) return;
+        _busy = true;
+        try
+        {
+            var board = await Api.PostAsync<BoardDto>("api/boards", new NameRequest(_name));
+            Navigation.NavigateTo($"boards/{board.Id}");
+        }
+        catch (ApiException e) { _error = e.Message; }
+        finally { _busy = false; }
+    }
+}
