@@ -1,0 +1,136 @@
+@page "/boards/{BoardId:guid}"
+@attribute [Authorize]
+@inject ApiClient Api
+@inject IDialogService Dialogs
+
+<PageTitle>@(_board?.Name ?? "Board") – Task board</PageTitle>
+
+@if (_missing)
+{
+    <div class="page">
+        <h1>Board not found</h1>
+        <p>It does not exist, or you are not a member.</p>
+        <FluentLink Href="">Back to your boards</FluentLink>
+    </div>
+}
+else if (_board is null)
+{
+    <div class="page-loading">
+        @if (_error is null)
+        {
+            <FluentSpinner />
+        }
+        else
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+        }
+    </div>
+}
+else
+{
+    <div class="board-bar">
+        <h1 data-testid="board-title">@_board.Name</h1>
+        <div class="avatars">
+            @foreach (var member in _board.Members)
+            {
+                <Avatar @key="member.Id" Name="@member.Name" />
+            }
+        </div>
+        <FluentButton IconStart="@(new Icons.Regular.Size20.Person())" OnClick="OpenMembersAsync">Members</FluentButton>
+        <div class="filters">
+            <div class="label-filters" role="group" aria-label="Filter by label">
+                @foreach (var label in _board.Labels)
+                {
+                    var selected = _labelFilter.Contains(label.Id);
+                    <FluentButton @key="label.Id" Class="@($"chip-button label-{label.Color}{(selected ? " selected" : "")}")"
+                                  IconStart="@(selected ? new Icons.Regular.Size16.Checkmark() : null)"
+                                  aria-pressed="@(selected ? "true" : "false")"
+                                  OnClick="() => ToggleLabel(label.Id)">@label.Name</FluentButton>
+                }
+            </div>
+            <FluentTextInput @bind-Value="_textFilter" Immediate="true" ImmediateDelay="100" Placeholder="Filter cards"
+                             AriaLabel="Filter cards" Class="filter-text" data-testid="filter-text">
+                <StartTemplate>
+                    <FluentIcon Value="@(new Icons.Regular.Size20.Search())" />
+                </StartTemplate>
+            </FluentTextInput>
+        </div>
+    </div>
+
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+    }
+
+    <FluentDragContainer TItem="DropTarget" OnDropEnd="DropAsync">
+        <div class="lists">
+            @foreach (var (list, index) in _board.Lists.Select((l, i) => (l, i)))
+            {
+                var visible = list.Cards.Where(Matches).ToList();
+                @* The position is part of the key on purpose. Moving an element in the page detaches the menus
+                   inside it from their buttons, so whatever changes place is created anew instead. *@
+                <section @key="(list.Id, index)" class="list" data-testid="list" data-list-name="@list.Name" aria-label="@list.Name">
+                    <FluentDropZone TItem="DropTarget" Item="@(new DropTarget(list.Id, null))" Draggable="false" Droppable="true" Class="list-zone">
+                        <div class="list-head">
+                            @if (_renaming == list.Id)
+                            {
+                                <form class="rename" @onsubmit="() => RenameAsync(list)" @onkeydown="CancelRename">
+                                    <FluentTextInput @bind-Value="_newName" Immediate="true" ImmediateDelay="0" AriaLabel="List name"
+                                                     MaxLength="Limits.Name" Autofocus="true" Width="100%" />
+                                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Save</FluentButton>
+                                    <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" Title="Cancel renaming"
+                                                  IconStart="@(new Icons.Regular.Size16.Dismiss())" OnClick="() => _renaming = null" />
+                                </form>
+                            }
+                            else
+                            {
+                                <h2>@list.Name <span class="count">@visible.Count</span></h2>
+                                <FluentButton Id="@($"list-menu-{list.Id:N}-{index}")" Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                                              Title="@($"Actions for list {list.Name}")" IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" />
+                                <FluentMenu Trigger="@($"list-menu-{list.Id:N}-{index}")">
+                                    <FluentMenuList>
+                                        <FluentMenuItem OnClick="() => StartRename(list)">Rename</FluentMenuItem>
+                                        <FluentMenuItem Disabled="index == 0" OnClick="() => MoveListAsync(list, index - 1)">Move left</FluentMenuItem>
+                                        <FluentMenuItem Disabled="index == _board.Lists.Count - 1" OnClick="() => MoveListAsync(list, index + 1)">Move right</FluentMenuItem>
+                                    </FluentMenuList>
+                                </FluentMenu>
+                            }
+                        </div>
+
+                        @foreach (var (card, position) in visible.Select((c, i) => (c, i)))
+                        {
+                            <FluentDropZone @key="(card.Id, position)" TItem="DropTarget" Item="@(new DropTarget(list.Id, card.Id))"
+                                            Draggable="true" Droppable="true" StopPropagation="true" Class="card-zone">
+                                <CardTile Card="card" Board="_board" OnOpen="() => OpenCardAsync(card.Id)" />
+                                <FluentButton @ref="_cardMenus[card.Id]" Id="@($"card-menu-{card.Id:N}-{position}")" Class="card-menu" Appearance="ButtonAppearance.Subtle"
+                                              Size="ButtonSize.Small" IconOnly="true" Title="@($"Move {card.Title}")"
+                                              IconStart="@(new Icons.Regular.Size16.ArrowSwap())" />
+                                <FluentMenu Trigger="@($"card-menu-{card.Id:N}-{position}")">
+                                    <FluentMenuList>
+                                        <FluentMenuItem Disabled="position == 0"
+                                                        OnClick="() => MoveFromMenuAsync(card.Id, list.Id, visible[position - 1].Id)">Move up</FluentMenuItem>
+                                        <FluentMenuItem Disabled="position == visible.Count - 1"
+                                                        OnClick="() => MoveFromMenuAsync(card.Id, list.Id, CardAfter(list, visible[position + 1].Id))">Move down</FluentMenuItem>
+                                        @foreach (var other in _board.Lists.Where(l => l.Id != list.Id))
+                                        {
+                                            <FluentMenuItem @key="other.Id" OnClick="() => MoveFromMenuAsync(card.Id, other.Id, null)">Move to @other.Name</FluentMenuItem>
+                                        }
+                                    </FluentMenuList>
+                                </FluentMenu>
+                            </FluentDropZone>
+                        }
+
+                        <InlineAdd OpenText="Add a card" SubmitText="Add card" Placeholder="Card title" MaxLength="Limits.CardTitle"
+                                   ButtonClass="add-card" OpenTestId="card-add" InputTestId="card-title-input" SubmitTestId="card-add-submit"
+                                   OnAdd="title => AddCardAsync(list.Id, title)" />
+                    </FluentDropZone>
+                </section>
+            }
+            <div class="new-list">
+                <InlineAdd OpenText="Add a list" SubmitText="Add list" Placeholder="List name" ButtonClass="add-list"
+                           OpenTestId="list-add" InputTestId="list-name-input" SubmitTestId="list-add-submit"
+                           OnAdd="AddListAsync" />
+            </div>
+        </div>
+    </FluentDragContainer>
+}

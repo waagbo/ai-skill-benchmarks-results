@@ -1,0 +1,49 @@
+<div class="card" data-testid="card" data-card-title="@Card.Title" @onclick="OnOpen">
+    @if (Card.LabelIds.Count > 0)
+    {
+        <div class="chips">
+            @foreach (var id in Card.LabelIds)
+            {
+                @if (Board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+                {
+                    <LabelChip Label="label" />
+                }
+            }
+        </div>
+    }
+    @* The click reaches the card around it; the button makes opening possible with the keyboard. *@
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="card-title">@Card.Title</FluentButton>
+    @if (Card.DueDate is not null || Card.Checklist.Count > 0 || Card.AssigneeIds.Count > 0)
+    {
+        <div class="card-meta">
+            @if (Card.DueDate is { } due)
+            {
+                var overdue = Display.IsOverdue(due);
+                <span class="due @(overdue ? "overdue" : "")">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.CalendarLtr())" Color="Color.Custom" CustomColor="currentColor" />
+                    <span class="sr-only">Due </span>@Display.ShortDate(due)@(overdue ? " overdue" : "")
+                </span>
+            }
+            @if (Card.Checklist.Count > 0)
+            {
+                var done = Card.Checklist.Count(i => i.Done);
+                <span class="progress @(done == Card.Checklist.Count ? "complete" : "")">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+                    <span class="sr-only">Checklist </span>@done of @Card.Checklist.Count
+                </span>
+            }
+            <span class="avatars">
+                @foreach (var member in Board.Members.Where(m => Card.AssigneeIds.Contains(m.Id)))
+                {
+                    <Avatar @key="member.Id" Name="@member.Name" Class="small" />
+                }
+            </span>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = default!;
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = default!;
+    [Parameter] public EventCallback OnOpen { get; set; }
+}

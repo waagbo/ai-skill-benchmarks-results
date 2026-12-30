@@ -1,0 +1,61 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject SessionProvider Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in – Task board</PageTitle>
+
+<div class="login">
+    <h1>Sign in</h1>
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+    }
+    <form @onsubmit="SignInAsync">
+        <FluentTextInput @bind-Value="_email" Immediate="true" ImmediateDelay="0" Label="Email" TextInputType="TextInputType.Email"
+                         AutoComplete="username" Width="100%" data-testid="login-email" />
+        <FluentTextInput @bind-Value="_password" Immediate="true" ImmediateDelay="0" Label="Password" TextInputType="TextInputType.Password"
+                         AutoComplete="current-password" Width="100%" data-testid="login-password" />
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy" data-testid="login-submit">Sign in</FluentButton>
+    </form>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
+    private string? _email;
+    private string? _password;
+    private string? _error;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await Session.GetAuthenticationStateAsync();
+        if (state.User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo("", replace: true);
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        (_busy, _error) = (true, null);
+        try
+        {
+            await Session.SignInAsync(_email?.Trim() ?? "", _password ?? "");
+            // Only paths within this application are followed.
+            var local = ReturnUrl is { Length: > 0 } url && !url.StartsWith('/') && !url.Contains(':') && !url.Contains('\\');
+            Navigation.NavigateTo(local ? ReturnUrl! : "", replace: true);
+        }
+        catch (ApiException e)
+        {
+            _error = e.Status == System.Net.HttpStatusCode.Unauthorized
+                ? "The email or password is wrong. After many attempts, wait a minute."
+                : e.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

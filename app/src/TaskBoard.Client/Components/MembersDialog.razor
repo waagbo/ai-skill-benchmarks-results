@@ -1,0 +1,108 @@
+@inherits FluentDialogInstance
+@inject ApiClient Api
+
+<FluentDialogBody>
+    <div class="members-dialog">
+        <h2>Members</h2>
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+        }
+        @if (_board is null)
+        {
+            @if (_error is null)
+            {
+                <FluentSpinner />
+            }
+        }
+        else
+        {
+            <ul>
+                @foreach (var member in _board.Members)
+                {
+                    <li @key="member.Id">
+                        <Avatar Name="@member.Name" />
+                        <span class="who"><strong>@member.Name</strong><span>@member.Email</span></span>
+                        @if (_board.IsOwner && member.Id != Session.User?.Id)
+                        {
+                            <FluentButton Appearance="ButtonAppearance.Subtle" Title="@($"Remove {member.Name}")"
+                                          OnClick="() => RemoveAsync(member)">Remove</FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (_board.IsOwner)
+            {
+                <form class="add-member" @onsubmit="AddAsync">
+                    <FluentTextInput @bind-Value="_email" Immediate="true" ImmediateDelay="0" Label="Add by email" TextInputType="TextInputType.Email" Width="100%" />
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Add</FluentButton>
+                </form>
+            }
+            else
+            {
+                <p>Only the owner of the board can add or remove members.</p>
+            }
+        }
+        <div class="dialog-actions">
+            <span class="spacer"></span>
+            <FluentButton OnClick="CloseDialogAsync">Close</FluentButton>
+        </div>
+    </div>
+</FluentDialogBody>
+
+@code {
+    [Parameter] public Guid BoardId { get; set; }
+    [Inject] private SessionProvider Session { get; set; } = default!;
+
+    private BoardDto? _board;
+    private string? _email;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override void OnInitializeDialog(DialogOptionsHeader header, DialogOptionsFooter footer)
+    {
+    }
+
+    protected override Task OnActionClickedAsync(bool primary) => CloseDialogAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _board = await Api.GetAsync<BoardDto>($"api/boards/{BoardId}");
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_email) && await ChangeAsync(() => Api.PostAsync($"api/boards/{BoardId}/members", new AddMemberRequest(_email))))
+        {
+            _email = "";
+        }
+    }
+
+    private Task RemoveAsync(UserDto member) => ChangeAsync(() => Api.DeleteAsync($"api/boards/{BoardId}/members/{member.Id}"));
+
+    private async Task<bool> ChangeAsync(Func<Task> change)
+    {
+        _error = null;
+        try
+        {
+            await change();
+            await LoadAsync();
+            return true;
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+            return false;
+        }
+    }
+
+    private Task CloseDialogAsync() => DialogInstance.CloseAsync();
+}

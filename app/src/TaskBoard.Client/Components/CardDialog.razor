@@ -1,0 +1,123 @@
+@inherits FluentDialogInstance
+@inject ApiClient Api
+
+<FluentDialogBody>
+    <div class="card-dialog" data-testid="card-dialog">
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+        }
+        @if (_card is null)
+        {
+            @if (_error is null)
+            {
+                <FluentSpinner />
+            }
+            else
+            {
+                <FluentButton OnClick="CancelDialogAsync">Close</FluentButton>
+            }
+        }
+        else
+        {
+            <div class="dialog-columns">
+                <div class="dialog-main">
+                    <FluentTextInput @bind-Value="_title" Immediate="true" ImmediateDelay="0" AriaLabel="Title" MaxLength="Limits.CardTitle"
+                                     Width="100%" data-testid="card-dialog-title" />
+                    <FluentTextArea @bind-Value="_description" Immediate="true" ImmediateDelay="0" Label="Description" MaxLength="Limits.Description"
+                                    Width="100%" Height="150px" Resize="TextAreaResize.Vertical" data-testid="card-dialog-description" />
+
+                    <div class="section-head">
+                        <h3>Checklist</h3>
+                        @if (_items.Count > 0)
+                        {
+                            <span>@_items.Count(i => i.Done) of @_items.Count</span>
+                        }
+                    </div>
+                    @if (_items.Count > 0)
+                    {
+                        <FluentProgressBar Min="0" Max="@_items.Count" Value="@_items.Count(i => i.Done)" aria-label="Checklist progress" />
+                    }
+                    <ul class="checklist">
+                        @foreach (var item in _items)
+                        {
+                            <li @key="item">
+                                <FluentCheckbox @bind-Value="item.Done" AriaLabel="@item.Text" />
+                                @if (item.Editing)
+                                {
+                                    <FluentTextInput @bind-Value="item.Text" Immediate="true" ImmediateDelay="0" AriaLabel="Item text"
+                                                     MaxLength="Limits.ChecklistText" Autofocus="true" Class="item-text"
+                                                     @onkeydown="e => EndEditOnEnter(e, item)" />
+                                }
+                                else
+                                {
+                                    <span class="item-text @(item.Done ? "done" : "")">@item.Text</span>
+                                    <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" IconOnly="true" Class="item-action"
+                                                  Title="@($"Edit item {item.Text}")" IconStart="@(new Icons.Regular.Size16.Edit())"
+                                                  OnClick="() => item.Editing = true" />
+                                }
+                                <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" IconOnly="true" Class="item-action"
+                                              Title="@($"Remove item {item.Text}")" IconStart="@(new Icons.Regular.Size16.Dismiss())"
+                                              OnClick="() => _items.Remove(item)" />
+                            </li>
+                        }
+                    </ul>
+                    <InlineAdd OpenText="Add an item" SubmitText="Add" Placeholder="Checklist item" ButtonClass="link-button"
+                               MaxLength="Limits.ChecklistText" OnAdd="AddItemAsync" />
+                </div>
+
+                <div class="dialog-side">
+                    <FluentSelect TOption="ListDto" TValue="ListDto" Items="Board.Lists" @bind-Value="_list" OptionText="@(l => l?.Name)" OptionValueToString="@(l => l?.Id.ToString())"
+                                  Label="List" Width="100%" data-testid="card-dialog-list" />
+
+                    <FluentDatePicker TValue="DateOnly?" @bind-Value="_due" Label="Due date" Width="100%" />
+
+                    <h3>Labels</h3>
+                    <div class="chips">
+                        @foreach (var label in Board.Labels.Where(l => _labels.Contains(l.Id)))
+                        {
+                            <LabelChip @key="label.Id" Label="label" />
+                        }
+                    </div>
+                    <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button" aria-expanded="@(_pickLabels ? "true" : "false")"
+                                  IconStart="@(new Icons.Regular.Size20.Add())" OnClick="() => _pickLabels = !_pickLabels">Add a label</FluentButton>
+                    @if (_pickLabels)
+                    {
+                        <div class="picker" role="group" aria-label="Labels">
+                            @foreach (var label in Board.Labels)
+                            {
+                                <FluentCheckbox @key="label.Id" Value="_labels.Contains(label.Id)" ValueChanged="on => Set(_labels, label.Id, on)"
+                                                Label="@label.Name" />
+                            }
+                        </div>
+                    }
+
+                    <h3>Assigned to</h3>
+                    @foreach (var member in Board.Members.Where(m => _assignees.Contains(m.Id)))
+                    {
+                        <div class="person" @key="member.Id"><Avatar Name="@member.Name" /> <span>@member.Name</span></div>
+                    }
+                    <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button" aria-expanded="@(_pickMembers ? "true" : "false")"
+                                  IconStart="@(new Icons.Regular.Size20.Add())" OnClick="() => _pickMembers = !_pickMembers">Assign a member</FluentButton>
+                    @if (_pickMembers)
+                    {
+                        <div class="picker" role="group" aria-label="Members">
+                            @foreach (var member in Board.Members)
+                            {
+                                <FluentCheckbox @key="member.Id" Value="_assignees.Contains(member.Id)" ValueChanged="on => Set(_assignees, member.Id, on)"
+                                                Label="@member.Name" />
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="dialog-actions">
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="danger" Disabled="_busy" data-testid="card-dialog-remove" OnClick="RemoveAsync">Remove card</FluentButton>
+                <span class="spacer"></span>
+                <FluentButton OnClick="CancelDialogAsync">Cancel</FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="card-dialog-save" OnClick="SaveAsync">Save</FluentButton>
+            </div>
+        }
+    </div>
+</FluentDialogBody>
