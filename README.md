@@ -8,8 +8,8 @@ One run of the test case [csharp-task-board](https://github.com/waagbo/ai-skill-
 
 | | |
 | --- | --- |
-| Quality | 92.6 of 100 |
-| Efficiency | 66.0 of 100 |
+| Quality | 94.1 of 100 |
+| Efficiency | 66.4 of 100 |
 | Checks passed | 18 of 18 |
 | Effort level | Extra |
 | Agent time | 90 minutes |
