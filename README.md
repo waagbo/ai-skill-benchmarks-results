@@ -12,30 +12,33 @@ The runs used more than one model. A model has the same number everywhere: `mode
 
 | Skill | Run | Model | Effort | Quality | Efficiency | Checks | Agent time | Cost |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Matt Pocock's skills 1.3.2 | [2026-12-28 21:38](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/matt-pocock/20261228-213845) | model-5 | Extra | 91.2 | 35.5 | 18 of 18 | 192 min | $25.60 |
-| Matt Pocock's skills 1.3.2 | [2026-12-29 17:16](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/matt-pocock/20261229-171653) | model-5 | Extra | 94.3 | 32.7 | 18 of 18 | 251 min | $30.38 |
-| Matt Pocock's skills 1.3.2 | [2026-12-29 21:29](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/matt-pocock/20261229-212927) | model-5 | Extra | 91.1 | 30.9 | 18 of 18 | 343 min | $28.16 |
-| Matt Pocock's skills 1.3.2 with retro | [2026-12-28 18:25](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/matt-pocock-retro/20261228-182518) | model-5 | Extra | 91.2 | 33.4 | 18 of 18 | 201 min | $26.54 |
+| Matt Pocock's skills 1.3.2 | [2026-12-28 21:38](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/matt-pocock/20261228-213845) | model-5 | Extra | 90.9 | 35.5 | 18 of 18 | 192 min | $25.60 |
+| Matt Pocock's skills 1.3.2 | [2026-12-29 17:16](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/matt-pocock/20261229-171653) | model-5 | Extra | 94.2 | 32.7 | 18 of 18 | 251 min | $30.38 |
+| Matt Pocock's skills 1.3.2 | [2026-12-29 21:29](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/matt-pocock/20261229-212927) | model-5 | Extra | 93.5 | 30.9 | 18 of 18 | 343 min | $28.16 |
+| Matt Pocock's skills 1.3.2 with retro | [2026-12-28 18:25](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/matt-pocock-retro/20261228-182518) | model-5 | Extra | 90.8 | 33.4 | 18 of 18 | 201 min | $26.54 |
 | No skill | [2026-12-28 13:37](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261228-133752) <sup>1</sup> | model-5 | High | 81.9 | 78.4 | 18 of 18 | 43 min | $4.02 |
-| No skill | [2026-12-28 15:19](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261228-151916) | model-5 | Extra | 89.3 | 71.4 | 18 of 18 | 76 min | $8.54 |
-| No skill | [2026-12-29 10:58](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261229-105853) | model-5 | Extra | 86.2 | 83.3 | 18 of 18 | 66 min | $10.10 |
-| No skill | [2026-12-29 12:04](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261229-120456) | model-5 | Extra | 91.5 | 66.0 | 18 of 18 | 90 min | $12.65 |
-| agent-skills 0.6.21 (Addy Osmani) | [2026-12-28 21:04](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/agent-skills/20261228-210455) | model-5 | Extra | 91.1 | 37.2 | 18 of 18 | 206 min | $15.10 |
-| agent-skills 0.6.21 (Addy Osmani) | [2026-12-29 17:17](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/agent-skills/20261229-171728) | model-5 | Extra | 89.2 | 32.3 | 18 of 18 | 193 min | $18.14 |
-| agent-skills 0.6.21 (Addy Osmani) | [2026-12-29 20:33](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/agent-skills/20261229-203327) | model-5 | Extra | 87.0 | 35.7 | 18 of 18 | 181 min | $18.85 |
-| nib 0.22.2, agentic flow | [2026-12-28 21:07](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-agentic/20261228-210746) | model-5 | Extra | 91.9 | 32.3 | 18 of 18 | 522 min | $49.80 |
-| nib 0.22.2, minimal | [2026-12-29 14:25](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261229-142556) | model-5 | Extra | 92.4 | 72.9 | 18 of 18 | 112 min | $10.78 |
-| nib 0.22.2, minimal | [2026-12-30 07:37](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-073708) | model-5 | Extra | 85.3 | 82.9 | 18 of 18 | 70 min | $9.71 |
-| nib 0.22.2, minimal | [2026-12-30 07:37](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-073709) | model-5 | Extra | 89.7 | 76.2 | 18 of 18 | 79 min | $11.19 |
-| nib 0.22.2, minimal | [2026-12-30 10:28](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-102848) | model-5 | Medium | 89.8 | 84.1 | 18 of 18 | 45 min | $3.68 |
-| nib 0.22.2, minimal | [2026-12-30 10:29](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-102945) | model-5 | Medium | 89.5 | 78.3 | 18 of 18 | 27 min | $3.29 |
-| nib 0.22.2, minimal | [2026-12-30 10:30](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-103054) | model-5 | Medium | 87.1 | 59.7 | 18 of 18 | 61 min | $3.87 |
-| nib 0.22.2, minimal | [2026-12-30 10:53](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-105342) | model-8 | High | 68.1 | 91.9 | 18 of 18 | 49 min | $0.98 |
-| nib 0.22.2, minimal | [2026-12-30 10:54](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-105404) | model-7 | High | 75.9 | 93.3 | 18 of 18 | 41 min | $2.10 |
+| No skill | [2026-12-28 15:19](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261228-151916) | model-5 | Extra | 90.2 | 71.4 | 18 of 18 | 76 min | $8.54 |
+| No skill | [2026-12-29 10:58](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261229-105853) | model-5 | Extra | 86.9 | 83.3 | 18 of 18 | 66 min | $10.10 |
+| No skill | [2026-12-29 12:04](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261229-120456) | model-5 | Extra | 92.6 | 66.0 | 18 of 18 | 90 min | $12.65 |
+| No skill | [2026-12-30 13:08](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261230-130812) | model-5 | Medium | 82.1 | 84.8 | 18 of 18 | 23 min | $2.40 |
+| No skill | [2026-12-30 13:08](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261230-130824) | model-5 | Medium | 86.9 | 86.1 | 18 of 18 | 33 min | $2.98 |
+| No skill | [2026-12-30 13:08](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/baseline/20261230-130829) | model-5 | Medium | 84.6 | 96.9 | 18 of 18 | 28 min | $2.04 |
+| agent-skills 0.6.21 (Addy Osmani) | [2026-12-28 21:04](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/agent-skills/20261228-210455) | model-5 | Extra | 92.7 | 37.2 | 18 of 18 | 206 min | $15.10 |
+| agent-skills 0.6.21 (Addy Osmani) | [2026-12-29 17:17](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/agent-skills/20261229-171728) | model-5 | Extra | 92.0 | 32.3 | 18 of 18 | 193 min | $18.14 |
+| agent-skills 0.6.21 (Addy Osmani) | [2026-12-29 20:33](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/agent-skills/20261229-203327) | model-5 | Extra | 90.1 | 35.7 | 18 of 18 | 181 min | $18.85 |
+| nib 0.22.2, agentic flow | [2026-12-28 21:07](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-agentic/20261228-210746) | model-5 | Extra | 92.1 | 32.3 | 18 of 18 | 522 min | $49.80 |
+| nib 0.22.2, minimal | [2026-12-29 14:25](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261229-142556) | model-5 | Extra | 93.0 | 72.9 | 18 of 18 | 112 min | $10.78 |
+| nib 0.22.2, minimal | [2026-12-30 07:37](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-073708) | model-5 | Extra | 86.1 | 82.9 | 18 of 18 | 70 min | $9.71 |
+| nib 0.22.2, minimal | [2026-12-30 07:37](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-073709) | model-5 | Extra | 92.8 | 76.2 | 18 of 18 | 79 min | $11.19 |
+| nib 0.22.2, minimal | [2026-12-30 10:28](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-102848) | model-5 | Medium | 90.0 | 84.1 | 18 of 18 | 45 min | $3.68 |
+| nib 0.22.2, minimal | [2026-12-30 10:29](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-102945) | model-5 | Medium | 90.1 | 78.3 | 18 of 18 | 27 min | $3.29 |
+| nib 0.22.2, minimal | [2026-12-30 10:30](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-103054) | model-5 | Medium | 86.1 | 59.7 | 18 of 18 | 61 min | $3.87 |
+| nib 0.22.2, minimal | [2026-12-30 10:53](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-105342) | model-8 | High | 66.8 | 91.9 | 18 of 18 | 49 min | $0.98 |
+| nib 0.22.2, minimal | [2026-12-30 10:54](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal/20261230-105404) | model-7 | High | 76.1 | 93.3 | 18 of 18 | 41 min | $2.10 |
 | nib 0.22.2, minimal in five steps | [2026-12-30 08:40](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-minimal-steps/20261230-084018) <sup>2</sup> | model-5 | Extra | 91.0 | 41.0 | 18 of 18 | 201 min | $24.68 |
-| nib 0.22.2, vibe flow | [2026-12-28 21:03](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-vibe/20261228-210332) | model-5 | Extra | 93.0 | 43.6 | 18 of 18 | 125 min | $17.81 |
-| nib 0.22.2, vibe flow | [2026-12-29 17:15](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-vibe/20261229-171542) | model-5 | Extra | 90.8 | 39.7 | 18 of 18 | 153 min | $19.95 |
-| nib 0.22.2, vibe flow | [2026-12-29 19:50](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-vibe/20261229-195034) | model-5 | Extra | 89.7 | 41.7 | 18 of 18 | 145 min | $19.31 |
+| nib 0.22.2, vibe flow | [2026-12-28 21:03](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-vibe/20261228-210332) | model-5 | Extra | 93.4 | 43.6 | 18 of 18 | 125 min | $17.81 |
+| nib 0.22.2, vibe flow | [2026-12-29 17:15](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-vibe/20261229-171542) | model-5 | Extra | 92.0 | 39.7 | 18 of 18 | 153 min | $19.95 |
+| nib 0.22.2, vibe flow | [2026-12-29 19:50](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board/nib-vibe/20261229-195034) | model-5 | Extra | 91.3 | 41.7 | 18 of 18 | 145 min | $19.31 |
 
 <sup>1</sup> Not in the report. Made with another version of the test case (1.0.0).  
 <sup>2</sup> Not in the report. An experiment, not part of the comparison.  
@@ -46,10 +49,10 @@ Comments, viewers and live updates for the finished task board of the same skill
 
 | Skill | Run | Effort | Quality | Efficiency | Checks | Agent time | Cost |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Matt Pocock's skills 1.3.2 | [2026-12-28 21:50](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board-follow-up/matt-pocock/20261228-215042) | Extra | 89.2 | 38.4 | 34 of 34 | 117 min | $17.72 |
-| Matt Pocock's skills 1.3.2 with retro | [2026-12-28 23:48](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board-follow-up/matt-pocock-retro/20261228-234825) | Extra | 90.9 | 36.0 | 34 of 34 | 179 min | $19.20 |
-| agent-skills 0.6.21 (Addy Osmani) | [2026-12-29 13:26](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board-follow-up/agent-skills/20261229-132648) | Extra | 85.6 | 35.0 | 34 of 34 | 144 min | $12.27 |
-| nib 0.22.2, vibe flow | [2026-12-29 13:23](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board-follow-up/nib-vibe/20261229-132352) | Extra | 89.4 | 38.4 | 34 of 34 | 162 min | $14.01 |
+| Matt Pocock's skills 1.3.2 | [2026-12-28 21:50](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board-follow-up/matt-pocock/20261228-215042) | Extra | 89.7 | 38.4 | 34 of 34 | 117 min | $17.72 |
+| Matt Pocock's skills 1.3.2 with retro | [2026-12-28 23:48](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board-follow-up/matt-pocock-retro/20261228-234825) | Extra | 91.7 | 36.0 | 34 of 34 | 179 min | $19.20 |
+| agent-skills 0.6.21 (Addy Osmani) | [2026-12-29 13:26](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board-follow-up/agent-skills/20261229-132648) | Extra | 87.8 | 35.0 | 34 of 34 | 144 min | $12.27 |
+| nib 0.22.2, vibe flow | [2026-12-29 13:23](https://github.com/waagbo/ai-skill-benchmarks-results/tree/csharp-task-board-follow-up/nib-vibe/20261229-132352) | Extra | 90.2 | 38.4 | 34 of 34 | 162 min | $14.01 |
 
 ## Web component table
 
@@ -57,12 +60,12 @@ A table as a web component without dependencies, with a React and a Blazor versi
 
 | Skill | Run | Effort | Quality | Efficiency | Checks | Agent time | Cost |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Matt Pocock's skills 1.3.2 | [2026-12-30 00:02](https://github.com/waagbo/ai-skill-benchmarks-results/tree/web-component-table/matt-pocock/20261230-000225) | Extra | 89.5 | 38.9 | 46 of 46 | 186 min | $23.12 |
-| No skill | [2026-12-29 14:25](https://github.com/waagbo/ai-skill-benchmarks-results/tree/web-component-table/baseline/20261229-142502) <sup>1</sup> | Extra | 85.0 | 81.6 | 43 of 46 | 85 min | $8.65 |
-| No skill | [2026-12-29 17:11](https://github.com/waagbo/ai-skill-benchmarks-results/tree/web-component-table/baseline/20261229-171138) | Extra | 82.0 | 81.4 | 43 of 46 | 56 min | $6.36 |
-| agent-skills 0.6.21 (Addy Osmani) | [2026-12-29 21:14](https://github.com/waagbo/ai-skill-benchmarks-results/tree/web-component-table/agent-skills/20261229-211402) | Extra | 89.8 | 41.4 | 46 of 46 | 142 min | $13.95 |
-| nib 0.22.2, minimal | [2026-12-29 20:09](https://github.com/waagbo/ai-skill-benchmarks-results/tree/web-component-table/nib-minimal/20261229-200907) | Extra | 83.7 | 85.4 | 43 of 46 | 61 min | $7.06 |
-| nib 0.22.2, vibe flow | [2026-12-29 18:12](https://github.com/waagbo/ai-skill-benchmarks-results/tree/web-component-table/nib-vibe/20261229-181249) | Extra | 92.6 | 45.8 | 46 of 46 | 110 min | $14.21 |
+| Matt Pocock's skills 1.3.2 | [2026-12-30 00:02](https://github.com/waagbo/ai-skill-benchmarks-results/tree/web-component-table/matt-pocock/20261230-000225) | Extra | 90.9 | 38.9 | 46 of 46 | 186 min | $23.12 |
+| No skill | [2026-12-29 14:25](https://github.com/waagbo/ai-skill-benchmarks-results/tree/web-component-table/baseline/20261229-142502) <sup>1</sup> | Extra | 86.9 | 81.6 | 43 of 46 | 85 min | $8.65 |
+| No skill | [2026-12-29 17:11](https://github.com/waagbo/ai-skill-benchmarks-results/tree/web-component-table/baseline/20261229-171138) | Extra | 82.5 | 81.4 | 43 of 46 | 56 min | $6.36 |
+| agent-skills 0.6.21 (Addy Osmani) | [2026-12-29 21:14](https://github.com/waagbo/ai-skill-benchmarks-results/tree/web-component-table/agent-skills/20261229-211402) | Extra | 91.5 | 41.4 | 46 of 46 | 142 min | $13.95 |
+| nib 0.22.2, minimal | [2026-12-29 20:09](https://github.com/waagbo/ai-skill-benchmarks-results/tree/web-component-table/nib-minimal/20261229-200907) | Extra | 86.2 | 85.4 | 43 of 46 | 61 min | $7.06 |
+| nib 0.22.2, vibe flow | [2026-12-29 18:12](https://github.com/waagbo/ai-skill-benchmarks-results/tree/web-component-table/nib-vibe/20261229-181249) | Extra | 93.5 | 45.8 | 46 of 46 | 110 min | $14.21 |
 
 <sup>1</sup> Not in the report. The pilot of this test case, made on another machine.  
 
