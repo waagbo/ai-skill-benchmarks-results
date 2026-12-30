@@ -1,0 +1,87 @@
+<Modal Label="Archived cards" Class="small-dialog" Busy="_restoring" OnClose="OnClose">
+    <h2>Archived cards</h2>
+    @if (_error is not null)
+    {
+        <Notice Error="_error" OnRetry="RetryAsync" Disabled="_restoring" />
+    }
+    @if (_cards is null)
+    {
+        if (_error is null)
+        {
+            <Spinner />
+        }
+    }
+    else if (_cards.Count == 0)
+    {
+        <p>No archived cards.</p>
+    }
+    else
+    {
+        <ul class="archive">
+            @foreach (var card in _cards)
+            {
+                <li @key="card.Id">
+                    <div>
+                        <div>@card.Title</div>
+                        <div class="hint">in @card.ListName</div>
+                    </div>
+                    <span class="spacer"></span>
+                    <FluentButton Title="@($"Restore {card.Title}")" Disabled="_restoring" OnClick="@(() => RestoreAsync(card.Id))">Restore</FluentButton>
+                </li>
+            }
+        </ul>
+    }
+    <div class="dialog-buttons">
+        <FluentButton OnClick="@(() => OnClose.InvokeAsync())" Disabled="_restoring">Close</FluentButton>
+    </div>
+</Modal>
+
+@code {
+    private List<ArchivedCardDto>? _cards;
+    private ErrorDto? _error;
+    private Func<Task> _retry = () => Task.CompletedTask;
+    private bool _restoring;
+
+    [Parameter, EditorRequired]
+    public Func<Task<Reply<List<ArchivedCardDto>>>> OnLoad { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Func<Guid, Task<ErrorDto?>> OnRestore { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task RetryAsync() => _retry();
+
+    private async Task LoadAsync()
+    {
+        var reply = await OnLoad();
+        if (reply.Ok)
+        {
+            (_cards, _error) = (reply.Value, null);
+        }
+        else
+        {
+            (_error, _retry) = (reply.Error, LoadAsync);
+        }
+    }
+
+    private async Task RestoreAsync(Guid card)
+    {
+        _restoring = true;
+        StateHasChanged();
+        var error = await OnRestore(card);
+        if (error is null)
+        {
+            await LoadAsync();
+        }
+        else
+        {
+            (_error, _retry) = (error, () => RestoreAsync(card));
+        }
+
+        _restoring = false;
+    }
+}

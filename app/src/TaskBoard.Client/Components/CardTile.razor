@@ -1,0 +1,82 @@
+@* One card on the board. A click or Enter opens it; the mouse drags it. *@
+@* A drop on a card goes no further, to the list around it. *@
+<FluentDropZone TItem="DragItem" Item="@(new DragItem(ListId, Card))" Draggable="Draggable" Droppable="true" StopPropagation="true" Class="@($"card-slot {Marker}")"
+                OnDragStart="@(_ => OnDragStart.InvokeAsync())" OnDragEnd="@(_ => OnDragEnd.InvokeAsync())"
+                OnDragEnter="@(_ => OnDragEnter.InvokeAsync())" OnDropEnd="@(_ => OnDrop.InvokeAsync())">
+<FluentCard Id="@($"card-{Card.Id}")" Class="card" Role="button" OnClick="@(_ => OnOpen.InvokeAsync())" data-testid="card" data-card-title="@Card.Title">
+    @if (Card.LabelIds.Count > 0)
+    {
+        <div class="labels">
+            @foreach (var label in Board.Labels.Where(l => Card.LabelIds.Contains(l.Id)))
+            {
+                <LabelChip @key="label.Id" Label="label" />
+            }
+        </div>
+    }
+    <div class="card-title">@Card.Title</div>
+    @if (Card.DueDate is not null || Card.Checklist.Count > 0 || Card.AssigneeIds.Count > 0)
+    {
+        <div class="card-facts">
+            @if (Card.DueDate is { } due)
+            {
+                var overdue = DueDates.IsOverdue(due, Today);
+                <span class="due @(overdue ? "overdue" : null)" title="Due date">
+                    <FluentIcon Value="AppIcons.Calendar" Width="14px" />
+                    @DueDates.Format(due, Today)@(overdue ? " overdue" : "")
+                </span>
+            }
+            @if (Card.Checklist.Count > 0)
+            {
+                var done = Card.Checklist.Count(i => i.Done);
+                <span class="progress @(done == Card.Checklist.Count ? "complete" : null)" title="Checklist">
+                    <FluentIcon Value="AppIcons.Checked" Width="14px" />
+                    @done of @Card.Checklist.Count
+                </span>
+            }
+            <span class="assignees">
+                @foreach (var member in Board.Members.Where(m => Card.AssigneeIds.Contains(m.Id)))
+                {
+                    <Avatar @key="member.Id" Name="@member.Name" />
+                }
+            </span>
+        </div>
+    }
+</FluentCard>
+</FluentDropZone>
+
+@code {
+    [Parameter, EditorRequired]
+    public BoardDto Board { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public CardDto Card { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Guid ListId { get; set; }
+
+    /// <summary>The date where the viewer is.</summary>
+    [Parameter, EditorRequired]
+    public DateOnly Today { get; set; }
+
+    [Parameter]
+    public bool Draggable { get; set; }
+
+    /// <summary>A CSS class that shows the part the card plays in a drag.</summary>
+    [Parameter]
+    public string? Marker { get; set; }
+
+    [Parameter]
+    public EventCallback OnOpen { get; set; }
+
+    [Parameter]
+    public EventCallback OnDragStart { get; set; }
+
+    [Parameter]
+    public EventCallback OnDragEnd { get; set; }
+
+    [Parameter]
+    public EventCallback OnDragEnter { get; set; }
+
+    [Parameter]
+    public EventCallback OnDrop { get; set; }
+}

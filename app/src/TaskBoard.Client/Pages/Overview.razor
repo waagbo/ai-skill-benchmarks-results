@@ -1,0 +1,129 @@
+@page "/"
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Your boards - Task board</PageTitle>
+
+<div class="page">
+    <h1>Your boards</h1>
+    @if (_loading)
+    {
+        <Spinner />
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <Notice Error="_error" OnRetry="RetryAsync" Disabled="_busy" />
+        }
+        @if (_overview is not null)
+        {
+            @if (_overview.Boards.Count == 0)
+            {
+                <p>You have no boards yet.</p>
+            }
+            <div class="tiles">
+                @foreach (var board in _overview.Boards)
+                {
+                    <FluentCard @key="board.Id" Class="tile" Role="button" OnClick="@(() => Open(board.Id))" data-testid="board-tile">
+                        @board.Name
+                    </FluentCard>
+                }
+            </div>
+            @if (_creating)
+            {
+                <div class="new-board">
+                    <NameForm Label="Board name" SubmitText="Create" MaxLength="Limits.BoardName"
+                              Rule="@($"A board name has 1 to {Limits.BoardName} characters.")"
+                              InputTestId="board-name-input" SubmitTestId="board-create-submit"
+                              OnSubmit="CreateAsync" OnDone="CloseCreate" />
+                </div>
+            }
+            else
+            {
+                <FluentButton @ref="_createButton" Appearance="ButtonAppearance.Primary" IconStart="AppIcons.Add" OnClick="@(() => _creating = true)" data-testid="board-create">
+                    Create board
+                </FluentButton>
+            }
+            @if (_overview.DeletedBoards.Count > 0)
+            {
+                <h2>Deleted boards</h2>
+                <ul class="rows">
+                    @foreach (var board in _overview.DeletedBoards)
+                    {
+                        <li @key="board.Id">
+                            <span>@board.Name</span>
+                            <FluentButton OnClick="@(() => RestoreAsync(board.Id))" Disabled="_busy" Title="@($"Restore {board.Name}")">Restore</FluentButton>
+                        </li>
+                    }
+                </ul>
+            }
+        }
+    }
+</div>
+
+@code {
+    private OverviewDto? _overview;
+    private ErrorDto? _error;
+    private Func<Task>? _retry;
+    private bool _loading = true;
+    private bool _busy;
+    private bool _creating;
+    private bool _focusCreate;
+    private FluentButton? _createButton;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusCreate && _createButton is not null)
+        {
+            _focusCreate = false;
+            await _createButton.Element.FocusAsync();
+        }
+    }
+
+    private void CloseCreate() => (_creating, _focusCreate) = (false, true);
+
+    private async Task LoadAsync()
+    {
+        var reply = await Api.GetAsync<OverviewDto>("api/boards");
+        _loading = false;
+        if (reply.Ok)
+        {
+            (_overview, _error) = (reply.Value, null);
+        }
+        else
+        {
+            // What was shown before stays.
+            (_error, _retry) = (reply.Error, LoadAsync);
+        }
+    }
+
+    private Task RetryAsync() => _retry?.Invoke() ?? Task.CompletedTask;
+
+    private void Open(Guid board) => Navigation.NavigateTo($"boards/{board}");
+
+    private async Task<ErrorDto?> CreateAsync(string name, Guid id)
+    {
+        var reply = await Api.PostAsync("api/boards", new CreateBoardRequest(id, name));
+        if (reply.Ok)
+        {
+            Open(id);
+        }
+
+        return reply.Error;
+    }
+
+    private async Task RestoreAsync(Guid board)
+    {
+        _busy = true;
+        var reply = await Api.PostAsync($"api/boards/{board}/restore");
+        await LoadAsync();
+        _busy = false;
+        if (!reply.Ok)
+        {
+            (_error, _retry) = (reply.Error, () => RestoreAsync(board));
+        }
+    }
+}

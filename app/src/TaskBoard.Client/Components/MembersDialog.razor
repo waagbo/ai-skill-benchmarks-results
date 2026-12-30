@@ -1,0 +1,77 @@
+<Modal Label="Members" Class="small-dialog" Busy="_adding" OnClose="OnClose">
+    <h2>Members</h2>
+    <ul class="members">
+        @foreach (var member in Board.Members)
+        {
+            <li @key="member.Id">
+                <Avatar Name="@member.Name" />
+                <span class="name">@member.Name</span>
+                @if (member.IsOwner)
+                {
+                    <span class="tag">Owner</span>
+                }
+                <span class="spacer"></span>
+                @if (Board.IsOwner && !member.IsOwner)
+                {
+                    <FluentButton Appearance="ButtonAppearance.Transparent" Title="@($"Remove {member.Name}")" Disabled="Busy || _adding"
+                                  OnClick="@(() => OnRemove.InvokeAsync(member))">Remove</FluentButton>
+                }
+            </li>
+        }
+    </ul>
+    @if (Error is not null)
+    {
+        <Notice Error="Error" OnRetry="OnRetry" OnClose="OnDismiss" Disabled="Busy" />
+    }
+    @if (Board.IsOwner)
+    {
+        <NameForm @key="_form" Label="Email address of the new member" SubmitText="Add member" MaxLength="Limits.Email" InputType="TextInputType.Email"
+                  Rule="Enter the email address of a user." ShowCancel="false"
+                  OnSubmit="AddAsync" OnDone="@(() => _form++)" />
+    }
+    <div class="dialog-buttons">
+        <FluentButton OnClick="@(() => OnClose.InvokeAsync())" Disabled="_adding">Close</FluentButton>
+    </div>
+</Modal>
+
+@code {
+    // A new form after each member added, so that the field is empty again.
+    private int _form;
+    private bool _adding;
+
+    [Parameter, EditorRequired]
+    public BoardDto Board { get; set; } = null!;
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    /// <summary>A removal that did not work.</summary>
+    [Parameter]
+    public ErrorDto? Error { get; set; }
+
+    [Parameter]
+    public EventCallback OnRetry { get; set; }
+
+    [Parameter]
+    public EventCallback OnDismiss { get; set; }
+
+    [Parameter, EditorRequired]
+    public Func<string, Task<ErrorDto?>> OnAdd { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback<MemberDto> OnRemove { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private async Task<ErrorDto?> AddAsync(string email, Guid id)
+    {
+        _adding = true;
+        StateHasChanged();
+        var error = await OnAdd(email);
+        _adding = false;
+        // The form calls this, not an event of this dialog, so nothing else draws the dialog unlocked again.
+        StateHasChanged();
+        return error;
+    }
+}

@@ -1,0 +1,168 @@
+@* One list with its cards, its menu and the form for a new card. *@
+<FluentDropZone TItem="DragItem" Item="@(new DragItem(List.Id, null))" Droppable="true" Class="list-zone"
+                OnDragEnter="@(_ => OnDragEnter.InvokeAsync())" OnDropEnd="@(_ => OnDrop.InvokeAsync())">
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@($"List {List.Name}")">
+    <header class="list-header">
+        @if (_renaming)
+        {
+            <NameForm Label="List name" SubmitText="Save" MaxLength="Limits.ListName" InitialValue="@List.Name"
+                      Rule="@($"A list name has 1 to {Limits.ListName} characters.")"
+                      OnSubmit="SubmitRenameAsync" OnReload="ReloadNameAsync" OnDone="CloseRename" />
+        }
+        else
+        {
+            <h2>@List.Name</h2>
+        }
+        <span class="count">@Cards.Count</span>
+        <span class="spacer"></span>
+        @* The menu's web component loses its button when the browser moves it, so a list that changes place gets a new one. *@
+        <div @key="Index">
+            <FluentButton @ref="_menuButton" Id="@($"list-menu-{List.Id}")" Appearance="ButtonAppearance.Transparent" IconStart="AppIcons.More"
+                          Title="@($"Actions for list {List.Name}")" />
+            <FluentMenu Trigger="@($"list-menu-{List.Id}")">
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="StartRename">Rename</FluentMenuItem>
+                    <FluentMenuItem OnClick="@(_ => OnMove.InvokeAsync(Index - 1))" Disabled="@(Busy || Index == 0)">Move left</FluentMenuItem>
+                    <FluentMenuItem OnClick="@(_ => OnMove.InvokeAsync(Index + 1))" Disabled="@(Busy || IsLast)">Move right</FluentMenuItem>
+                    <FluentMenuItem OnClick="@(_ => OnRemove.InvokeAsync())" Disabled="Busy">Remove list</FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        </div>
+    </header>
+    <div class="cards">
+        @foreach (var card in Cards)
+        {
+            <CardTile @key="card.Id" ListId="List.Id" Board="Board" Card="card" Today="Today" Draggable="!Busy" Marker="@CardMarker?.Invoke(card.Id)"
+                      OnOpen="@(() => OnOpenCard.InvokeAsync(card))" OnDragStart="@(() => OnCardDragStart.InvokeAsync(card))"
+                      OnDragEnd="OnCardDragEnd" OnDragEnter="@(() => OnCardDragEnter.InvokeAsync(card))" OnDrop="@(() => OnCardDrop.InvokeAsync(card))" />
+        }
+        @if (ShowsPlaceholder)
+        {
+            <div class="placeholder" aria-hidden="true"></div>
+        }
+    </div>
+    @if (_adding)
+    {
+        <NameForm Label="Card title" SubmitText="Add card" MaxLength="Limits.CardTitle"
+                  Rule="@($"A card title has 1 to {Limits.CardTitle} characters.")"
+                  InputTestId="card-title-input" SubmitTestId="card-add-submit"
+                  OnSubmit="@((title, id) => OnAddCard(title, id))" OnReload="OnReload" OnDone="CloseAdd" />
+    }
+    else
+    {
+        <FluentButton @ref="_addButton" Appearance="ButtonAppearance.Subtle" Class="add-card" IconStart="AppIcons.Add"
+                      OnClick="@(() => _adding = true)" data-testid="card-add">Add a card</FluentButton>
+    }
+</section>
+</FluentDropZone>
+
+@code {
+    private bool _adding;
+    private bool _renaming;
+    private bool _focusAddButton;
+    private string _expectedName = "";
+    private FluentButton? _addButton;
+    private bool _focusMenuButton;
+    private FluentButton? _menuButton;
+
+    [Parameter, EditorRequired]
+    public BoardDto Board { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ListDto List { get; set; } = null!;
+
+    /// <summary>The cards of the list that pass the filter.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<CardDto> Cards { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public DateOnly Today { get; set; }
+
+    /// <summary>The place of the list, counted from the left.</summary>
+    [Parameter]
+    public int Index { get; set; }
+
+    [Parameter]
+    public bool IsLast { get; set; }
+
+    /// <summary>A change is being saved.</summary>
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public Func<Guid, string?>? CardMarker { get; set; }
+
+    [Parameter]
+    public bool ShowsPlaceholder { get; set; }
+
+    [Parameter, EditorRequired]
+    public Func<string, Guid, Task<ErrorDto?>> OnAddCard { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Func<string, string, Task<ErrorDto?>> OnRename { get; set; } = null!;
+
+    /// <summary>Loads the board again and answers the list's name as it is now, or null when the list is gone.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task<(ErrorDto? Error, string? Current)>> OnReload { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback<int> OnMove { get; set; }
+
+    [Parameter]
+    public EventCallback OnRemove { get; set; }
+
+    [Parameter]
+    public EventCallback<CardDto> OnOpenCard { get; set; }
+
+    [Parameter]
+    public EventCallback<CardDto> OnCardDragStart { get; set; }
+
+    [Parameter]
+    public EventCallback OnCardDragEnd { get; set; }
+
+    [Parameter]
+    public EventCallback<CardDto> OnCardDragEnter { get; set; }
+
+    [Parameter]
+    public EventCallback<CardDto> OnCardDrop { get; set; }
+
+    [Parameter]
+    public EventCallback OnDragEnter { get; set; }
+
+    [Parameter]
+    public EventCallback OnDrop { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusAddButton && _addButton is not null)
+        {
+            _focusAddButton = false;
+            await _addButton.Element.FocusAsync();
+        }
+
+        if (_focusMenuButton && _menuButton is not null)
+        {
+            _focusMenuButton = false;
+            await _menuButton.Element.FocusAsync();
+        }
+    }
+
+    private void StartRename() => (_renaming, _expectedName) = (true, List.Name);
+
+    private Task<ErrorDto?> SubmitRenameAsync(string name, Guid id) => OnRename(name, _expectedName);
+
+    private async Task<(ErrorDto? Error, string? Current)> ReloadNameAsync()
+    {
+        var reloaded = await OnReload();
+        if (reloaded.Error is null)
+        {
+            _expectedName = reloaded.Current ?? _expectedName;
+        }
+
+        return reloaded;
+    }
+
+    private void CloseAdd() => (_adding, _focusAddButton) = (false, true);
+
+    private void CloseRename() => (_renaming, _focusMenuButton) = (false, true);
+}

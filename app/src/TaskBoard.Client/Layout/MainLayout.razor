@@ -1,0 +1,73 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject CurrentUser Current
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<header class="topbar">
+    <FluentLink Href="/" Class="brand" Appearance="LinkAppearance.Subtle">
+        <FluentIcon Value="AppIcons.Board" Color="Color.Custom" CustomColor="#ffffff" />
+        Task board
+    </FluentLink>
+    @if (Current.User is { } user)
+    {
+        <Avatar Name="@user.Name" />
+        <FluentButton Appearance="ButtonAppearance.Transparent" Class="sign-out" OnClick="SignOutAsync" Disabled="_busy" data-testid="logout">
+            Sign out
+        </FluentButton>
+    }
+</header>
+<main>
+    @if (_error is not null)
+    {
+        <Notice Error="_error" OnRetry="RetryAsync" Disabled="_busy" />
+    }
+    @if (Current.User is not null)
+    {
+        @Body
+    }
+    else if (_error is null)
+    {
+        <Spinner />
+    }
+</main>
+
+@code {
+    private ErrorDto? _error;
+    private Func<Task>? _retry;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Current.Changed += OnChanged;
+        await LoadAsync();
+    }
+
+    public void Dispose() => Current.Changed -= OnChanged;
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private Task RetryAsync() => _retry?.Invoke() ?? Task.CompletedTask;
+
+    private async Task LoadAsync()
+    {
+        var reply = await Current.LoadAsync();
+        (_error, _retry) = (reply.Error, LoadAsync);
+    }
+
+    private async Task SignOutAsync()
+    {
+        _busy = true;
+        var reply = await Api.PostAsync("api/auth/logout");
+        _busy = false;
+        if (reply.Ok)
+        {
+            Current.Set(null);
+            Navigation.NavigateTo("login");
+        }
+        else
+        {
+            (_error, _retry) = (reply.Error, SignOutAsync);
+        }
+    }
+}

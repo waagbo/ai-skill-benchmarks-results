@@ -1,0 +1,65 @@
+@page "/login"
+@layout BlankLayout
+@inject ApiClient Api
+@inject CurrentUser Current
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+
+<PageTitle>Sign in - Task board</PageTitle>
+
+<div class="sign-in">
+    <h1>Task board</h1>
+    <FluentTextInput Label="Email address" Value="@_email" ValueChanged="@(value => _email = value ?? string.Empty)" Immediate="true" ImmediateDelay="0"
+                     TextInputType="TextInputType.Email" MaxLength="Limits.Email" AutoComplete="username" Disabled="_busy"
+                     Width="100%" data-testid="login-email" @onkeydown="OnKeyAsync" />
+    <FluentTextInput Label="Password" Value="@_password" ValueChanged="@(value => _password = value ?? string.Empty)" Immediate="true" ImmediateDelay="0"
+                     TextInputType="TextInputType.Password" MaxLength="Limits.Password" AutoComplete="current-password" Disabled="_busy"
+                     Width="100%" data-testid="login-password" @onkeydown="OnKeyAsync" @ref="_passwordField" />
+    @if (_error is not null)
+    {
+        <Notice Error="_error" OnRetry="SignInAsync" Disabled="_busy" />
+    }
+    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SignInAsync" Disabled="_busy" data-testid="login-submit">Sign in</FluentButton>
+</div>
+
+@code {
+    private string _email = "";
+    private string _password = "";
+    private bool _busy;
+    private bool _focusPassword;
+    private FluentTextInput? _passwordField;
+    private ErrorDto? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // A locked field loses the focus; after a refusal the password is what gets typed again.
+        if (_focusPassword && !_busy && _passwordField is not null)
+        {
+            _focusPassword = false;
+            await Js.InvokeVoidAsync("taskBoard.focusWhenReady", _passwordField.Element);
+        }
+    }
+
+    private Task OnKeyAsync(KeyboardEventArgs key) => key.Key == "Enter" ? SignInAsync() : Task.CompletedTask;
+
+    private async Task SignInAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        var reply = await Api.PostAsync("api/auth/login", new LoginRequest(_email, _password));
+        _busy = false;
+        _error = reply.Error;
+        _focusPassword = !reply.Ok;
+        if (reply.Ok)
+        {
+            // Whoever was signed in before is gone.
+            Current.Set(null);
+            Navigation.NavigateTo("");
+        }
+    }
+}

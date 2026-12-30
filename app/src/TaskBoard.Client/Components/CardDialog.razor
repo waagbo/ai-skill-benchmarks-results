@@ -1,0 +1,462 @@
+@* Every field of one card. Nothing typed here is stored before Save, except new and renamed labels. *@
+@using System.Text.Json
+@inject IJSRuntime Js
+
+<Modal Label="@($"Card {Card.Title}")" Class="card-dialog" TestId="card-dialog" Busy="_saving" OnClose="OnClose">
+    <div class="card-grid">
+        <div class="card-main">
+            <FluentTextInput Value="@_title" ValueChanged="@(value => _title = value ?? string.Empty)" Immediate="true" ImmediateDelay="0"
+                             AriaLabel="Title" MaxLength="Limits.CardTitle" Disabled="_saving" Width="100%" Class="card-title-field" data-testid="card-dialog-title" />
+
+            <FluentTextArea Label="Description" Value="@_description" ValueChanged="@(value => _description = value ?? string.Empty)" Immediate="true" ImmediateDelay="0"
+                            MaxLength="Limits.Description" Disabled="_saving" Width="100%" Height="150px" Resize="TextAreaResize.Vertical" data-testid="card-dialog-description" />
+
+            <section class="checklist" aria-label="Checklist">
+                <div class="section-title">
+                    <h3>Checklist</h3>
+                    @if (_items.Count > 0)
+                    {
+                        <span class="checklist-count">@Done of @_items.Count</span>
+                    }
+                </div>
+                @if (_items.Count > 0)
+                {
+                    <FluentProgressBar Min="0" Max="_items.Count" Value="Done" aria-label="@($"Checklist progress: {Done} of {_items.Count}")" />
+                }
+                <ul>
+                    @foreach (var item in _items)
+                    {
+                        <li @key="item.Id">
+                            <FluentCheckbox Value="item.Done" ValueChanged="@(value => item.Done = value)" AriaLabel="@($"Done: {item.Text}")" Disabled="_saving" />
+                            @if (_editedItem == item.Id)
+                            {
+                                <div class="inline-edit name-form" data-esc="form">
+                                    <FluentTextInput Value="@item.Text" ValueChanged="@(value => item.Text = value ?? string.Empty)" Immediate="true" ImmediateDelay="0"
+                                                     AriaLabel="Item text" MaxLength="Limits.ItemText" Disabled="_saving" Width="100%" Autofocus="true"
+                                                     @onkeydown="@(key => OnItemKey(key, item.Id))" />
+                                </div>
+                            }
+                            else
+                            {
+                                <span class="item-text @(item.Done ? "done" : null)">@item.Text</span>
+                            }
+                            <span class="item-actions">
+                                <FluentButton Id="@($"rename-item-{item.Id}")" Appearance="ButtonAppearance.Transparent" IconStart="AppIcons.Edit" Title="@($"Rename item {item.Text}")" Disabled="_saving"
+                                              OnClick="@(() => _editedItem = item.Id)" />
+                                <FluentButton Appearance="ButtonAppearance.Transparent" IconStart="AppIcons.Delete" Title="@($"Remove item {item.Text}")" Disabled="_saving"
+                                              OnClick="@(() => _items.Remove(item))" />
+                            </span>
+                        </li>
+                    }
+                </ul>
+                @if (_addingItem)
+                {
+                    <div class="new-item name-form" data-esc="form" @onkeydown="OnNewItemEscape">
+                        @* A new field after each item: a field the user has typed into does not take an empty value from outside. *@
+                        <FluentTextInput @key="_items.Count" @ref="_newItemInput" Value="@_newItem" ValueChanged="@(value => _newItem = value ?? string.Empty)" Immediate="true" ImmediateDelay="0"
+                                         AriaLabel="New item" Placeholder="New item" MaxLength="Limits.ItemText" Disabled="_saving" Width="100%"
+                                         @onkeydown="OnNewItemKey" />
+                        <FluentButton OnClick="AddItem" Disabled="_saving">Add</FluentButton>
+                    </div>
+                }
+                else
+                {
+                    <FluentButton Id="add-item" Appearance="ButtonAppearance.Transparent" Class="link-button" IconStart="AppIcons.Add" Disabled="_saving" OnClick="StartAddingItem">
+                        Add an item
+                    </FluentButton>
+                }
+            </section>
+        </div>
+
+        <div class="card-side">
+            <FluentSelect TOption="ListDto" TValue="Guid" Label="List" Items="Board.Lists" OptionValue="@(list => list.Id)" OptionText="@(list => list.Name)"
+                          Value="_listId" ValueChanged="@(value => _listId = value)" Disabled="_saving" Width="100%" data-testid="card-dialog-list" />
+
+            <div class="due-field">
+                <FluentDatePicker TValue="DateOnly?" Label="Due date" AriaLabel="Due date" RenderStyle="DatePickerRenderStyle.Native"
+                                  Value="_due" ValueChanged="@(value => _due = value)" Disabled="_saving" Width="100%" />
+                @if (_due is not null)
+                {
+                    <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button" Disabled="_saving" OnClick="@(() => _due = null)">Clear date</FluentButton>
+                }
+            </div>
+
+            <section aria-label="Labels">
+                <h3>Labels</h3>
+                <div class="chosen-labels">
+                    @foreach (var label in Board.Labels.Where(l => _labels.Contains(l.Id)))
+                    {
+                        <LabelChip @key="label.Id" Label="label" />
+                    }
+                </div>
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button" IconStart="AppIcons.Add" Disabled="_saving"
+                              aria-expanded="@(_showLabels ? "true" : "false")" OnClick="@(() => _showLabels = !_showLabels)">
+                    Add a label
+                </FluentButton>
+                @if (_showLabels)
+                {
+                    <ul class="choices">
+                        @foreach (var label in Board.Labels)
+                        {
+                            <li @key="label.Id">
+                                <FluentCheckbox Value="_labels.Contains(label.Id)" ValueChanged="@(value => Choose(_labels, label.Id, value))"
+                                                AriaLabel="@($"Label {label.Name}")" Disabled="_saving" />
+                                <LabelChip Label="label" />
+                                <span class="spacer"></span>
+                                <FluentButton Id="@($"rename-label-{label.Id}")" Appearance="ButtonAppearance.Transparent" IconStart="AppIcons.Edit" Title="@($"Rename label {label.Name}")" Disabled="_saving"
+                                              OnClick="@(() => StartRename(label))" />
+                                @if (_renamedLabel == label.Id)
+                                {
+                                    <NameForm Label="Label name" SubmitText="Rename" MaxLength="Limits.LabelName" InitialValue="@label.Name"
+                                              Rule="@($"A label name has 1 to {Limits.LabelName} characters.")"
+                                              OnSubmit="@((name, _) => OnRenameLabel(label.Id, name, _expectedLabelName))"
+                                              OnReload="@(() => ReloadLabelNameAsync(label.Id))" OnDone="@(() => CloseRename(label.Id))" />
+                                }
+                            </li>
+                        }
+                    </ul>
+                    @if (_creatingLabel)
+                    {
+                        <NameForm Label="New label name" SubmitText="Create label" MaxLength="Limits.LabelName"
+                                  Rule="@($"A label name has 1 to {Limits.LabelName} characters.")"
+                                  OnSubmit="CreateLabelAsync" OnDone="CloseCreateLabel">
+                            <FluentSelect TOption="LabelColor" TValue="LabelColor" Label="Colour" Items="Enum.GetValues<LabelColor>()"
+                                          OptionValue="@(colour => colour)" OptionText="@(colour => colour.ToString())"
+                                          Value="_colour" ValueChanged="@(value => _colour = value)" Disabled="context" Width="100%" />
+                        </NameForm>
+                    }
+                    else
+                    {
+                        <FluentButton Id="new-label" Disabled="_saving" OnClick="StartCreateLabel">New label</FluentButton>
+                    }
+                }
+            </section>
+
+            <section aria-label="Assigned to">
+                <h3>Assigned to</h3>
+                <ul class="assigned">
+                    @foreach (var member in Board.Members.Where(m => _assignees.Contains(m.Id)))
+                    {
+                        <li @key="member.Id"><Avatar Name="@member.Name" /> <span class="name">@member.Name</span></li>
+                    }
+                </ul>
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button" IconStart="AppIcons.Add" Disabled="_saving"
+                              aria-expanded="@(_showMembers ? "true" : "false")" OnClick="@(() => _showMembers = !_showMembers)">
+                    Assign a member
+                </FluentButton>
+                @if (_showMembers)
+                {
+                    <ul class="choices">
+                        @foreach (var member in Board.Members)
+                        {
+                            <li @key="member.Id">
+                                <FluentCheckbox Value="_assignees.Contains(member.Id)" ValueChanged="@(value => Choose(_assignees, member.Id, value))"
+                                                AriaLabel="@($"Assign {member.Name}")" Disabled="_saving" />
+                                <span>@member.Name</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
+    </div>
+
+    @if (BoardError is not null)
+    {
+        <Notice Error="BoardError" OnRetry="OnRetryBoard" OnReload="OnReloadBoard" OnClose="OnDismissBoardError" Disabled="BoardBusy || _saving" />
+    }
+    @if (_error is not null)
+    {
+        <Notice Error="_error" OnRetry="RetryAsync" OnReload="ReloadAsync" Disabled="_saving" />
+    }
+
+    <div class="dialog-buttons">
+        <FluentButton Appearance="ButtonAppearance.Transparent" Class="remove-card" Disabled="_saving" OnClick="RemoveAsync" data-testid="card-dialog-remove">
+            Remove card
+        </FluentButton>
+        <span class="spacer"></span>
+        <FluentButton Disabled="_saving" OnClick="@(() => OnClose.InvokeAsync())">Cancel</FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Primary" Disabled="_saving" OnClick="SaveAsync" data-testid="card-dialog-save">Save</FluentButton>
+    </div>
+</Modal>
+
+@code {
+    private sealed class Item(Guid id, string text, bool done)
+    {
+        public Guid Id { get; } = id;
+
+        public string Text { get; set; } = text;
+
+        public bool Done { get; set; } = done;
+    }
+
+    // What has been edited and not yet saved.
+    private string _title = "";
+    private string _description = "";
+    private Guid _listId;
+    private DateOnly? _due;
+    private readonly HashSet<Guid> _labels = [];
+    private readonly HashSet<Guid> _assignees = [];
+    private List<Item> _items = [];
+    private int _version;
+
+    private string _newItem = "";
+    private bool _addingItem;
+    private FluentTextInput? _newItemInput;
+    private bool _focusNewItem;
+    // The button to give the focus to, once it is on the screen again.
+    private string? _focusButton;
+    private Guid? _editedItem;
+    private bool _showLabels;
+    private bool _showMembers;
+    private bool _creatingLabel;
+    private LabelColor _colour;
+    // The last label sent: what the form called it, its colour, and the id it went out with.
+    private (Guid Form, LabelColor Colour, Guid Id) _labelAttempt;
+    private Guid? _renamedLabel;
+    private string _expectedLabelName = "";
+
+    private bool _saving;
+    private ErrorDto? _error;
+    private Func<Task> _retry = () => Task.CompletedTask;
+    private Guid _changeId;
+    private string? _sent;
+
+    private int Done => _items.Count(i => i.Done);
+
+    [Parameter, EditorRequired]
+    public BoardDto Board { get; set; } = null!;
+
+    /// <summary>The card as it was when the dialog opened.</summary>
+    [Parameter, EditorRequired]
+    public CardDto Card { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Guid ListId { get; set; }
+
+    [Parameter, EditorRequired]
+    public Func<UpdateCardRequest, Task<ErrorDto?>> OnSave { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Func<Task<ErrorDto?>> OnRemove { get; set; } = null!;
+
+    /// <summary>Loads the board again and answers the card and its list, or that it is gone.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task<(ErrorDto? Error, CardDto? Card, Guid ListId)>> OnReload { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Func<string, Guid, LabelColor, Task<ErrorDto?>> OnCreateLabel { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Func<Guid, string, string, Task<ErrorDto?>> OnRenameLabel { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Func<Guid, Task<(ErrorDto? Error, string? Current)>> OnReloadLabel { get; set; } = null!;
+
+    /// <summary>Something that did not work on the board behind the dialog, such as loading it again.</summary>
+    [Parameter]
+    public ErrorDto? BoardError { get; set; }
+
+    [Parameter]
+    public bool BoardBusy { get; set; }
+
+    [Parameter]
+    public EventCallback OnRetryBoard { get; set; }
+
+    [Parameter]
+    public EventCallback OnReloadBoard { get; set; }
+
+    [Parameter]
+    public EventCallback OnDismissBoardError { get; set; }
+
+    /// <summary>The card was removed by someone else.</summary>
+    [Parameter]
+    public EventCallback OnGone { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    protected override void OnInitialized() => Take(Card, ListId);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusNewItem && _newItemInput is not null)
+        {
+            _focusNewItem = false;
+            await _newItemInput.Element.FocusAsync();
+        }
+
+        if (_focusButton is { } button)
+        {
+            _focusButton = null;
+            await Js.InvokeVoidAsync("taskBoard.focus", button);
+        }
+    }
+
+    private void StartAddingItem() => (_addingItem, _focusNewItem) = (true, true);
+
+    private void Take(CardDto card, Guid list)
+    {
+        (_title, _description, _listId, _due, _version) = (card.Title, card.Description, list, card.DueDate, card.Version);
+        _labels.Clear();
+        _labels.UnionWith(card.LabelIds);
+        _assignees.Clear();
+        _assignees.UnionWith(card.AssigneeIds);
+        _items = [.. card.Checklist.Select(i => new Item(i.Id, i.Text, i.Done))];
+        (_newItem, _addingItem, _editedItem) = ("", false, null);
+    }
+
+    private static void Choose(HashSet<Guid> chosen, Guid id, bool wanted)
+    {
+        if (wanted)
+        {
+            chosen.Add(id);
+        }
+        else
+        {
+            chosen.Remove(id);
+        }
+    }
+
+    private void OnNewItemKey(KeyboardEventArgs key)
+    {
+        // While an input method composes a character, Enter and Esc belong to it.
+        if (key.Key == "Enter" && !key.IsComposing)
+        {
+            AddItem();
+        }
+    }
+
+    // On the field and on the button beside it.
+    private void OnNewItemEscape(KeyboardEventArgs key)
+    {
+        if (key.Key == "Escape" && !key.IsComposing)
+        {
+            (_addingItem, _newItem, _focusButton) = (false, "", "add-item");
+        }
+    }
+
+    private void OnItemKey(KeyboardEventArgs key, Guid item)
+    {
+        if (key.Key is "Enter" or "Escape" && !key.IsComposing)
+        {
+            (_editedItem, _focusButton) = (null, $"rename-item-{item}");
+        }
+    }
+
+    private void CloseCreateLabel() => (_creatingLabel, _focusButton) = (false, "new-label");
+
+    private void CloseRename(Guid label) => (_renamedLabel, _focusButton) = (null, $"rename-label-{label}");
+
+    private void AddItem()
+    {
+        if (!string.IsNullOrWhiteSpace(_newItem))
+        {
+            _items.Add(new Item(Guid.NewGuid(), _newItem.Trim(), false));
+            (_newItem, _focusNewItem) = ("", true);
+        }
+    }
+
+    private void StartCreateLabel()
+    {
+        _creatingLabel = true;
+        // Offers the colour that is used least.
+        _colour = Enum.GetValues<LabelColor>().MinBy(colour => Board.Labels.Count(l => l.Color == colour));
+    }
+
+    private Task<ErrorDto?> CreateLabelAsync(string name, Guid id)
+    {
+        // The form's id stays while the name does. Another colour is another label, so it needs an id of its own,
+        // and keeps it while nothing changes.
+        if ((_labelAttempt.Form, _labelAttempt.Colour) != (id, _colour))
+        {
+            _labelAttempt = (id, _colour, Guid.NewGuid());
+        }
+
+        return OnCreateLabel(name, _labelAttempt.Id, _colour);
+    }
+
+    private void StartRename(LabelDto label) => (_renamedLabel, _expectedLabelName) = (label.Id, label.Name);
+
+    private async Task<(ErrorDto? Error, string? Current)> ReloadLabelNameAsync(Guid label)
+    {
+        var reloaded = await OnReloadLabel(label);
+        if (reloaded.Error is null)
+        {
+            _expectedLabelName = reloaded.Current ?? _expectedLabelName;
+        }
+
+        return reloaded;
+    }
+
+    private Task RetryAsync() => _retry();
+
+    private async Task SaveAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        // An item that was typed but not added yet is not thrown away.
+        AddItem();
+        if (string.IsNullOrWhiteSpace(_title))
+        {
+            _error = new ErrorDto("invalid", $"A card title has 1 to {Limits.CardTitle} characters.");
+            return;
+        }
+
+        if (_items.Any(i => string.IsNullOrWhiteSpace(i.Text)))
+        {
+            _error = new ErrorDto("invalid", $"A checklist item has 1 to {Limits.ItemText} characters.");
+            return;
+        }
+
+        var content = new UpdateCardRequest(Guid.Empty, _version, _title, _description, _listId, _due,
+            [.. _labels.Order()], [.. _assignees.Order()], [.. _items.Select(i => new ChecklistItemDto(i.Id, i.Text, i.Done))]);
+        // The same content keeps its id, so that trying again after a lost answer is not refused as a conflict.
+        var key = JsonSerializer.Serialize(content);
+        if (key != _sent)
+        {
+            (_changeId, _sent) = (Guid.NewGuid(), key);
+        }
+
+        await SendAsync(() => OnSave(content with { ChangeId = _changeId }), SaveAsync);
+    }
+
+    private Task RemoveAsync() => _saving ? Task.CompletedTask : SendAsync(OnRemove, RemoveAsync);
+
+    private async Task SendAsync(Func<Task<ErrorDto?>> send, Func<Task> again)
+    {
+        (_saving, _error, _retry) = (true, null, again);
+        StateHasChanged();
+        _error = await send();
+        _saving = false;
+        if (_error is null)
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        var refusal = _error!;
+        _saving = true;
+        var (error, card, list) = await OnReload();
+        _saving = false;
+        if (error is not null)
+        {
+            // Still to be reloaded; say why it did not work.
+            _error = refusal with { Message = error.Message };
+        }
+        else if (card is null)
+        {
+            await OnGone.InvokeAsync();
+        }
+        else
+        {
+            _error = null;
+            Take(card, list);
+        }
+    }
+}

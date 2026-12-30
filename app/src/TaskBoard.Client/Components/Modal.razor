@@ -1,0 +1,56 @@
+@* A Fluent UI dialog that is open for as long as it is on the page. A click outside does nothing; Esc closes it. *@
+<FluentDialog @ref="_dialog" Modal="true" Class="@Class" OnStateChange="OnStateChangeAsync" aria-label="@Label">
+    <div class="modal-content" data-testid="@TestId" data-busy="@(Busy ? "true" : null)">
+        @ChildContent
+    </div>
+</FluentDialog>
+
+@code {
+    private FluentDialog? _dialog;
+
+    /// <summary>The name of the dialog for screen readers.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    [Parameter]
+    public string? TestId { get; set; }
+
+    /// <summary>While something is saved the dialog stays open.</summary>
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter, EditorRequired]
+    public RenderFragment ChildContent { get; set; } = null!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _dialog!.ShowAsync();
+        }
+    }
+
+    private async Task OnStateChangeAsync(DialogEventArgs state)
+    {
+        if (state.State != DialogState.Closed)
+        {
+            return;
+        }
+
+        if (Busy)
+        {
+            // The browser closes a dialog on a second Esc whatever the page says.
+            await _dialog!.ShowAsync();
+        }
+        else
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+}

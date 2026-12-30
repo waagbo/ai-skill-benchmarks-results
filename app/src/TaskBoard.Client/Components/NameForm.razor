@@ -1,0 +1,155 @@
+@* One text field that adds or renames something. From Save until the answer it is locked. *@
+@inject IJSRuntime Js
+
+@* data-esc: Esc closes this form, not the dialog around it. *@
+<div class="name-form" data-esc="@(ShowCancel ? "form" : null)">
+    <FluentTextInput @ref="_input" Value="@_text" ValueChanged="@(value => _text = value ?? string.Empty)" Immediate="true" ImmediateDelay="0"
+                     Placeholder="@Label" AriaLabel="@Label" MaxLength="MaxLength" TextInputType="InputType" Disabled="_saving" Width="100%"
+                     data-testid="@InputTestId" @onkeydown="OnKeyAsync" />
+    @ChildContent?.Invoke(_saving)
+    @if (_error is not null)
+    {
+        <Notice Error="_error" OnRetry="SubmitAsync" Disabled="_saving"
+                OnReload="@(OnReload is null ? default : EventCallback.Factory.Create(this, ReloadAsync))" />
+    }
+    <div class="form-buttons" @onkeydown="OnButtonKeyAsync">
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SubmitAsync" Disabled="_saving" data-testid="@SubmitTestId">@SubmitText</FluentButton>
+        @if (ShowCancel)
+        {
+            <FluentButton OnClick="CancelAsync" Disabled="_saving">Cancel</FluentButton>
+        }
+    </div>
+</div>
+
+@code {
+    private FluentTextInput? _input;
+    private string _text = "";
+    private Guid _id;
+    private string? _sent;
+    private bool _saving;
+    private bool _focus;
+    private ErrorDto? _error;
+
+    /// <summary>What the field is for.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string SubmitText { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public int MaxLength { get; set; }
+
+    /// <summary>Said when the field is left empty.</summary>
+    [Parameter, EditorRequired]
+    public string Rule { get; set; } = "";
+
+    [Parameter]
+    public string InitialValue { get; set; } = "";
+
+    [Parameter]
+    public TextInputType InputType { get; set; } = TextInputType.Text;
+
+    /// <summary>False for a form that is always there.</summary>
+    [Parameter]
+    public bool ShowCancel { get; set; } = true;
+
+    [Parameter]
+    public string? InputTestId { get; set; }
+
+    [Parameter]
+    public string? SubmitTestId { get; set; }
+
+    /// <summary>
+    /// Saves the text. The id stays the same while the text does, so that trying again after a lost answer
+    /// adds nothing. Answers the refusal, or null when saved.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public Func<string, Guid, Task<ErrorDto?>> OnSubmit { get; set; } = null!;
+
+    /// <summary>The form is finished with: saved or cancelled.</summary>
+    [Parameter]
+    public EventCallback OnDone { get; set; }
+
+    /// <summary>Loads again after someone else's change and answers the current name, if there is still one.</summary>
+    [Parameter]
+    public Func<Task<(ErrorDto? Error, string? Current)>>? OnReload { get; set; }
+
+    /// <summary>Further fields; told whether the form is locked.</summary>
+    [Parameter]
+    public RenderFragment<bool>? ChildContent { get; set; }
+
+    protected override void OnInitialized() => _text = InitialValue;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if ((firstRender || _focus) && !_saving && _input is not null)
+        {
+            _focus = false;
+            await Js.InvokeVoidAsync("taskBoard.focusWhenReady", _input.Element);
+        }
+    }
+
+    // While an input method composes a character, Enter and Esc belong to it.
+    private Task OnKeyAsync(KeyboardEventArgs key) => (key.IsComposing ? null : key.Key) switch
+    {
+        "Enter" => SubmitAsync(),
+        "Escape" => CancelAsync(),
+        _ => Task.CompletedTask,
+    };
+
+    // Enter presses the button that has the focus; Esc has to close the form from there too.
+    private Task OnButtonKeyAsync(KeyboardEventArgs key) => key.Key == "Escape" ? CancelAsync() : Task.CompletedTask;
+
+    private Task CancelAsync() => _saving || !ShowCancel ? Task.CompletedTask : OnDone.InvokeAsync();
+
+    private async Task SubmitAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_text))
+        {
+            _error = new ErrorDto("invalid", Rule);
+            return;
+        }
+
+        if (_text != _sent)
+        {
+            (_id, _sent) = (Guid.NewGuid(), _text);
+        }
+
+        (_saving, _error) = (true, null);
+        StateHasChanged();
+        _error = await OnSubmit(_text, _id);
+        _saving = false;
+        if (_error is null)
+        {
+            await OnDone.InvokeAsync();
+        }
+        else
+        {
+            // A locked field loses the focus; give it back.
+            _focus = true;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        var refusal = _error!;
+        _saving = true;
+        var (error, current) = await OnReload!();
+        _saving = false;
+        if (error is not null)
+        {
+            // Still to be reloaded; say why it did not work.
+            _error = refusal with { Message = error.Message };
+            return;
+        }
+
+        _error = null;
+        _text = current ?? _text;
+    }
+}
