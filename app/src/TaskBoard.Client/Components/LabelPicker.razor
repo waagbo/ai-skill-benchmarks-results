@@ -1,0 +1,119 @@
+@inject ApiClient Api
+
+<div>
+    <h3>Labels</h3>
+    <div class="chips">
+        @foreach (var label in Board.Labels.Where(l => Selected.Contains(l.Id)))
+        {
+            <LabelChip @key="label.Id" Value="label" />
+        }
+    </div>
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button" Disabled="Disabled"
+                  aria-expanded="@(_open ? "true" : "false")"
+                  IconStart="@(new Icons.Regular.Size16.Add())" OnClick="@(() => _open = !_open)">Add a label</FluentButton>
+    @if (_open)
+    {
+        <div class="picker">
+            @foreach (var label in Board.Labels)
+            {
+                <div class="row" @key="label.Id">
+                    <FluentCheckbox Label="@label.Name" Value="Selected.Contains(label.Id)" Disabled="Disabled"
+                                    ValueChanged="@(on => Toggle(label.Id, on))" />
+                    <span class="swatch label-@label.Color.ToString().ToLowerInvariant()" aria-hidden="true"></span>
+                    <span class="spacer"></span>
+                    <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small" IconOnly="true" Disabled="Disabled"
+                                  IconStart="@(new Icons.Regular.Size16.Edit())" aria-label="@($"Rename label {label.Name}")"
+                                  OnClick="@(() => Edit(label.Id, label.Name, label.Color))" />
+                </div>
+            }
+            <p class="hint">Labels belong to the board. A new or renamed label is saved at once.</p>
+            <FluentTextInput @key="@($"name-{_editing}")" @bind-Value="_name" Immediate="true" ImmediateDelay="0" Width="100%"
+                             Label="@(_editing is null ? "New label" : "Rename label")" MaxLength="Limits.LabelName"
+                             Disabled="@(Disabled || _busy)" />
+            <FluentSelect TOption="LabelColor" TValue="LabelColor" Label="Colour" Items="Enum.GetValues<LabelColor>()" Width="100%"
+                          OptionValue="@(c => c)" OptionText="@(c => c.ToString())" @bind-Value="_color" Disabled="@(Disabled || _busy)" />
+            @if (_error is not null)
+            {
+                <p class="error" role="alert">@_error</p>
+            }
+            <div class="row">
+                <FluentButton Disabled="@(Disabled || _busy)" OnClick="SaveAsync">@(_editing is null ? "Create label" : "Save label")</FluentButton>
+                @if (_editing is not null)
+                {
+                    <FluentButton Disabled="@(Disabled || _busy)" OnClick="@(() => Edit(null, null, default))">Cancel rename</FluentButton>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private bool _open;
+    private bool _busy;
+    private Guid? _editing;
+    private string? _name;
+    private LabelColor _color;
+    private string? _error;
+
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    /// <summary>The labels chosen on the card. Saved with the card.</summary>
+    [Parameter, EditorRequired] public HashSet<Guid> Selected { get; set; } = null!;
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public Func<Task> BoardChanged { get; set; } = null!;
+
+    private void Toggle(Guid id, bool on)
+    {
+        if (on)
+        {
+            Selected.Add(id);
+        }
+        else
+        {
+            Selected.Remove(id);
+        }
+    }
+
+    private void Edit(Guid? id, string? name, LabelColor color) => (_editing, _name, _color, _error) = (id, name, color, null);
+
+    private async Task SaveAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_name))
+        {
+            _error = "Give the label a name.";
+            return;
+        }
+
+        _busy = true;
+        var request = new LabelRequest(_name.Trim(), _color);
+        var url = $"api/boards/{Board.Id}/labels";
+        string? error;
+        if (_editing is { } id)
+        {
+            error = (await Api.PutAsync($"{url}/{id}", request)).Error;
+        }
+        else
+        {
+            var created = await Api.PostAsync<LabelDto>(url, request);
+            error = created.Error;
+            if (created.Ok)
+            {
+                // The new label goes straight onto the card being edited.
+                Selected.Add(created.Value!.Id);
+            }
+        }
+
+        await BoardChanged();
+        _busy = false;
+        if (error is null)
+        {
+            Edit(null, null, default);
+        }
+
+        _error = error;
+    }
+}

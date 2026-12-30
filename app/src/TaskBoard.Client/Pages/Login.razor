@@ -1,0 +1,59 @@
+@page "/login"
+@inject Session Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<div class="login">
+    <h1>Task board</h1>
+    <form @onsubmit="SignInAsync" @onsubmit:preventDefault novalidate>
+        <FluentTextInput Label="Email" @bind-Value="_email" Immediate="true" ImmediateDelay="0"
+                         TextInputType="TextInputType.Email" AutoComplete="username" Disabled="_busy"
+                         Width="100%" data-testid="login-email" @onkeydown="OnKey" />
+        <FluentTextInput Label="Password" @bind-Value="_password" Immediate="true" ImmediateDelay="0"
+                         TextInputType="TextInputType.Password" AutoComplete="current-password" Disabled="_busy"
+                         Width="100%" data-testid="login-password" @onkeydown="OnKey" />
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+        <FluentButton Appearance="ButtonAppearance.Primary" Disabled="_busy" OnClick="SignInAsync" data-testid="login-submit">
+            Sign in
+        </FluentButton>
+    </form>
+</div>
+
+@code {
+    private string? _email;
+    private string? _password;
+    private string? _error;
+    private bool _busy;
+
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
+    private Task OnKey(KeyboardEventArgs e) => e.Key == "Enter" ? SignInAsync() : Task.CompletedTask;
+
+    private async Task SignInAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrEmpty(_password))
+        {
+            _error = "Enter your email address and password.";
+            return;
+        }
+
+        _busy = true;
+        _error = await Session.SignInAsync(_email.Trim(), _password);
+        _busy = false;
+        if (_error is null)
+        {
+            // Only a path on this site: a link must not send the user elsewhere after sign-in.
+            var local = ReturnUrl is ['/', ..] && ReturnUrl is not ['/', '/' or '\\', ..];
+            Navigation.NavigateTo(local ? ReturnUrl! : "/", replace: true);
+        }
+    }
+}

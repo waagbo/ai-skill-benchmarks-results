@@ -1,0 +1,135 @@
+@inject ApiClient Api
+@inject Session Session
+@inject NavigationManager Navigation
+
+<FluentDialog @ref="_dialog" Class="members-modal" PreventDismissOnEscape="true" aria-label="Members">
+    <div class="members">
+        <h2>Members</h2>
+        <ul>
+            @foreach (var member in Board.Members)
+            {
+                <li class="row" @key="member.Id">
+                    <Person Value="member" />
+                    <span>@member.Name<br /><small>@member.Email</small></span>
+                    <span class="spacer"></span>
+                    @if (member.Id == Board.OwnerId)
+                    {
+                        <small>Owner</small>
+                    }
+                    else if (_removing == member.Id)
+                    {
+                        <span>Remove?</span>
+                        <FluentButton Appearance="ButtonAppearance.Primary" Disabled="_busy" OnClick="@(() => RemoveAsync(member.Id))">Yes, remove</FluentButton>
+                        <FluentButton Disabled="_busy" OnClick="@(() => _removing = null)">Keep</FluentButton>
+                    }
+                    else if (IsOwner)
+                    {
+                        <FluentButton Disabled="_busy" aria-label="@($"Remove {member.Name}")" OnClick="@(() => _removing = member.Id)">Remove</FluentButton>
+                    }
+                </li>
+            }
+        </ul>
+
+        @if (IsOwner)
+        {
+            <div class="row end">
+                <FluentTextInput @bind-Value="_email" Immediate="true" ImmediateDelay="0" Label="Add a member by email"
+                                 TextInputType="TextInputType.Email" Disabled="_busy" @onkeydown="OnEmailKey" />
+                <FluentButton Disabled="_busy" OnClick="AddAsync">Add</FluentButton>
+            </div>
+        }
+
+        @if (_error is not null)
+        {
+            <p class="error" role="alert">@_error</p>
+        }
+
+        <div class="dialog-footer">
+            @if (IsOwner && _deleting)
+            {
+                <span role="alert">Delete this board with all its cards? This cannot be undone.</span>
+                <FluentButton Disabled="_busy" OnClick="DeleteAsync">Delete the board</FluentButton>
+                <FluentButton Disabled="_busy" OnClick="@(() => _deleting = false)">Keep it</FluentButton>
+            }
+            else if (IsOwner)
+            {
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="danger" Disabled="_busy" OnClick="@(() => _deleting = true)">Delete board</FluentButton>
+            }
+            <span class="spacer"></span>
+            <FluentButton Disabled="_busy" OnClick="CloseAsync" data-escape="true">Close</FluentButton>
+        </div>
+    </div>
+</FluentDialog>
+
+@code {
+    private FluentDialog? _dialog;
+    private string? _email;
+    private string? _error;
+    private Guid? _removing;
+    private bool _deleting;
+    private bool _busy;
+
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter] public Func<Task> Changed { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private bool IsOwner => Session.User?.Id == Board.OwnerId;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _dialog!.ShowAsync();
+        }
+    }
+
+    private Task OnEmailKey(KeyboardEventArgs e) => e.Key == "Enter" ? AddAsync() : Task.CompletedTask;
+
+    private async Task AddAsync()
+    {
+        if (_busy || string.IsNullOrWhiteSpace(_email))
+        {
+            return;
+        }
+
+        if (await ChangeAsync(() => Api.PostAsync($"api/boards/{Board.Id}/members", new AddMemberRequest(_email.Trim()))))
+        {
+            _email = null;
+        }
+    }
+
+    private async Task RemoveAsync(Guid id)
+    {
+        await ChangeAsync(() => Api.DeleteAsync($"api/boards/{Board.Id}/members/{id}"));
+        _removing = null;
+    }
+
+    private async Task DeleteAsync()
+    {
+        _busy = true;
+        var result = await Api.DeleteAsync($"api/boards/{Board.Id}");
+        _busy = false;
+        _error = result.Error;
+        if (result.Ok)
+        {
+            await _dialog!.HideAsync();
+            Navigation.NavigateTo("/");
+        }
+    }
+
+    private async Task<bool> ChangeAsync(Func<Task<ApiResult<bool>>> send)
+    {
+        _busy = true;
+        var result = await send();
+        await Changed();
+        _busy = false;
+        _error = result.Error;
+        return result.Ok;
+    }
+
+    private async Task CloseAsync()
+    {
+        await _dialog!.HideAsync();
+        await OnClose.InvokeAsync();
+    }
+}

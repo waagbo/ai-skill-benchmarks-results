@@ -1,0 +1,83 @@
+@inject ApiClient Api
+
+@* The whole list takes a drop, so that an empty list does too. A card's own zone comes first. *@
+<FluentDropZone TItem="DropSpot" Item="new DropSpot(List.Id, null)" Droppable="!Busy"
+                Class="@(Over == new DropSpot(List.Id, null) ? "list-zone over" : "list-zone")">
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+    <div class="list-header">
+        @if (_renaming)
+        {
+            <InlineForm Label="List name" SubmitText="Save" Initial="@List.Name" MaxLength="Limits.ListName"
+                        Submit="RenameAsync" OnClose="@(() => _renaming = false)" />
+        }
+        else
+        {
+            <h2>@List.Name <span class="count">@Visible.Count</span></h2>
+            @* Built anew after a move: the menu loses its trigger when its list changes place in the page. *@
+            <div @key="Index">
+                <FluentButton Id="@MenuId" Appearance="ButtonAppearance.Transparent" IconOnly="true" Size="ButtonSize.Small"
+                              IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" aria-label="@($"Actions for list {List.Name}")" />
+                <FluentMenu Trigger="@MenuId">
+                    <FluentMenuList>
+                        <FluentMenuItem OnClick="@(() => _renaming = true)">Rename</FluentMenuItem>
+                        <FluentMenuItem Disabled="@(Index == 0 || Busy)" OnClick="@(() => MoveAsync(Index - 1))">Move left</FluentMenuItem>
+                        <FluentMenuItem Disabled="@(Index == Count - 1 || Busy)" OnClick="@(() => MoveAsync(Index + 1))">Move right</FluentMenuItem>
+                    </FluentMenuList>
+                </FluentMenu>
+            </div>
+        }
+    </div>
+
+    <div class="cards">
+        @foreach (var card in Visible)
+        {
+            <FluentDropZone @key="card.Id" TItem="DropSpot" Item="new DropSpot(List.Id, card.Id)"
+                            Draggable="!Busy" Droppable="!Busy" StopPropagation="true"
+                            Class="@(Over?.CardId == card.Id ? "card-zone over" : "card-zone")">
+                <CardTile Card="card" Board="Board" OnOpen="OnOpenCard" OnKeyMove="OnKeyMove" />
+            </FluentDropZone>
+        }
+    </div>
+
+    @if (_adding)
+    {
+        <InlineForm Label="Card title" InputTestId="card-title-input" SubmitTestId="card-add-submit" SubmitText="Add card"
+                    MaxLength="Limits.CardTitle" Submit="AddCardAsync" OnClose="@(() => _adding = false)" />
+    }
+    else
+    {
+        <FluentButton Appearance="ButtonAppearance.Transparent" Class="add-card" data-testid="card-add"
+                      IconStart="@(new Icons.Regular.Size16.Add())" OnClick="@(() => _adding = true)">
+            Add a card
+        </FluentButton>
+    }
+</section>
+</FluentDropZone>
+
+@code {
+    private bool _adding;
+    private bool _renaming;
+
+    [Parameter, EditorRequired] public ListDto List { get; set; } = null!;
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter, EditorRequired] public List<CardDto> Visible { get; set; } = null!;
+    [Parameter] public int Index { get; set; }
+    [Parameter] public int Count { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    /// <summary>Where the dragged card is now.</summary>
+    [Parameter] public DropSpot? Over { get; set; }
+    [Parameter, EditorRequired] public Func<Func<string, Task<ApiResult<bool>>>, Task<string?>> Change { get; set; } = null!;
+    [Parameter] public EventCallback<CardDto> OnOpenCard { get; set; }
+    [Parameter] public EventCallback<(Guid CardId, string Key)> OnKeyMove { get; set; }
+
+    private string MenuId => $"menu-{List.Id}";
+
+    private Task<string?> RenameAsync(string name) =>
+        Change(url => Api.PutAsync($"{url}/lists/{List.Id}", new ListNameRequest(name)));
+
+    private Task MoveAsync(int index) =>
+        Change(url => Api.PostAsync($"{url}/lists/{List.Id}/move", new MoveListRequest(index)));
+
+    private Task<string?> AddCardAsync(string title) =>
+        Change(url => Api.PostAsync($"{url}/lists/{List.Id}/cards", new CreateCardRequest(title)));
+}

@@ -1,0 +1,97 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject Session Session
+@inject NavigationManager Navigation
+
+@if (_loadError is not null)
+{
+    <div class="page">
+        <p role="alert">@_loadError</p>
+        <FluentButton OnClick="LoadAsync">Try again</FluentButton>
+    </div>
+}
+else if (_loading)
+{
+    <div class="page"><FluentSpinner /> <span>Loading…</span></div>
+}
+else if (IsLoginPage)
+{
+    @Body
+}
+else if (Session.User is { } user)
+{
+    <header class="topbar">
+        <FluentLink Href="/" Class="brand">
+            <FluentIcon Value="@(new Icons.Regular.Size20.PanelLeftText())" Color="Color.Custom" CustomColor="#fff" />
+            Task board
+        </FluentLink>
+        <span class="topbar-user">
+            <Person Value="user" />
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="on-brand" data-testid="logout" OnClick="SignOutAsync">Sign out</FluentButton>
+        </span>
+    </header>
+    @if (_signOutError is not null)
+    {
+        <p class="error" role="alert">@_signOutError</p>
+    }
+    <main>@Body</main>
+}
+
+@code {
+    private bool _loading = true;
+    private string? _loadError;
+    private string? _signOutError;
+
+    private bool IsLoginPage =>
+        Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0].TrimEnd('/').Equals("login", StringComparison.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += Refresh;
+        Navigation.LocationChanged += OnLocationChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _loadError = await Session.LoadAsync();
+        _loading = false;
+        Guard();
+    }
+
+    // Keeps every page but the sign-in page behind sign-in. The server guards the data itself.
+    private void Guard()
+    {
+        if (!_loading && _loadError is null && Session.User is null && !IsLoginPage)
+        {
+            var path = Navigation.ToBaseRelativePath(Navigation.Uri);
+            var back = path.Length == 0 ? "" : $"?returnUrl={Uri.EscapeDataString("/" + path)}";
+            Navigation.NavigateTo("/login" + back, replace: true);
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        _signOutError = await Session.SignOutAsync();
+        if (_signOutError is null)
+        {
+            // A full load, so that nothing of this user stays in the browser's memory.
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        Guard();
+        Refresh();
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= Refresh;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+}

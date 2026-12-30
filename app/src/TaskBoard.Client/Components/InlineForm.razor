@@ -1,0 +1,65 @@
+<div class="inline-form">
+    <FluentTextInput @bind-Value="_text" Immediate="true" ImmediateDelay="0" AriaLabel="@Label" Placeholder="@Label"
+                     MaxLength="MaxLength" Disabled="_busy" Autofocus="true" Width="100%"
+                     data-testid="@InputTestId" @onkeydown="OnKey" />
+    @if (_error is not null)
+    {
+        <p class="error" role="alert">@_error</p>
+    }
+    <div class="row">
+        <FluentButton Appearance="ButtonAppearance.Primary" Disabled="_busy" OnClick="SubmitAsync" data-testid="@SubmitTestId">@SubmitText</FluentButton>
+        <FluentButton Disabled="_busy" OnClick="OnClose">Cancel</FluentButton>
+    </div>
+</div>
+
+@code {
+    private string? _text;
+    private string? _error;
+    private bool _busy;
+
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = "";
+    [Parameter, EditorRequired] public Func<string, Task<string?>> Submit { get; set; } = null!;
+    [Parameter] public string? InputTestId { get; set; }
+    [Parameter] public string? SubmitTestId { get; set; }
+    [Parameter] public string? Initial { get; set; }
+    [Parameter] public int MaxLength { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    protected override void OnInitialized() => _text = Initial;
+
+    private async Task OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await SubmitAsync();
+        }
+        else if (e.Key == "Escape" && !_busy)
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+
+    // Locked until the answer comes. A failure keeps the form open with what was typed.
+    private async Task SubmitAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_text))
+        {
+            _error = $"Enter a {Label.ToLowerInvariant()}.";
+            return;
+        }
+
+        _busy = true;
+        _error = await Submit(_text.Trim());
+        _busy = false;
+        if (_error is null)
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+}
