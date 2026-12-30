@@ -1,0 +1,51 @@
+@page "/"
+@inject BoardsApi Api
+
+<PageTitle>Boards · Task board</PageTitle>
+
+<div class="tb-page-header">
+    <h1 class="tb-page-title">Boards</h1>
+</div>
+<div class="tb-page-body">
+    <ErrorMessage Message="@error" />
+    @if (boards is not null)
+    {
+        @if (boards.Count == 0)
+        {
+            <p class="boards__empty">You don't belong to any board yet. Create one to get started.</p>
+        }
+        <div class="boards">
+            @foreach (var board in boards)
+            {
+                <FluentAnchorButton @key="board.Id" Href="@($"/boards/{board.Id}")" Class="boards__tile" data-testid="board-tile">
+                    <span class="boards__name">@board.Name</span>
+                </FluentAnchorButton>
+            }
+            <NewBoard OnCreated="LoadAsync" />
+        </div>
+    }
+    else if (error is null)
+    {
+        <p>Loading…</p>
+    }
+</div>
+
+@code {
+    private List<BoardSummary>? boards;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            boards = await Api.ListAsync();
+            error = null;
+        }
+        catch (ApiException e)
+        {
+            error = e.Message;
+        }
+    }
+}

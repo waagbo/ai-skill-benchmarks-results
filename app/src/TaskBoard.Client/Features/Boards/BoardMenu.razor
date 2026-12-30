@@ -1,0 +1,47 @@
+@* What is done to the Board as a whole. Only the Owner has this menu. *@
+@inject SessionState Session
+@inject IDialogService DialogService
+@inject NavigationManager Navigation
+
+@if (mayDelete)
+{
+    <FluentButton Id="board-menu" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                  IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" Title="Board menu" aria-label="Board menu"
+                  data-testid="board-menu" />
+    <FluentMenu Trigger="board-menu">
+        <FluentMenuList>
+            <FluentMenuItem IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="DeleteAsync" data-testid="board-delete">
+                Delete board
+            </FluentMenuItem>
+        </FluentMenuList>
+    </FluentMenu>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public BoardView Board { get; set; } = default!;
+
+    private bool mayDelete;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var user = await Session.GetUserAsync();
+        mayDelete = user is not null && Board.RoleOf(user.Id)?.MayDeleteBoard() == true;
+    }
+
+    private async Task DeleteAsync()
+    {
+        var dialog = await DialogService.ShowDialogAsync<DeleteBoardDialog>(options =>
+        {
+            options.Modal = true;
+            options.Width = "540px";
+            options.Parameters.Add(nameof(DeleteBoardDialog.BoardId), Board.Id);
+            options.Parameters.Add(nameof(DeleteBoardDialog.Name), Board.Name);
+        });
+
+        if (!dialog.Cancelled)
+        {
+            Navigation.NavigateTo("/");
+        }
+    }
+}

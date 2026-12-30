@@ -1,0 +1,87 @@
+@* One Board. Only loads it and holds its filter: the header and the body are components of their own. *@
+@page "/boards/{BoardId:guid}"
+@using System.Net
+@inject BoardsApi Api
+@inject NavigationManager Navigation
+@inject BoardNotFoundSignal BoardNotFound
+@implements IDisposable
+
+<PageTitle>@(board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (error is not null)
+{
+    <div class="tb-page-body">
+        <ErrorMessage Message="@error" />
+    </div>
+}
+
+@if (board is not null)
+{
+    <div @key="board.Id">
+        <BoardHeader Board="board" OnChanged="ReloadAsync" @bind-Filter="filter" />
+        <CascadingValue Value="filter">
+            <BoardBody Board="board" OnChanged="ReloadAsync" />
+        </CascadingValue>
+    </div>
+}
+else if (error is null)
+{
+    <p class="tb-loading">Loading…</p>
+}
+
+@code {
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    private BoardView? board;
+    // Not saved anywhere: every Board opens unfiltered.
+    private CardFilter filter = CardFilter.None;
+    private string? error;
+
+    protected override void OnInitialized() => BoardNotFound.Raised += OnBoardNotFound;
+
+    public void Dispose() => BoardNotFound.Raised -= OnBoardNotFound;
+
+    // Something asked of a Board was not there. Reloading shows whether this page's Board is still the User's.
+    private void OnBoardNotFound(Guid boardId)
+    {
+        if (boardId == board?.Id)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await ReloadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (board?.Id != BoardId)
+        {
+            board = null;
+            filter = CardFilter.None;
+            await ReloadAsync();
+        }
+    }
+
+    // Also handed to the header and the body, which call it after changing the Board.
+    private async Task ReloadAsync()
+    {
+        try
+        {
+            board = await Api.GetAsync(BoardId);
+            error = null;
+        }
+        catch (ApiException e) when (e.Status == HttpStatusCode.NotFound)
+        {
+            // Never a Board of theirs, deleted, or no longer theirs.
+            board = null;
+            Navigation.NotFound();
+        }
+        catch (ApiException e)
+        {
+            error = e.Message;
+        }
+    }
+}

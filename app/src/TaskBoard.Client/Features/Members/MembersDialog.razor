@@ -1,0 +1,108 @@
+@* Who belongs to a Board. The Owner also adds and removes Members here. *@
+@using System.Net
+@using TaskBoard.Client.Features.Boards
+@inject BoardsApi Boards
+@inject MembersApi Api
+@inject SessionState Session
+
+<FluentDialogBody data-testid="members-dialog" data-dialog-name="Members">
+    <TitleTemplate>Members</TitleTemplate>
+    <ChildContent>
+        @if (board is not null)
+        {
+            <ul class="members__list">
+                @foreach (var member in board.Members)
+                {
+                    <li @key="member.UserId" class="members__row" data-testid="member" data-member-name="@member.Name">
+                        <UserAvatar Name="@member.Name" Size="28" />
+                        <span class="members__name">@member.Name</span>
+                        <span class="members__role">@member.Role</span>
+                        @if (mayManage)
+                        {
+                            <span class="members__action">
+                                @if (member.Role.MayBeRemoved())
+                                {
+                                    <FluentButton Appearance="ButtonAppearance.Transparent" Class="tb-danger-button"
+                                                  Disabled="pending.Busy" OnClick="@(() => RemoveAsync(member))"
+                                                  aria-label="@($"Remove {member.Name}")" data-testid="member-remove">
+                                        Remove
+                                    </FluentButton>
+                                }
+                            </span>
+                        }
+                    </li>
+                }
+            </ul>
+
+            @if (mayManage)
+            {
+                <div class="members__add">
+                    <EditForm Model="form" OnSubmit="AddAsync">
+                        <FluentTextInput Label="Add a member by email address" TextInputType="TextInputType.Email"
+                                         @bind-Value="form.Email" autocomplete="off" data-testid="member-email" />
+                        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="pending.Busy"
+                                      data-testid="member-add">
+                            Add
+                        </FluentButton>
+                    </EditForm>
+                </div>
+            }
+        }
+        else if (pending.Error is null)
+        {
+            <p>Loading…</p>
+        }
+        <ErrorMessage Message="@pending.Error" />
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="@(() => Dialog.CloseAsync())">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    private readonly Form form = new();
+    private readonly PendingChange pending = new();
+    private BoardView? board;
+    private bool mayManage;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            board = await Boards.GetAsync(BoardId);
+            var user = await Session.GetUserAsync();
+            mayManage = user is not null && board.RoleOf(user.Id)?.MayManageMembers() == true;
+        }
+        catch (ApiException e) when (e.Status == HttpStatusCode.NotFound)
+        {
+            // No longer theirs to see. Whoever opened the dialog finds that out too.
+            await Dialog.CloseAsync();
+        }
+        catch (ApiException e)
+        {
+            pending.Error = e.Message;
+        }
+    }
+
+    private Task AddAsync() => pending.RunAsync(async () =>
+    {
+        await Api.AddAsync(BoardId, form.Email);
+        form.Email = "";
+    }, LoadAsync);
+
+    private Task RemoveAsync(BoardMember member) =>
+        pending.RunAsync(() => Api.RemoveAsync(BoardId, member.UserId), LoadAsync);
+
+    private sealed class Form
+    {
+        public string Email { get; set; } = "";
+    }
+}

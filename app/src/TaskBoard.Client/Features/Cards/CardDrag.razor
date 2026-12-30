@@ -1,0 +1,134 @@
+@* Dragging Cards on a Board: which Card is in the hand, where it would land, and the move when it is dropped.
+   CardDropList and ListCards, inside, say where the pointer is, and ListCards marks the landing place. *@
+@inject CardsApi Api
+
+@if (error is not null)
+{
+    <div class="card-drag__error">
+        <ErrorMessage Message="@error" />
+    </div>
+}
+<FluentDragContainer TItem="CardGrab" OnDragStart="PickUp" OnDropEnd="Drop" OnDragEnd="LetGo">
+    @* The Lists keep dragover to themselves, so this hears only the pointer outside them, where a drop does
+       nothing: the Card is shown going back. *@
+    <div class="card-drag" @ondragover="Back">
+        <CascadingValue Value="this" IsFixed="true">
+            @ChildContent
+        </CascadingValue>
+    </div>
+</FluentDragContainer>
+
+@code {
+    [Parameter, EditorRequired]
+    public BoardView Board { get; set; } = default!;
+
+    /// <summary>Called after a move, also a refused one.</summary>
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private CardGrab? held;
+    // Whether the pointer has named a place, rather than just holding the Card where it was.
+    private bool aimed;
+    private bool moving;
+    private string? error;
+
+    public Guid? HeldCardId => held?.CardId;
+
+    /// <summary>Where the held Card would land; null until the pointer has moved with it.</summary>
+    public CardSpot? Landing { get; private set; }
+
+    public void Over(CardSpot spot) => Point(spot, aimed: true);
+
+    /// <summary>The held Card is back where it was: dropping it now changes nothing.</summary>
+    public void Back()
+    {
+        if (held is not null)
+        {
+            Point(held.From, aimed: false);
+        }
+    }
+
+    /// <summary>Over a List but over none of its Cards: a Card from elsewhere goes to the end of it.</summary>
+    public void OverList(Guid listId)
+    {
+        if (held is not null && (Landing ?? held.From).ListId != listId)
+        {
+            Over(new CardSpot(listId, null));
+        }
+    }
+
+    private void Point(CardSpot spot, bool aimed)
+    {
+        if (held is not null && !moving)
+        {
+            this.aimed = aimed;
+            if (spot != Landing)
+            {
+                Landing = spot;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private void PickUp(FluentDragEventArgs<CardGrab> drag)
+    {
+        if (!moving)
+        {
+            held = drag.Source.Item;
+            aimed = false;
+            Landing = null;
+            error = null;
+            StateHasChanged();
+        }
+    }
+
+    private async Task Drop(FluentDragEventArgs<CardGrab> drag)
+    {
+        if (moving || held is null || !aimed || Landing is not { } spot)
+        {
+            return;
+        }
+
+        // Judged on all the List's Cards, hidden ones too.
+        var there = Board.Cards.Where(card => card.ListId == spot.ListId).Select(card => card.Id).ToList();
+        if (CardOrder.IsAlreadyThere(there, held.CardId, spot.BeforeCardId))
+        {
+            return;
+        }
+
+        // The landing place stays marked until the Board shows the Card there.
+        moving = true;
+        try
+        {
+            await Api.MoveAsync(Board.Id, held.CardId, spot.ListId, spot.BeforeCardId);
+        }
+        catch (ApiException e)
+        {
+            error = e.Message;
+        }
+
+        // Also after a refusal: then the Board is not as it looked.
+        await OnChanged.InvokeAsync();
+        moving = false;
+        PutBack();
+    }
+
+    // The drag is over, dropped or not.
+    private void LetGo(FluentDragEventArgs<CardGrab> drag)
+    {
+        if (!moving)
+        {
+            PutBack();
+        }
+    }
+
+    private void PutBack()
+    {
+        held = null;
+        Landing = null;
+        StateHasChanged();
+    }
+}

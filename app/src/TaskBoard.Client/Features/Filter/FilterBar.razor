@@ -1,0 +1,50 @@
+@* The filter in the Board header: a chip per Label, pressed while it is asked for, and a text. It only says what is
+   asked for. ListCards leaves out the Cards that don't match. *@
+@using TaskBoard.Client.Features.Labels
+
+<div class="filter-bar">
+    <div class="filter-bar__labels" role="group" aria-label="Filter by label">
+        @foreach (var label in Board.Labels)
+        {
+            <FluentToggleButton @key="label.Id" Pressed="@Filter.LabelIds.Contains(label.Id)" title="@label.Name"
+                                Class="@($"{label.Colour.CssClass()} filter-bar__chip")"
+                                data-testid="label-filter" data-label-name="@label.Name"
+                                OnClick="() => ToggleAsync(label.Id)">
+                <span class="filter-bar__name">@label.Name</span>
+            </FluentToggleButton>
+        }
+    </div>
+    <div class="filter-bar__text">
+        <FluentTextInput Value="@Filter.Text" ValueChanged="SetTextAsync" Immediate="true"
+                         TextInputType="TextInputType.Search" Placeholder="Filter cards" AriaLabel="Filter cards"
+                         data-testid="filter-text">
+            <StartTemplate>
+                <FluentIcon Value="@(new Icons.Regular.Size20.Search())" Slot="start" />
+            </StartTemplate>
+        </FluentTextInput>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public BoardView Board { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public CardFilter Filter { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback<CardFilter> FilterChanged { get; set; }
+
+    private Task SetTextAsync(string? text) => FilterChanged.InvokeAsync(Filter with { Text = text ?? "" });
+
+    private Task ToggleAsync(Guid labelId)
+    {
+        var labelIds = Filter.LabelIds.ToHashSet();
+        if (!labelIds.Remove(labelId))
+        {
+            labelIds.Add(labelId);
+        }
+
+        return FilterChanged.InvokeAsync(Filter with { LabelIds = labelIds });
+    }
+}

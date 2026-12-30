@@ -1,0 +1,84 @@
+@* The form for one name: a Board's, List's or Label's, new or renamed, or a new Card's title. Enter saves and Esc
+   cancels. *@
+
+<div class="name-form" @onkeydown="CancelOnEscapeAsync">
+    <EditForm Model="this" OnSubmit="SubmitAsync">
+        <FluentTextInput Label="@(ShowLabel ? Label : null)" AriaLabel="@(ShowLabel ? null : Label)"
+                         Placeholder="@(ShowLabel ? null : Label)" @bind-Value="name" Autofocus="true"
+                         autocomplete="off" data-testid="@InputTestId" />
+        <ErrorMessage Message="@error" />
+        <div class="name-form__actions">
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="busy"
+                          data-testid="@SubmitTestId">
+                @SubmitText
+            </FluentButton>
+            <FluentButton OnClick="@(() => OnCancel.InvokeAsync())">Cancel</FluentButton>
+        </div>
+    </EditForm>
+</div>
+
+@code {
+    [Parameter]
+    public string InitialName { get; set; } = "";
+
+    /// <summary>What the field holds, such as "List name".</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    /// <summary>Above the field. Otherwise it is in the empty field.</summary>
+    [Parameter]
+    public bool ShowLabel { get; set; }
+
+    [Parameter, EditorRequired]
+    public string SubmitText { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string InputTestId { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string SubmitTestId { get; set; } = "";
+
+    /// <summary>Saves the name. A refusal is thrown as <see cref="ApiException"/> and shown here.</summary>
+    [Parameter, EditorRequired]
+    public EventCallback<string> Save { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private string name = "";
+    private string? error;
+    private bool busy;
+
+    protected override void OnInitialized() => name = InitialName;
+
+    private async Task SubmitAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            await Save.InvokeAsync(name);
+        }
+        catch (ApiException e)
+        {
+            error = e.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task CancelOnEscapeAsync(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            await OnCancel.InvokeAsync();
+        }
+    }
+}

@@ -1,0 +1,89 @@
+@* One List of a Board: its name, number of Cards and menu, and under them the Cards. *@
+@using TaskBoard.Client.Features.Cards
+@inject ListsApi Api
+
+<section class="list-panel" aria-label="@List.Name" data-testid="list" data-list-name="@List.Name">
+    @if (renaming)
+    {
+        <div class="list-panel__rename">
+            <NameForm Label="List name" InitialName="@List.Name" SubmitText="Save" InputTestId="list-rename-input"
+                      SubmitTestId="list-rename-submit" Save="RenameAsync" OnCancel="@(() => renaming = false)" />
+        </div>
+    }
+    else
+    {
+        @* A fluent-menu that is moved in the page stops opening. Keyed by place, so a moved List gets a new one. *@
+        <header class="list-panel__header" @key="Place">
+            <h2 class="list-panel__name" title="@List.Name">@List.Name</h2>
+            <span class="list-panel__count">@CardCount</span>
+            <FluentButton Id="@MenuId" Class="list-panel__menu" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                          IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" Title="List actions"
+                          aria-label="@($"Actions for {List.Name}")" />
+            <FluentMenu Trigger="@MenuId">
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="StartRename">Rename</FluentMenuItem>
+                    <FluentMenuItem Disabled="@(pending.Busy || IsFirst)" OnClick="@(() => MoveAsync(ListDirection.Left))">
+                        Move left
+                    </FluentMenuItem>
+                    <FluentMenuItem Disabled="@(pending.Busy || IsLast)" OnClick="@(() => MoveAsync(ListDirection.Right))">
+                        Move right
+                    </FluentMenuItem>
+                    <FluentMenuItem Class="list-panel__remove" Disabled="@(pending.Busy || !ListRemoval.IsAllowed(CardCount))"
+                                    OnClick="RemoveAsync">
+                        Remove
+                        @if (!ListRemoval.IsAllowed(CardCount))
+                        {
+                            <span class="list-panel__why">@ListRemoval.Refusal</span>
+                        }
+                    </FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        </header>
+    }
+    <ErrorMessage Message="@pending.Error" />
+    <ListCards Board="Board" List="List" OnChanged="OnChanged" />
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public BoardView Board { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ListView List { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private readonly PendingChange pending = new();
+    private bool renaming;
+
+    private int CardCount => Board.Cards.Count(card => card.ListId == List.Id);
+
+    private string MenuId => $"list-menu-{List.Id}";
+
+    // Counted from the left.
+    private int Place => Board.Lists.TakeWhile(other => other.Id != List.Id).Count();
+
+    private bool IsFirst => Place == 0;
+
+    private bool IsLast => Place == Board.Lists.Count - 1;
+
+    private void StartRename()
+    {
+        pending.Error = null;
+        renaming = true;
+    }
+
+    private async Task RenameAsync(string name)
+    {
+        await Api.RenameAsync(Board.Id, List.Id, name);
+        await OnChanged.InvokeAsync();
+        renaming = false;
+    }
+
+    private Task MoveAsync(ListDirection direction) => ChangeAsync(() => Api.MoveAsync(Board.Id, List.Id, direction));
+
+    private Task RemoveAsync() => ChangeAsync(() => Api.RemoveAsync(Board.Id, List.Id));
+
+    private Task ChangeAsync(Func<Task> change) => pending.RunAsync(change, () => OnChanged.InvokeAsync());
+}

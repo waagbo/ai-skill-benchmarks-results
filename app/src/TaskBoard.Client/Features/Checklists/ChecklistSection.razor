@@ -1,0 +1,113 @@
+@* "Checklist" in the Card dialog, left column under the description. It changes the draft only. *@
+@using TaskBoard.Client.Features.Cards
+@inherits CardDialogSection
+
+@{
+    var progress = ChecklistProgress.Of(Card.Checklist.Select(item => item.Ticked));
+}
+<section class="checklist @(progress.IsComplete ? "checklist--complete" : null)" aria-label="Checklist">
+    <div class="checklist__header">
+        <span class="tb-section-title">Checklist</span>
+        @if (progress.HasItems)
+        {
+            <span class="checklist__count" data-testid="checklist-progress">@progress</span>
+        }
+    </div>
+    @if (progress.HasItems)
+    {
+        <FluentProgressBar Class="checklist__bar" Min="0" Max="progress.Total" Value="progress.Ticked"
+                           Thickness="ProgressThickness.Large"
+                           State="@(progress.IsComplete ? ProgressState.Success : null)"
+                           aria-label="Checklist progress" />
+    }
+    <ul class="checklist__items">
+        @foreach (var item in Card.Checklist)
+        {
+            @if (item != entry)
+            {
+                <li @key="item" class="checklist__item @(item.Ticked ? "checklist__item--ticked" : null)"
+                    data-testid="checklist-item">
+                    <span class="checklist__tick">
+                        <FluentCheckbox @bind-Value="item.Ticked" AriaLabel="@($"Done: {item.Text}")" />
+                    </span>
+                    <FluentTextInput @bind-Value="item.Text" AriaLabel="Item text" title="@item.Text"
+                                     autocomplete="off" />
+                    <FluentButton Class="checklist__remove" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                                  IconStart="@(new Icons.Regular.Size16.Dismiss())" Title="Remove item"
+                                  aria-label="@($"Remove item: {item.Text}")" OnClick="@(() => Remove(item))" />
+                </li>
+            }
+        }
+        @if (entry is not null)
+        {
+            @* Not the key of its row above once it has joined that: the two are different elements. *@
+            <li @key="(entry, true)" class="checklist__item checklist__item--entry">
+                <FluentTextInput @ref="entryInput" Value="@entry.Text" ValueChanged="Type" Immediate="true"
+                                 AriaLabel="New item" Placeholder="New item" autocomplete="off"
+                                 @onkeydown="KeyDown" data-testid="checklist-new-item" />
+            </li>
+        }
+    </ul>
+    <div>
+        <FluentButton Class="tb-link-button checklist__add" Appearance="ButtonAppearance.Transparent"
+                      IconStart="@(new Icons.Regular.Size20.Add())" OnClick="Add" data-testid="checklist-add">
+            Add an item
+        </FluentButton>
+    </div>
+</section>
+
+@code {
+    // The item being typed in the box under the others. It joins the draft as soon as it has any text, so that
+    // Save takes it along without a further step, and a box left empty adds nothing.
+    private ChecklistItemData? entry;
+    private FluentTextInput? entryInput;
+    private bool focusEntry;
+
+    private void Add()
+    {
+        // A box that is still empty is the one to type in.
+        if (entry is null || Card.Checklist.Contains(entry))
+        {
+            entry = new();
+        }
+
+        focusEntry = true;
+    }
+
+    private void Type(string? text)
+    {
+        if (entry is null)
+        {
+            return;
+        }
+
+        entry.Text = text ?? "";
+        if (string.IsNullOrWhiteSpace(entry.Text))
+        {
+            Card.Checklist.Remove(entry);
+        }
+        else if (!Card.Checklist.Contains(entry))
+        {
+            Card.Checklist.Add(entry);
+        }
+    }
+
+    private void KeyDown(KeyboardEventArgs key)
+    {
+        if (key.Key == "Enter" && entry is not null && Card.Checklist.Contains(entry))
+        {
+            Add();
+        }
+    }
+
+    private void Remove(ChecklistItemData item) => Card.Checklist.Remove(item);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusEntry && entryInput is not null)
+        {
+            focusEntry = false;
+            await entryInput.FocusAsync();
+        }
+    }
+}

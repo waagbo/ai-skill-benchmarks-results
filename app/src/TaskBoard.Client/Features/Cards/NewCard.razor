@@ -1,0 +1,37 @@
+@* "Add a card" at the bottom of a List, and the form it opens. *@
+@inject CardsApi Api
+
+<div class="new-card">
+    @if (!open)
+    {
+        <FluentButton Class="new-card__open" Appearance="ButtonAppearance.Transparent"
+                      IconStart="@(new Icons.Regular.Size20.Add())" OnClick="@(() => open = true)" data-testid="card-add">
+            Add a card
+        </FluentButton>
+    }
+    else
+    {
+        <NameForm Label="Card title" SubmitText="Add card" InputTestId="card-title-input"
+                  SubmitTestId="card-add-submit" Save="AddAsync" OnCancel="@(() => open = false)" />
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    [Parameter, EditorRequired]
+    public Guid ListId { get; set; }
+
+    [Parameter]
+    public EventCallback OnAdded { get; set; }
+
+    private bool open;
+
+    private async Task AddAsync(string title)
+    {
+        await Api.AddAsync(BoardId, ListId, title);
+        await OnAdded.InvokeAsync();
+        open = false;
+    }
+}

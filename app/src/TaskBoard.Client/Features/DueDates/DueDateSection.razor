@@ -1,0 +1,35 @@
+@* "Due date" in the Card dialog, right column under List. Pick a day from the calendar or type it; emptying the
+   field clears the date. Not the browser's date input (RenderStyle Native): while a part of the date is half
+   typed it reports no date, which is then written back over the whole field. *@
+@using TaskBoard.Client.Features.Cards
+@inherits CardDialogSection
+
+@* The context makes the field say when its text is no date. The draft then keeps the date it had, so the dialog
+   asks Problem before it saves. The calendar opens on a click and would stay over the dialog's buttons while a
+   date is typed, so typing closes it. *@
+<div @oninput="CloseCalendar">
+    <CascadingValue Value="editContext" IsFixed="true">
+        <FluentDatePicker @ref="picker" TValue="DateOnly?" Label="Due date" DisplayName="Due date"
+                          @bind-Value="Card.DueDate" data-testid="card-dialog-due-date" />
+    </CascadingValue>
+</div>
+
+@code {
+    private EditContext editContext = default!;
+    private FluentDatePicker<DateOnly?>? picker;
+
+    /// <summary>Why the Card can't be saved as the field stands, or null.</summary>
+    public string? Problem => editContext.GetValidationMessages().Any()
+        ? "The due date can't be read. Correct it or empty the field."
+        : null;
+
+    protected override void OnInitialized() => editContext = new EditContext(Card);
+
+    private void CloseCalendar()
+    {
+        if (picker is not null)
+        {
+            picker.Opened = false;
+        }
+    }
+}

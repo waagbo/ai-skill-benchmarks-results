@@ -1,0 +1,101 @@
+@* A Board's Archived cards, each with its old List and Restore. If that List has been removed, another one is
+   picked first. *@
+@using System.Net
+@using TaskBoard.Client.Features.Boards
+@inject BoardsApi Boards
+@inject ArchiveApi Api
+
+<FluentDialogBody data-testid="archived-dialog" data-dialog-name="Archived cards">
+    <TitleTemplate>Archived cards</TitleTemplate>
+    <ChildContent>
+        @if (board is not null && cards is not null)
+        {
+            if (cards.Count == 0)
+            {
+                <p>No cards have been removed from this Board.</p>
+            }
+
+            <ul class="archived__list">
+                @foreach (var card in cards)
+                {
+                    <li @key="card.Id" class="archived__row" data-testid="archived-card" data-card-title="@card.Title">
+                        <div class="archived__text">
+                            <span class="archived__title">@card.Title</span>
+                            <span class="archived__from">
+                                From @card.ListName@(card.ListRemoved ? " (removed)" : "")
+                            </span>
+                            @if (card.ListRemoved && board.Lists.Count == 0)
+                            {
+                                <span class="archived__from">Add a List to restore this card.</span>
+                            }
+                        </div>
+                        @if (card.ListRemoved && board.Lists.Count > 0)
+                        {
+                            <div class="archived__pick">
+                                <FluentSelect TOption="ListView" TValue="Guid?" Items="board.Lists"
+                                              OptionValue="@(list => list.Id)" OptionText="@(list => list.Name)"
+                                              Value="@Picked(card)" ValueChanged="@(id => picked[card.Id] = id)"
+                                              Placeholder="Pick a List" AriaLabel="@($"List for {card.Title}")"
+                                              data-testid="archived-list" />
+                            </div>
+                        }
+                        <FluentButton Disabled="@(pending.Busy || (card.ListRemoved && Picked(card) is null))"
+                                      OnClick="@(() => RestoreAsync(card))" aria-label="@($"Restore {card.Title}")"
+                                      data-testid="archived-restore">
+                            Restore
+                        </FluentButton>
+                    </li>
+                }
+            </ul>
+        }
+        else if (pending.Error is null)
+        {
+            <p>Loading…</p>
+        }
+        <ErrorMessage Message="@pending.Error" />
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="@(() => Dialog.CloseAsync())">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    // The List picked for a Card whose own has been removed, by Card.
+    private readonly Dictionary<Guid, Guid?> picked = [];
+    private BoardView? board;
+    private readonly PendingChange pending = new();
+    private List<ArchivedCard>? cards;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    // Nothing, too, once the List picked has been removed in the meantime.
+    private Guid? Picked(ArchivedCard card) =>
+        board!.Lists.FirstOrDefault(list => list.Id == picked.GetValueOrDefault(card.Id))?.Id;
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            cards = await Api.ListAsync(BoardId);
+            board = await Boards.GetAsync(BoardId);
+        }
+        catch (ApiException e) when (e.Status == HttpStatusCode.NotFound)
+        {
+            // No longer theirs to see. The page behind finds that out too.
+            await Dialog.CloseAsync();
+        }
+        catch (ApiException e)
+        {
+            pending.Error = e.Message;
+        }
+    }
+
+    private Task RestoreAsync(ArchivedCard card) =>
+        pending.RunAsync(() => Api.RestoreAsync(BoardId, card.Id, card.ListRemoved ? Picked(card) : null), LoadAsync);
+}

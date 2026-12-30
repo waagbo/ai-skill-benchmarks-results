@@ -1,0 +1,42 @@
+@* "Remove card" at the left of the Card dialog's buttons. One click without asking, since it can be undone. The
+   Card is archived as it is stored: an unsaved draft goes with the dialog. *@
+@using System.Net
+@using TaskBoard.Client.Features.Cards
+@inherits CardDialogSection
+@inject ArchiveApi Api
+
+<FluentButton Appearance="ButtonAppearance.Transparent" Class="tb-danger-button" OnClick="RemoveAsync"
+              Disabled="busy" data-testid="card-dialog-remove">
+    Remove card
+</FluentButton>
+<ErrorMessage Message="@error" />
+
+@code {
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = default!;
+
+    private bool busy;
+    private string? error;
+
+    private async Task RemoveAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            await Api.ArchiveAsync(Board.Id, Card.Id);
+        }
+        catch (ApiException e) when (e.Status != HttpStatusCode.NotFound)
+        {
+            error = e.Message;
+            busy = false;
+            return;
+        }
+        catch (ApiException)
+        {
+            // Not on the Board already: someone else removed it, or the Board is gone. The page shows which.
+        }
+
+        await Dialog.CloseAsync();
+    }
+}

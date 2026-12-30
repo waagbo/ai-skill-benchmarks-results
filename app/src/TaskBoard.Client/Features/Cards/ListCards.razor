@@ -1,0 +1,71 @@
+@* The Cards of one List that match the filter, top to bottom, and "Add a card" under them. While a Card is dragged,
+   it is taken out and a dashed outline stands where it would land. *@
+
+<div class="list-cards">
+    @foreach (var card in Cards)
+    {
+        if (LandsBefore(card.Id))
+        {
+            <div class="card-landing" data-testid="card-landing"></div>
+        }
+
+        <div class="card-spot @(IsLifted(card.Id) ? "card-spot--lifted" : null)" @key="card.Id">
+            <FluentDropZone TItem="CardGrab" Item="@(new CardGrab(card.Id, new CardSpot(List.Id, After(card.Id))))"
+                            Draggable="true" Droppable="true" StopPropagation="true" data-card-id="@card.Id">
+                <div @oncarddragover="e => OverCard(card.Id, e.LowerHalf)">
+                    <CardTile Board="Board" Card="card" OnChanged="OnChanged" />
+                </div>
+            </FluentDropZone>
+        </div>
+    }
+    @if (LandsBefore(null))
+    {
+        <div class="card-landing" data-testid="card-landing"></div>
+    }
+</div>
+<div @ondragover="() => Drag.Over(new CardSpot(List.Id, null))">
+    <NewCard BoardId="Board.Id" ListId="List.Id" OnAdded="OnChanged" />
+</div>
+
+@code {
+    [CascadingParameter]
+    private CardDrag Drag { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public BoardView Board { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ListView List { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    [CascadingParameter]
+    private CardFilter Filter { get; set; } = default!;
+
+    // The Cards on show. Drop places are worked out from these alone, so hiding some (a filter) belongs here.
+    private IEnumerable<CardData> Cards => Board.Cards.Where(card =>
+        card.ListId == List.Id && Filter.Matches(card.Title, card.Description, card.LabelIds));
+
+    // The next Card on show below this one, not counting the one in the hand.
+    private Guid? After(Guid cardId) =>
+        Cards.SkipWhile(card => card.Id != cardId).Skip(1).FirstOrDefault(card => card.Id != Drag.HeldCardId)?.Id;
+
+    // The upper half of a Card means before it, the lower half before the next one.
+    private void OverCard(Guid cardId, bool lowerHalf)
+    {
+        if (cardId == Drag.HeldCardId)
+        {
+            Drag.Back();
+        }
+        else
+        {
+            Drag.Over(new CardSpot(List.Id, lowerHalf ? After(cardId) : cardId));
+        }
+    }
+
+    private bool LandsBefore(Guid? cardId) => Drag.Landing == new CardSpot(List.Id, cardId);
+
+    // Not before the pointer has moved: hiding it sooner would leave the browser nothing to picture.
+    private bool IsLifted(Guid cardId) => Drag.Landing is not null && Drag.HeldCardId == cardId;
+}

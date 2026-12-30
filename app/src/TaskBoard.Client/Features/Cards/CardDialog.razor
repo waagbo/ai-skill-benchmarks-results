@@ -1,0 +1,178 @@
+@* The Card dialog. It edits a draft, a copy of the Card read when it opened: nothing changes until Save, and
+   closing it in any other way drops the draft. Each feature's section is a component of its own. *@
+@using System.Net
+@using TaskBoard.Client.Features.Archive
+@using TaskBoard.Client.Features.Assignees
+@using TaskBoard.Client.Features.Boards
+@using TaskBoard.Client.Features.Checklists
+@using TaskBoard.Client.Features.DueDates
+@using TaskBoard.Client.Features.Labels
+@inject CardsApi Cards
+@inject BoardsApi Boards
+
+<div class="card-dialog-frame">
+    <FluentDialogBody data-testid="card-dialog" data-dialog-name="@(draft?.Title ?? "Card")">
+        <ChildContent>
+            @if (draft is not null && board is not null)
+            {
+                <div class="card-dialog">
+                    <div class="card-dialog__main">
+                        <div class="card-dialog__title">
+                            <FluentTextInput AriaLabel="Title" @bind-Value="draft.Title" autocomplete="off"
+                                             data-testid="card-dialog-title" />
+                        </div>
+                        <FluentTextArea Label="Description" @bind-Value="draft.Description" Rows="4"
+                                        Resize="TextAreaResize.Vertical" data-testid="card-dialog-description" />
+                        <ChecklistSection Board="board" Card="draft" OnBoardChanged="ReloadBoardAsync" />
+                    </div>
+                    <div class="card-dialog__side">
+                        <FluentSelect TOption="ListView" TValue="Guid" Label="List" Items="board.Lists"
+                                      OptionValue="@(list => list.Id)" OptionText="@(list => list.Name)"
+                                      @bind-Value="draft.ListId" data-testid="card-dialog-list" />
+                        <DueDateSection @ref="dueDate" Board="board" Card="draft" OnBoardChanged="ReloadBoardAsync" />
+                        <LabelsSection Board="board" Card="draft" OnBoardChanged="ReloadBoardAsync" />
+                        <AssigneesSection Board="board" Card="draft" OnBoardChanged="ReloadBoardAsync" />
+                    </div>
+                </div>
+            }
+            else if (error is null)
+            {
+                <p>Loading…</p>
+            }
+        </ChildContent>
+        <ActionTemplate>
+            <div class="card-dialog__footer">
+                @if (error is not null)
+                {
+                    <ErrorMessage Message="@error" />
+                }
+                @if (stale)
+                {
+                    <div class="card-dialog__reload">
+                        <FluentButton OnClick="ReloadAsync" data-testid="card-dialog-reload">
+                            Reload card and discard my changes
+                        </FluentButton>
+                    </div>
+                }
+                <div class="card-dialog__actions">
+                    <div class="card-dialog__remove">
+                        @if (draft is not null && board is not null)
+                        {
+                            <RemoveCardButton Board="board" Card="draft" />
+                        }
+                    </div>
+                    <FluentButton OnClick="@(() => Dialog.CancelAsync())">Cancel</FluentButton>
+                    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SaveAsync"
+                                  Disabled="@(busy || stale || draft is null)" data-testid="card-dialog-save">
+                        Save
+                    </FluentButton>
+                </div>
+            </div>
+        </ActionTemplate>
+    </FluentDialogBody>
+</div>
+
+@code {
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    [Parameter]
+    public Guid CardId { get; set; }
+
+    private BoardView? board;
+    private CardData? draft;
+    private DueDateSection? dueDate;
+    private string? error;
+    private bool stale;
+    private bool busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            // The Card first: the Board read after it has the Card's List.
+            var card = await Cards.GetAsync(BoardId, CardId);
+            board = await Boards.GetAsync(BoardId);
+            draft = card;
+        }
+        catch (ApiException e)
+        {
+            await ShowAsync(e);
+        }
+    }
+
+    // After "someone else changed the Card": the draft is dropped and the latest version opened. Dropping it
+    // takes the fields and sections off the page until then, so none keeps anything of the old one.
+    private async Task ReloadAsync()
+    {
+        draft = null;
+        error = null;
+        stale = false;
+        await LoadAsync();
+    }
+
+    private async Task ReloadBoardAsync()
+    {
+        try
+        {
+            board = await Boards.GetAsync(BoardId);
+        }
+        catch (ApiException e) when (e.Status == HttpStatusCode.NotFound)
+        {
+            // Deleted, or no longer theirs: the dialog makes way for the page that says so.
+            await Dialog.CloseAsync();
+        }
+        catch (ApiException e)
+        {
+            error = e.Message;
+        }
+    }
+
+    private async Task ShowAsync(ApiException refusal)
+    {
+        error = refusal.Message;
+
+        // "Not found" may be about the Card, its new List or the whole Board. Reading the Board again tells, and
+        // brings the Lists to choose from up to date.
+        if (refusal.Status == HttpStatusCode.NotFound)
+        {
+            await ReloadBoardAsync();
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy || draft is null)
+        {
+            return;
+        }
+
+        error = dueDate?.Problem;
+        if (error is not null)
+        {
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            await Cards.SaveAsync(BoardId, draft);
+            await Dialog.CloseAsync();
+        }
+        catch (ApiException e)
+        {
+            // A save is only ever in conflict because the Card has changed since it was read.
+            stale = e.Status == HttpStatusCode.Conflict;
+            await ShowAsync(e);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

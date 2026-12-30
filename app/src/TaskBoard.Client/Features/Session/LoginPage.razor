@@ -1,0 +1,62 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<div class="login">
+    <section class="tb-panel login__panel">
+        <h1 class="tb-page-title">Sign in</h1>
+        <EditForm Model="form" OnSubmit="SignInAsync">
+            <FluentTextInput Label="Email" @bind-Value="form.Email" TextInputType="TextInputType.Email"
+                             Autofocus="true" autocomplete="username" data-testid="login-email" />
+            <FluentTextInput Label="Password" @bind-Value="form.Password" TextInputType="TextInputType.Password"
+                             autocomplete="current-password" data-testid="login-password" />
+            <ErrorMessage Message="@error" />
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="busy"
+                          data-testid="login-submit">
+                Sign in
+            </FluentButton>
+        </EditForm>
+    </section>
+</div>
+
+@code {
+    private readonly Form form = new();
+    private string? error;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Session.GetUserAsync() is not null)
+        {
+            Navigation.NavigateTo("", replace: true);
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            await Session.SignInAsync(form.Email, form.Password);
+            Navigation.NavigateTo("");
+        }
+        catch (ApiException e)
+        {
+            error = e.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private sealed class Form
+    {
+        public string Email { get; set; } = "";
+        public string Password { get; set; } = "";
+    }
+}

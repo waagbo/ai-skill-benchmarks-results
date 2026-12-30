@@ -1,0 +1,43 @@
+@* A Card on the Board. Click, Enter or Space opens its dialog. Each feature's part is a component of its own. *@
+@using TaskBoard.Client.Features.Assignees
+@using TaskBoard.Client.Features.Checklists
+@using TaskBoard.Client.Features.DueDates
+@using TaskBoard.Client.Features.Labels
+@inject IDialogService Dialogs
+
+<div class="card-tile">
+    <FluentButton Class="card-tile__button" OnClick="OpenAsync" data-testid="card" data-card-title="@Card.Title">
+        <LabelsFace Board="Board" Card="Card" />
+        <span class="card-tile__title">@Card.Title</span>
+        <span class="card-tile__facts">
+            <DueDateFace Board="Board" Card="Card" />
+            <ChecklistFace Board="Board" Card="Card" />
+            <AssigneesFace Board="Board" Card="Card" />
+        </span>
+    </FluentButton>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public BoardView Board { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public CardData Card { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private async Task OpenAsync()
+    {
+        await Dialogs.ShowDialogAsync<CardDialog>(options =>
+        {
+            options.Modal = true;
+            options.Width = "780px";
+            options.Parameters.Add(nameof(CardDialog.BoardId), Board.Id);
+            options.Parameters.Add(nameof(CardDialog.CardId), Card.Id);
+        });
+
+        // However it closed: the Card may have been saved or removed, and a section may have changed the Board.
+        await OnChanged.InvokeAsync();
+    }
+}

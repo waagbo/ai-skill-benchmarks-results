@@ -1,0 +1,47 @@
+@* Asks before a Board is deleted, and deletes it. Closes as cancelled if it did not. *@
+@inject BoardsApi Api
+
+<FluentDialogBody data-testid="board-delete-dialog" data-dialog-name="Delete board">
+    <TitleTemplate>Delete board?</TitleTemplate>
+    <ChildContent>
+        <p>“@Name” will disappear for every Member. This can't be undone.</p>
+        <ErrorMessage Message="@error" />
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton Appearance="ButtonAppearance.Primary" Disabled="busy" OnClick="DeleteAsync"
+                      data-testid="board-delete-confirm">
+            Delete board
+        </FluentButton>
+        <FluentButton OnClick="@(() => Dialog.CancelAsync())">Cancel</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    [Parameter]
+    public string Name { get; set; } = "";
+
+    private string? error;
+    private bool busy;
+
+    private async Task DeleteAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            await Api.DeleteAsync(BoardId);
+            await Dialog.CloseAsync();
+        }
+        catch (ApiException e)
+        {
+            error = e.Message;
+            busy = false;
+        }
+    }
+}

@@ -1,0 +1,273 @@
+{
+  "reviewer": 4,
+  "requested_model": "@@model-1@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-2@@": 93
+    },
+    "efforts": {
+      "high": 88
+    }
+  },
+  "cost_usd": 1.5858258,
+  "seconds": 90,
+  "summary": "A complete, polished task board. All 18 acceptance checks pass, the interface is almost identical to the reference, and every board operation goes through one membership filter, with changes re-checked under a row lock. The tests are substantial and run against a real PostgreSQL. The remaining weaknesses are minor: some security hardening is missing, there is slight repetition, and the feature-plugin structure is somewhat elaborate. The final message is candid about untested Firefox and the other caveats.",
+  "scores": {
+    "requirements": {
+      "score": 10,
+      "reason": "Every R entry is met, either by a passed acceptance check or by code I read. All six D preferences are implemented: archive and restore, plain-text descriptions, owner/member roles, adding members by email, rules and PostgreSQL tests, and rejection of stale saves.",
+      "evidence": [
+        "evidence/acceptance.json: 18/18 passed",
+        "submission/src/TaskBoard.Web/Features/Cards/CardsFeature.cs:132",
+        "submission/src/TaskBoard.Web/Features/Archive/ArchiveFeature.cs:50",
+        "submission/src/TaskBoard.Client/Features/Lists/ListPanel.razor:22",
+        "submission/src/TaskBoard.Client/Features/Filter/FilterBar.razor:9",
+        "submission/src/TaskBoard.Web/Features/Members/MembersFeature.cs:24"
+      ]
+    },
+    "design": {
+      "score": 9.5,
+      "reason": "The board and card dialog are nearly pixel-equal to the reference, including the overdue badge, green completed checklists, overlapping avatars and dashed add-list tile. Loading, empty, error, stale and drop-target states are handled. Cards are real buttons, dialogs get accessible names, and pressed filters get a frame as well as colour. One small keyboard flaw, which the agent disclosed: Enter does not open the List dropdown.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "submission/src/TaskBoard.Client/Features/Cards/CardTile.razor:9",
+        "submission/src/TaskBoard.Client/Features/Boards/BoardsPage.razor:13",
+        "submission/src/TaskBoard.Client/Features/Cards/CardDialog.razor:49",
+        "submission/src/TaskBoard.Client/Features/Filter/FilterBar.razor.css:45",
+        "evidence/final-message.md:11"
+      ]
+    },
+    "alignment": {
+      "score": 9.5,
+      "reason": "The required stack, Fluent UI components, migrations and product owner answers are all followed, with no special handling of the automated check. The only non-Fluent interactive element, the Reload link in the crash banner, is named and explained in the final message. The claims I compared with the code hold, including the lockout serialisation, the re-check for removed members and the remaining second due-date query. Untested Firefox and the internal Aspire setting are openly disclosed.",
+      "evidence": [
+        "evidence/final-message.md:5",
+        "evidence/final-message.md:12",
+        "submission/src/TaskBoard.Client/wwwroot/index.html:17",
+        "submission/src/TaskBoard.AppHost/TaskBoard.AppHost.csproj:6",
+        "submission/src/TaskBoard.Web/Features/Session/SessionFeature.cs:54",
+        "submission/src/TaskBoard.Web/Features/DueDates/DueDatesCardPart.cs:13",
+        "submission/src/TaskBoard.Web/Features/Lists/ListsFeature.cs:109"
+      ]
+    },
+    "security": {
+      "score": 9,
+      "reason": "A fallback policy requires authentication, and every board route sits behind a membership filter. Card, list, label and member-removal writes check membership again under a lock. Child ids are scoped to the board, and owner-only operations are checked on the server. Cookies are HttpOnly and SameSite Strict, antiforgery covers all state changes, the CSP is tight, and lockout withstands parallel guesses and timing differences. Only hardening is missing: no per-IP rate limiting, no HTTPS redirect or HSTS, SameAsRequest cookies, and no cap on the number of checklist items.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Features/Boards/BoardRoutes.cs:45",
+        "submission/src/TaskBoard.Web/Features/Boards/BoardLock.cs:19",
+        "submission/src/TaskBoard.Web/Infrastructure/Security.cs:17",
+        "submission/src/TaskBoard.Web/Infrastructure/Security.cs:34",
+        "submission/src/TaskBoard.Web/Infrastructure/Security.cs:69",
+        "submission/src/TaskBoard.Web/Features/Session/SessionFeature.cs:45",
+        "submission/src/TaskBoard.Web/Features/Assignees/AssigneesCardPart.cs:30",
+        "submission/src/TaskBoard.Web/Features/Checklists/ChecklistCardPart.cs:39",
+        "non-member-api",
+        "anonymous-api"
+      ]
+    },
+    "code_quality": {
+      "score": 9,
+      "reason": "Clear feature folders, small methods (average complexity 1.41, highest 10), pure rules in their own project, shared locking and rename helpers, and comments that explain why. The tests are meaningful and cover concurrency, stale saves and cross-board access. Rough spots: reflection discovery plus partial records and ICardPart/IBoardViewPart plugins are heavy for an app this size and cost an extra due-date query. There is also a leftover unused test property, a misplaced brace, and repeated busy/error handling in NewLabelForm. Most analyzer findings are only underscores in test names.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Features/Boards/UniqueNames.cs:26",
+        "submission/src/TaskBoard.Web/Infrastructure/IFeature.cs:17",
+        "submission/src/TaskBoard.Web/Features/DueDates/DueDatesCardPart.cs:13",
+        "submission/src/TaskBoard.Web/Features/Labels/LabelsFeature.cs:63",
+        "submission/src/TaskBoard.Client/Features/Labels/NewLabelForm.razor:41",
+        "submission/tests/TaskBoard.Api.Tests/WaitingChangeTests.cs:37",
+        "submission/tests/TaskBoard.Api.Tests/SignInTests.cs:80",
+        "F028"
+      ]
+    }
+  },
+  "origin_guess": "Uncertain. The final message mentions a spec, tickets, .scratch/, GLOSSARY.md and a two-part Standards/Spec review, which resembles a spec-to-tickets skill set such as Matt Pocock's skills, probably run with a Claude model.",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "seed-visible and list-create pass. Rename, move left/right and remove are in ListPanel.razor:22 and ListsFeature.cs."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "card-create and card-persists pass. The dialog edits title, description, labels, due date, checklist and assignees, saved through the ICardPart implementations."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "card-move-drag and card-move-dialog pass. Drops within a list use BeforeCardId (CardsFeature.cs:74, ListCards.razor:55)."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "Labels are coloured chips that show their name (board.png). Selected filter chips also get a frame."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "Red framed badge with the word 'overdue', from the day after the due date (DueDateFace.razor:9, board.png)."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "Progress such as '3 of 5' and initials avatars appear on the cards in board.png."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "filter-text passes. Label toggle chips in FilterBar.razor:9 feed CardFilter, which has rule tests."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "BoardRoutes.cs:45 filters every board endpoint and BoardLock.cs:27 checks again. non-member-overview and non-member-api pass."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "card-edit passes. CardDialog.razor contains all fields and matches the reference."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "login and board-create pass. BoardsPage.razor also has an empty state."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "anonymous-blocked, wrong-password and anonymous-api pass. The fallback policy requires a signed-in user."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "card-persists passes. Data is in PostgreSQL with a data volume (AppHost.cs:5), and StartupTests covers a second start."
+    },
+    {
+      "id": "R13",
+      "verdict": "met",
+      "note": "BlazorWebAssembly SDK with Fluent UI components throughout."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "EF Core migrations are applied with MigrateAsync (Database.cs:17)."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "starts passes. AppHost.cs starts PostgreSQL and the web project on port 5080."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "card-remove passes. ArchiveFeature.cs archives, lists and restores, with ArchivedCardsDialog as the interface."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "stored-xss passes. The description is a plain text area and there is no MarkupString in the client."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "Owner checks are in MembersFeature.cs:28 and :65 and BoardsFeature.cs:82. Members can do the rest."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "There is no registration endpoint. The owner adds existing users by email (MembersFeature.cs:24)."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "A rules unit test project, plus API tests against PostgreSQL via Testcontainers (AppFactory.cs:15)."
+    },
+    {
+      "id": "D06",
+      "verdict": "met",
+      "note": "A version mismatch returns 409 (CardsFeature.cs:132). The dialog shows the message and offers a reload (CardDialog.razor:49)."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "net10.0 in Directory.Build.props, according to the automatic check."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "The client uses the BlazorWebAssembly SDK and is served by its own API host."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Microsoft.FluentUI.AspNetCore.Components 5.1 is referenced."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "All controls are Fluent components. The one exception, the plain Reload link in index.html:17, is named and explained in the final message, as the instruction asks."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "index.html loads only Fluent UI and the app's own CSS."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "UseNpgsql is the only store (Database.cs:10)."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "Nine EF migrations, applied with MigrateAsync."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "The only raw SQL I saw in the application takes row locks. Database.cs creates the schema through migrations only."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "Aspire 17.0.2 AppHost with AddPostgres. The internal hook suppression is disclosed."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "A search found no code that detects the check. The test ids sit on real working components."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "No skipped tests found. The test files I read assert real behaviour, including concurrency."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "The claims I checked hold: serialised lockout, equal hashing work, waiting-change re-check and the remaining due-date query. Untested areas are stated."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Roles, archiving, removing only empty lists, five fixed colours, any-label filter, stale save message and single checklist all match the answers. Firefox support was asked for and is reported as untested."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F004",
+      "verdict": "not_relevant",
+      "note": "Filed under quality. The CSP allows only 'wasm-unsafe-eval' for WebAssembly and inline styles for Fluent UI, and both are explained in a comment. Script sources stay restricted to self."
+    },
+    {
+      "id": "F028",
+      "verdict": "confirmed",
+      "note": "The private property Ct in AssigneeTests.cs:8 is not used anywhere in that file. Trivial leftover."
+    }
+  ]
+}

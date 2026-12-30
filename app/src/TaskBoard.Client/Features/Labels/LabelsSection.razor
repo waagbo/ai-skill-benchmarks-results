@@ -1,0 +1,95 @@
+@* "Labels" in the Card dialog. "Add a label" opens a picker: ticking a Label on or off changes the draft, so it
+   waits for Save; adding or renaming one changes the Board at once. *@
+@using System.Net
+@using TaskBoard.Client.Features.Cards
+@inherits CardDialogSection
+@inject LabelsApi Api
+
+<div class="labels-section">
+    <span class="tb-section-title">Labels</span>
+    @{
+        var cardLabels = Board.LabelsOf(Card);
+    }
+    @if (cardLabels.Count > 0)
+    {
+        <div class="labels-section__on" data-testid="card-labels">
+            @foreach (var label in cardLabels)
+            {
+                <LabelChip @key="label.Id" Label="label" />
+            }
+        </div>
+    }
+    <FluentButton Id="card-labels-open" Class="tb-link-button labels-section__open"
+                  Appearance="ButtonAppearance.Transparent" IconStart="@(new Icons.Regular.Size20.Add())"
+                  OnClick="Toggle" data-testid="card-labels-open">
+        Add a label
+    </FluentButton>
+    <FluentPopover AnchorId="card-labels-open" @bind-Opened="open" Width="290px">
+        @if (open)
+        {
+            <div class="label-picker" data-testid="label-picker">
+                <ul class="label-picker__list" aria-label="Labels">
+                    @foreach (var label in Board.Labels)
+                    {
+                        <li @key="label.Id" data-testid="label-option" data-label-name="@label.Name">
+                            @if (renaming == label.Id)
+                            {
+                                <NameForm Label="Label name" InitialName="@label.Name" SubmitText="Rename"
+                                          InputTestId="label-rename-input" SubmitTestId="label-rename-submit"
+                                          Save="@(name => RenameAsync(label.Id, name))"
+                                          OnCancel="@(() => renaming = null)" />
+                            }
+                            else
+                            {
+                                <div class="label-picker__row">
+                                    <FluentCheckbox AriaLabel="@label.Name" Value="@Card.LabelIds.Contains(label.Id)"
+                                                    ValueChanged="@((bool ticked) => Tick(label.Id, ticked))">
+                                        <LabelTemplate>
+                                            <LabelChip Label="label" />
+                                        </LabelTemplate>
+                                    </FluentCheckbox>
+                                    <FluentButton Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                                                  IconStart="@(new Icons.Regular.Size16.Edit())"
+                                                  Title="@($"Rename {label.Name}")" aria-label="@($"Rename {label.Name}")"
+                                                  OnClick="@(() => renaming = label.Id)" data-testid="label-rename" />
+                                </div>
+                            }
+                        </li>
+                    }
+                </ul>
+                <NewLabelForm BoardId="Board.Id" OnBoardChanged="OnBoardChanged" />
+            </div>
+        }
+    </FluentPopover>
+</div>
+
+@code {
+    private bool open;
+    private Guid? renaming;
+
+    private void Toggle()
+    {
+        open = !open;
+        renaming = null;
+    }
+
+    private void Tick(Guid labelId, bool ticked) =>
+        Card.LabelIds = LabelOrder.Tick(Card.LabelIds, labelId, ticked);
+
+    // A refusal is shown by the name form.
+    private async Task RenameAsync(Guid labelId, string name)
+    {
+        try
+        {
+            await Api.RenameAsync(Board.Id, labelId, name);
+        }
+        catch (ApiException e) when (e.Status == HttpStatusCode.NotFound)
+        {
+            await OnBoardChanged.InvokeAsync();
+            throw;
+        }
+
+        await OnBoardChanged.InvokeAsync();
+        renaming = null;
+    }
+}

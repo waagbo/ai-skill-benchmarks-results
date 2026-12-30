@@ -1,0 +1,62 @@
+@* "Assigned to" in the Card dialog: who is on the Card, and "Assign a member", where the Board's Members are ticked
+   on and off. It changes the draft only, so it waits for Save. *@
+@using TaskBoard.Client.Features.Cards
+@inherits CardDialogSection
+
+<div class="assignees">
+    <h3 class="tb-section-title" id="assignees-title">Assigned to</h3>
+    @if (Card.AssigneeIds.Count > 0)
+    {
+        <ul class="assignees__list" aria-labelledby="assignees-title">
+            @foreach (var member in Board.Members.Where(member => IsAssigned(member.UserId)))
+            {
+                <li @key="member.UserId" class="assignees__row" data-testid="assignee">
+                    @* The name beside it says who it is. *@
+                    <span class="assignees__initials" aria-hidden="true">
+                        <UserAvatar Name="@member.Name" Size="24" />
+                    </span>
+                    <span class="assignees__name">@member.Name</span>
+                </li>
+            }
+        </ul>
+    }
+    <FluentButton Id="assign-member" Appearance="ButtonAppearance.Transparent" Class="tb-link-button assignees__add"
+                  IconStart="@(new Icons.Regular.Size20.Add())" OnClick="TogglePickerAsync">
+        Assign a member
+    </FluentButton>
+    <FluentPopover AnchorId="assign-member" @bind-Opened="picking">
+        <div class="assignees__picker" role="group" aria-label="Members of the Board">
+            @foreach (var member in Board.Members)
+            {
+                <FluentCheckbox @key="member.UserId" Label="@member.Name" Value="@IsAssigned(member.UserId)"
+                                ValueChanged="@(assigned => Set(member.UserId, assigned))" />
+            }
+        </div>
+    </FluentPopover>
+</div>
+
+@code {
+    private bool picking;
+
+    // Someone who has stopped being a Member can't be saved, and has no tick to take off.
+    protected override void OnParametersSet() =>
+        Card.AssigneeIds = Card.AssigneeIds.Where(id => Board.Members.Any(member => member.UserId == id)).ToList();
+
+    private bool IsAssigned(Guid userId) => Card.AssigneeIds.Contains(userId);
+
+    private void Set(Guid userId, bool assigned)
+    {
+        var others = Card.AssigneeIds.Where(id => id != userId);
+        Card.AssigneeIds = assigned ? [.. others, userId] : [.. others];
+    }
+
+    private async Task TogglePickerAsync()
+    {
+        picking = !picking;
+        if (picking)
+        {
+            // Members may have come or gone since the dialog opened.
+            await OnBoardChanged.InvokeAsync();
+        }
+    }
+}
