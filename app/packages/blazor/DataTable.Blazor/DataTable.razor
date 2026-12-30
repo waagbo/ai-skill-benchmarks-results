@@ -1,0 +1,171 @@
+@* Draws no table of its own: it renders <data-table> and hands it the parameters as properties. *@
+@typeparam TRow
+@using System.Text.Json
+@using System.Text.Json.Serialization
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<data-table @ref="table" theme="@(Theme?.ToString().ToLowerInvariant())" locale="@Locale" @attributes="AdditionalAttributes"></data-table>
+
+@code {
+    // Camel-case names, and enum values as their names.
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private ElementReference table;
+    private Task<IJSObjectReference>? module;
+    private DotNetObjectReference<Callbacks>? callbacks;
+    private string? sentSetup;
+    private bool sentServerSource;
+    private IEnumerable<TRow>? sentRows;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Column> Columns { get; set; } = [];
+
+    /// <summary>The Nested tables: up to two levels under the rows.</summary>
+    [Parameter]
+    public NestedTable? Nested { get; set; }
+
+    /// <summary>All rows. Null means loading; an empty collection means nothing found.
+    /// They are sent to the browser again only when this is another collection.</summary>
+    [Parameter]
+    public IEnumerable<TRow>? Rows { get; set; }
+
+    /// <summary>The Server source: fetches one page. When it is set, <see cref="Rows"/> is ignored.
+    /// Call <see cref="ReloadAsync"/> to fetch again.</summary>
+    [Parameter]
+    public Func<Query, CancellationToken, Task<Page<TRow>>>? LoadRows { get; set; }
+
+    /// <summary>For a Browser source: the application could not fetch the rows.</summary>
+    [Parameter]
+    public bool Error { get; set; }
+
+    /// <summary>The user wants to try again, after <see cref="Error"/>.</summary>
+    [Parameter]
+    public EventCallback OnRetry { get; set; }
+
+    /// <summary>The property that identifies a row.</summary>
+    [Parameter]
+    public string RowId { get; set; } = "Id";
+
+    /// <summary>Left out, the table follows the operating system.</summary>
+    [Parameter]
+    public Theme? Theme { get; set; }
+
+    /// <summary>The Format language of numbers and dates, such as <c>nb-NO</c>.</summary>
+    [Parameter]
+    public string? Locale { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <summary>Fetches or computes the rows again, with the user's current choices.
+    /// With a Browser source, <see cref="Rows"/> is sent again, so that changes inside the collection show.</summary>
+    public async Task ReloadAsync()
+    {
+        if (module is null) return;
+        var js = await module;
+        if (LoadRows is null) await SendRowsAsync(js, Rows);
+        else await js.InvokeVoidAsync("reload", table);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var setup = JsonSerializer.Serialize(new
+        {
+            Error,
+            RowId = CamelCase(RowId),
+            Columns = Columns.Select(CamelCased),
+            Nested = CamelCased(Nested),
+        }, Json);
+        var serverSource = LoadRows is not null;
+        var rows = serverSource ? null : Rows;
+        var setupChanged = setup != sentSetup;
+        var sourceChanged = serverSource != sentServerSource;
+        var rowsChanged = !ReferenceEquals(rows, sentRows);
+        if (!setupChanged && !sourceChanged && !rowsChanged) return;
+        (sentSetup, sentServerSource, sentRows) = (setup, serverSource, rows);
+        if (firstRender) callbacks = DotNetObjectReference.Create(new Callbacks(this));
+
+        var js = await (module ??= JS.InvokeAsync<IJSObjectReference>(
+            "import", "./_content/DataTable.Blazor/data-table.blazor.js").AsTask());
+        if (firstRender) await js.InvokeVoidAsync("onRetry", table, callbacks);
+        if (setupChanged) await js.InvokeVoidAsync("setUp", table, setup);
+        if (sourceChanged) await js.InvokeVoidAsync("setSource", table, serverSource ? callbacks : null);
+        if (rowsChanged) await SendRowsAsync(js, rows);
+    }
+
+    // Bytes cross to JavaScript without being encoded a second time.
+    private ValueTask SendRowsAsync(IJSObjectReference js, IEnumerable<TRow>? rows) =>
+        js.InvokeVoidAsync("setRows", table, rows is null ? null : JsonSerializer.SerializeToUtf8Bytes(rows, Json));
+
+    private static string CamelCase(string property) => JsonNamingPolicy.CamelCase.ConvertName(property);
+
+    // Columns name properties as C# does; the script needs the names the rows cross with.
+    private static Column CamelCased(Column column) => column with { Field = CamelCase(column.Field) };
+
+    private static NestedTable? CamelCased(NestedTable? table) => table is null ? null : table with
+    {
+        Field = CamelCase(table.Field),
+        Columns = [.. table.Columns.Select(CamelCased)],
+        Nested = CamelCased(table.Nested),
+    };
+
+    // The script knows the columns by their camel-case names. The application gets them as it wrote them.
+    private Query AsDeclared(Query query) => query with
+    {
+        Sort = [.. query.Sort.Select(sorted => sorted with { Field = Declared(sorted.Field) })],
+        Filters = [.. query.Filters.Select(filter => filter with { Field = Declared(filter.Field) })],
+    };
+
+    private string Declared(string field) => Columns.FirstOrDefault(column => CamelCase(column.Field) == field)?.Field ?? field;
+
+    public async ValueTask DisposeAsync()
+    {
+        callbacks?.Value.CancelAll();
+        callbacks?.Dispose();
+        if (module is null) return;
+        try
+        {
+            await (await module).DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone, and the module with it.
+        }
+    }
+
+    // What the script calls. Apart from the component, so that its interface stays its parameters.
+    private sealed class Callbacks(DataTable<TRow> owner)
+    {
+        private readonly Dictionary<int, CancellationTokenSource> requests = [];
+
+        [JSInvokable]
+        public async Task<byte[]> Load(int request, Query query)
+        {
+            using var cancellation = requests[request] = new CancellationTokenSource();
+            try
+            {
+                var page = await owner.LoadRows!(owner.AsDeclared(query), cancellation.Token);
+                return JsonSerializer.SerializeToUtf8Bytes(page, Json);
+            }
+            finally
+            {
+                requests.Remove(request);
+            }
+        }
+
+        [JSInvokable]
+        public void Cancel(int request) => requests.GetValueOrDefault(request)?.Cancel();
+
+        [JSInvokable]
+        public Task Retry() => owner.InvokeAsync(() => owner.OnRetry.InvokeAsync());
+
+        public void CancelAll()
+        {
+            foreach (var cancellation in requests.Values.ToArray()) cancellation.Cancel();
+        }
+    }
+}

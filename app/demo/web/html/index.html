@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orders in plain HTML</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/demo/demo.css">
+  <script type="module" src="/data-table.js"></script>
+</head>
+<body>
+  <h1>Orders</h1>
+  <p hidden><button type="button">Reload</button> <span></span></p>
+  <data-table></data-table>
+  <script type="module">
+    import { columns, nested } from '/demo/columns.js';
+    import { fetchOrders, fetchPage, serverSource, testControls } from '/demo/source.js';
+
+    const table = document.querySelector('data-table');
+    table.columns = columns;
+    table.nested = nested;
+
+    if (serverSource) {
+      let load = fetchPage;
+      if (testControls) {
+        const bar = document.querySelector('p');
+        let requests = 0;
+        load = (query, signal) => {
+          bar.querySelector('span').textContent = `Requests: ${++requests}`;
+          return fetchPage(query, signal);
+        };
+        bar.querySelector('button').addEventListener('click', () => table.reload());
+        bar.hidden = false;
+      }
+      table.loadRows = load;
+    } else {
+      // The application fetches all rows itself, so it is the one to say that this failed, and to try again.
+      const load = async () => {
+        table.error = false;
+        try {
+          table.rows = await fetchOrders();
+        } catch {
+          table.error = true;
+        }
+      };
+      table.addEventListener('retry', load);
+      await load();
+    }
+  </script>
+</body>
+</html>

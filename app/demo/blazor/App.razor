@@ -1,0 +1,97 @@
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<h1>Orders</h1>
+@if (ServerSource)
+{
+    @if (TestControls)
+    {
+        <p><button type="button" @onclick="() => table!.ReloadAsync()">Reload</button> <span>Requests: @requests</span></p>
+    }
+    <DataTable @ref="table" TRow="Order" Columns="columns" Nested="nested" LoadRows="FetchPage" />
+}
+else
+{
+    <DataTable TRow="Order" Columns="columns" Nested="nested" Rows="orders" Error="failed" OnRetry="FetchOrders" />
+}
+
+@code {
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private static readonly Column[] columns =
+    [
+        new(nameof(Order.Id), "Order"),
+        new(nameof(Order.Customer), "Customer"),
+        new(nameof(Order.Country), "Country"),
+        new(nameof(Order.Status), "Status", ColumnType.Status)
+        {
+            Choices =
+            [
+                new(nameof(OrderStatus.New), Color: "grey"),
+                new(nameof(OrderStatus.Packed), Color: "purple"),
+                new(nameof(OrderStatus.Shipped), Color: "blue"),
+                new(nameof(OrderStatus.Delivered), Color: "green"),
+                new(nameof(OrderStatus.Returned), Color: "orange"),
+            ],
+        },
+        new(nameof(Order.Ordered), "Ordered", ColumnType.Date),
+        new(nameof(Order.Delivered), "Delivered", ColumnType.Date),
+        new(nameof(Order.Total), "Total", ColumnType.Number) { Decimals = 2 },
+    ];
+
+    private static readonly NestedTable nested = new(nameof(Order.Shipments),
+    [
+        new(nameof(Shipment.Id), "Shipment"),
+        new(nameof(Shipment.Carrier), "Carrier"),
+        new(nameof(Shipment.Sent), "Sent", ColumnType.Date),
+        new(nameof(Shipment.Weight), "Weight (kg)", ColumnType.Number) { Decimals = 1 },
+    ])
+    {
+        Nested = new(nameof(Shipment.Items),
+        [
+            new(nameof(Item.Id), "Item"),
+            new(nameof(Item.Product), "Product"),
+            new(nameof(Item.Quantity), "Quantity", ColumnType.Number) { Decimals = 0 },
+            new(nameof(Item.Price), "Price", ColumnType.Number) { Decimals = 2 },
+        ]),
+    };
+
+    private DataTable<Order>? table;
+    private Order[]? orders;
+    private bool failed;
+    private int requests;
+
+    private bool ServerSource => new Uri(Navigation.Uri).Query.Contains("source=server");
+
+    // For the browser tests alone: a count of the Server source's requests, and a button that calls ReloadAsync().
+    private bool TestControls => new Uri(Navigation.Uri).Query.Contains("testControls");
+
+    protected override Task OnInitializedAsync() => ServerSource ? Task.CompletedTask : FetchOrders();
+
+    // Browser source: the application fetches all orders, and says so when that fails.
+    private async Task FetchOrders()
+    {
+        failed = false;
+        try
+        {
+            orders = await Http.GetFromJsonAsync<Order[]>("/api/orders", Json);
+        }
+        catch (HttpRequestException)
+        {
+            failed = true;
+        }
+    }
+
+    // Server source: the table asks for one page at a time.
+    private async Task<Page<Order>> FetchPage(Query query, CancellationToken cancellation)
+    {
+        requests++;
+        StateHasChanged();
+        var response = await Http.PostAsJsonAsync("/api/orders/query", query, Json, cancellation);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<Page<Order>>(Json, cancellation))!;
+    }
+}
