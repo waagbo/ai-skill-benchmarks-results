@@ -1,0 +1,48 @@
+@* Deletes the Board, after asking. Shown to the Owner only; the server refuses everyone else. *@
+@inject HttpClient Http
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
+
+@if (State.Board!.Role == BoardRole.Owner)
+{
+    <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" IconStart="@(new Icons.Regular.Size16.Delete())" Loading="busy"
+                  OnClick="DeleteAsync" Title="Delete board" aria-label="Delete board" />
+}
+
+@code {
+    private bool busy;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = default!;
+
+    private async Task DeleteAsync()
+    {
+        var answer = await Dialogs.ShowConfirmationAsync(
+            $"Delete the board “{State.Board!.Name}”? Its members will no longer see it.", "Delete board", "Delete", "Cancel");
+        if (answer.Cancelled)
+        {
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            using var response = await Http.DeleteAsync($"api/boards/{State.BoardId}");
+            if (response.IsSuccessStatusCode)
+            {
+                Navigation.NavigateTo("");
+                return;
+            }
+
+            await Dialogs.ShowErrorAsync("The board could not be deleted. Reload the page and try again.");
+        }
+        catch (HttpRequestException)
+        {
+            await Dialogs.ShowErrorAsync("The server cannot be reached. Please try again.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

@@ -1,0 +1,58 @@
+@* A Card as it shows on the Board. Each feature draws its own share in its own component. *@
+@inject IDialogService Dialogs
+
+@* A FluentCard has no keyboard handling of its own. The div lets the scoped styles reach it. *@
+<div class="tile">
+    <FluentCard Class="card" Role="button" tabindex="0" data-testid="card" data-card-title="@Card.Title"
+                OnClick="OpenAsync" @onkeydown="KeyDownAsync">
+        <CardLabels Card="Card" />
+        <span class="title">@Card.Title</span>
+        <div class="meta">
+            <CardDueDate Card="Card" />
+            <CardChecklist Card="Card" />
+            <CardAssignees Card="Card" />
+        </div>
+    </FluentCard>
+</div>
+
+@code {
+    private bool open;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public CardSummary Card { get; set; } = default!;
+
+    private Task KeyDownAsync(KeyboardEventArgs key) =>
+        key.Key is "Enter" or " " && !key.Repeat ? OpenAsync() : Task.CompletedTask;
+
+    private async Task OpenAsync()
+    {
+        if (open)
+        {
+            return;
+        }
+
+        open = true;
+        // Kept, because a move from the dialog takes this tile away before the dialog has closed.
+        var state = State;
+        try
+        {
+            await Dialogs.ShowDialogAsync<CardDialog>(options =>
+            {
+                options.Modal = true;
+                options.Width = "780px";
+                options.Parameters.Add(nameof(CardDialog.State), state);
+                options.Parameters.Add(nameof(CardDialog.CardId), Card.Id);
+            });
+        }
+        finally
+        {
+            open = false;
+        }
+
+        // Whatever happened, the dialog may have shown that the Board has moved on.
+        await state.ReloadAsync();
+    }
+}

@@ -1,0 +1,34 @@
+@implements IDisposable
+@inject Session Session
+@inject AuthClient Auth
+
+@* Without a signed-in User there is no router: every address shows the sign-in page, and stays in the address bar. *@
+@if (!loaded)
+{
+    <p class="app-loading">Loading…</p>
+}
+else if (Session.User is null)
+{
+    <SignInPage />
+}
+else
+{
+    <Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(NotFoundPage)">
+        <Found Context="routeData">
+            <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+        </Found>
+    </Router>
+}
+
+@code {
+    private bool loaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += StateHasChanged;
+        await Auth.RestoreAsync();
+        loaded = true;
+    }
+
+    public void Dispose() => Session.Changed -= StateHasChanged;
+}

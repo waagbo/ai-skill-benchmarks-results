@@ -1,0 +1,106 @@
+@inject HttpClient Http
+
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+    @if (renaming)
+    {
+        <form class="form" @onsubmit="RenameAsync">
+            <FluentTextInput @bind-Value="name" aria-label="List name" MaxLength="ListSummary.MaxNameLength" Autofocus="true"
+                             Style="width: 100%" data-testid="list-rename-input" />
+            <div class="actions">
+                <FluentButton OnClick="@(() => renaming = false)">Cancel</FluentButton>
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Save</FluentButton>
+            </div>
+        </form>
+    }
+    else
+    {
+        @* Fluent's menu stops opening once its DOM node has been moved, so a List that changes place gets a new one. *@
+        <header @key="Index">
+            <h2>@List.Name <span class="count">@Cards.Count</span></h2>
+            <FluentButton Id="@MenuButtonId" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                          aria-label="@($"Actions for list {List.Name}")" data-testid="list-menu"
+                          IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" />
+            <FluentMenu Trigger="@MenuButtonId">
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="StartRename">Rename</FluentMenuItem>
+                    <FluentMenuItem OnClick="@(() => MoveAsync(MoveDirection.Left))" Disabled="@(Index == 0)">Move left</FluentMenuItem>
+                    <FluentMenuItem OnClick="@(() => MoveAsync(MoveDirection.Right))" Disabled="@(Index == State.Board!.Lists.Count - 1)">Move right</FluentMenuItem>
+                    <FluentMenuItem OnClick="RemoveAsync">Remove</FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        </header>
+    }
+
+    @if (error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Warning" role="alert">
+            @error
+        </FluentMessageBar>
+    }
+
+    <CardStack List="List" Cards="Cards" />
+</section>
+
+@code {
+    private bool renaming;
+    private string? name;
+    private string? error;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ListSummary List { get; set; } = default!;
+
+    /// <summary>The List's place on the Board, from the left.</summary>
+    [Parameter]
+    public int Index { get; set; }
+
+    /// <summary>The Cards the List shows; its count is theirs.</summary>
+    private IReadOnlyList<CardSummary> Cards =>
+        [.. State.Board!.Cards.Where(card => card.ListId == List.Id && State.Filter.Matches(card.Title, card.Description, card.LabelIds))];
+
+    private string MenuButtonId => $"list-menu-{List.Id}";
+
+    private string Url => $"api/boards/{State.BoardId}/lists/{List.Id}";
+
+    private void StartRename()
+    {
+        name = List.Name;
+        error = null;
+        renaming = true;
+    }
+
+    private async Task RenameAsync()
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            error = "Enter a name for the list.";
+            return;
+        }
+
+        if (await ChangeAsync(() => Http.PutAsJsonAsync(Url, new RenameListRequest(name))))
+        {
+            renaming = false;
+        }
+    }
+
+    private Task MoveAsync(MoveDirection direction) =>
+        ChangeAsync(() => Http.PostAsJsonAsync($"{Url}/move", new MoveListRequest(direction)));
+
+    private Task RemoveAsync() => ChangeAsync(() => Http.DeleteAsync(Url));
+
+    private async Task<bool> ChangeAsync(Func<Task<HttpResponseMessage>> send)
+    {
+        // Cleared first, so that a message the Member has dismissed shows again.
+        error = null;
+        error = await ApiResponses.ErrorOfAsync(send, goneIsSuccess: true);
+        if (error is not null)
+        {
+            return false;
+        }
+
+        await State.ReloadAsync();
+        return true;
+    }
+}

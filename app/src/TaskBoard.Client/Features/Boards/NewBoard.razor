@@ -1,0 +1,81 @@
+@inject HttpClient Http
+
+@if (!open)
+{
+    <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size16.Add())"
+                  OnClick="@(() => open = true)" data-testid="board-create">
+        Create board
+    </FluentButton>
+}
+else
+{
+    <form class="panel" @onsubmit="SubmitAsync">
+        @if (error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@error</FluentMessageBar>
+        }
+        <FluentTextInput @bind-Value="name" Label="Board name" MaxLength="CreateBoardRequest.MaxNameLength" Autofocus="true"
+                         Style="width: 100%" data-testid="board-name-input" />
+        <div class="actions">
+            <FluentButton OnClick="Close">Cancel</FluentButton>
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="busy" data-testid="board-create-submit">
+                Create
+            </FluentButton>
+        </div>
+    </form>
+}
+
+@code {
+    private bool open;
+    private bool busy;
+    private string? name;
+    private string? error;
+
+    [Parameter, EditorRequired]
+    public EventCallback<Guid> OnCreated { get; set; }
+
+    private void Close()
+    {
+        open = false;
+        name = null;
+        error = null;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            error = "Enter a name for the board.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/boards", new CreateBoardRequest(name));
+            if (response.IsSuccessStatusCode)
+            {
+                var board = await response.Content.ReadFromJsonAsync<BoardSummary>();
+                await OnCreated.InvokeAsync(board!.Id);
+            }
+            else
+            {
+                error = "The board could not be created. Please try again.";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "The server cannot be reached. Please try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

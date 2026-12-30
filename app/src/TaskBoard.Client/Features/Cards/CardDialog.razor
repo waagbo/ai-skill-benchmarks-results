@@ -1,0 +1,164 @@
+@* One Card with all its fields. Nothing is stored until Save. Each feature's section is its own component. *@
+@inject HttpClient Http
+
+<FluentDialogBody>
+    <ChildContent>
+        <div class="card-dialog" data-testid="card-dialog">
+            @if (error is not null)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@error</FluentMessageBar>
+            }
+            @if (stale)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false" role="alert">
+                    Someone else has changed this card since you opened it, so your changes were not saved. Copy what you want to
+                    keep, then reload the card.
+                </FluentMessageBar>
+                <div><FluentButton OnClick="LoadAsync" data-testid="card-dialog-reload">Reload card</FluentButton></div>
+            }
+            @if (card is { } loaded && State.Board is { } board)
+            {
+                <CascadingValue Value="State">
+                    @* Keyed, so that sections forget what they held when the Card is reloaded. *@
+                    <div class="columns" @key="loaded">
+                        <div class="main">
+                            <FluentTextInput @bind-Value="loaded.Fields.Title" aria-label="Title" MaxLength="CardFields.MaxTitleLength"
+                                             Style="width: 100%" data-testid="card-dialog-title" />
+                            <section>
+                                <h3>Description</h3>
+                                <FluentTextArea @bind-Value="loaded.Fields.Description" aria-label="Description" Height="84px"
+                                                Resize="TextAreaResize.Vertical" MaxLength="CardFields.MaxDescriptionLength"
+                                                data-testid="card-dialog-description" />
+                            </section>
+                            <ChecklistSection Fields="loaded.Fields" />
+                        </div>
+                        <div class="side">
+                            <section>
+                                <h3>List</h3>
+                                <FluentSelect TOption="ListSummary" TValue="Guid" Items="board.Lists" @bind-Value="loaded.Fields.ListId"
+                                              OptionValue="@(list => list.Id)" OptionText="@(list => list.Name)" aria-label="List"
+                                              data-testid="card-dialog-list" />
+                            </section>
+                            <DueDateSection Fields="loaded.Fields" />
+                            <LabelsSection Fields="loaded.Fields" />
+                            <AssigneesSection Fields="loaded.Fields" />
+                        </div>
+                    </div>
+                    <div class="footer">
+                        @if (!gone)
+                        {
+                            <RemoveCardButton CardId="CardId" />
+                        }
+                        <span class="end">
+                            <FluentButton OnClick="@(() => Dialog.CancelAsync())">@(gone ? "Close" : "Cancel")</FluentButton>
+                            @if (!gone)
+                            {
+                                <FluentButton Appearance="ButtonAppearance.Primary" Loading="busy" OnClick="SaveAsync"
+                                              data-testid="card-dialog-save">
+                                    Save
+                                </FluentButton>
+                            }
+                        </span>
+                    </div>
+                </CascadingValue>
+            }
+            else
+            {
+                <div class="footer">
+                    <span class="end"><FluentButton OnClick="@(() => Dialog.CancelAsync())">Close</FluentButton></span>
+                </div>
+            }
+        </div>
+    </ChildContent>
+</FluentDialogBody>
+
+@code {
+    private CardDetail? card;
+    private string? error;
+    private bool stale;
+    // Set when the Card has left the Board while open: what was typed stays to be copied, but cannot be saved.
+    private bool gone;
+    private bool busy;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>Passed in, because a dialog is rendered outside the board page's cascade.</summary>
+    [Parameter, EditorRequired]
+    public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public Guid CardId { get; set; }
+
+    private string Url => $"api/boards/{State.BoardId}/cards/{CardId}";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        try
+        {
+            // The Board too: its Lists, Labels and Members are what the fields choose from.
+            await State.ReloadAsync();
+            using var response = await Http.GetAsync(Url);
+            if (response.IsSuccessStatusCode)
+            {
+                card = await response.Content.ReadFromJsonAsync<CardDetail>();
+                stale = false;
+            }
+            else if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                gone = true;
+                stale = false;
+                error = card is null
+                    ? "This card is no longer on the board."
+                    : "This card is no longer on the board, so your changes cannot be saved. Copy what you want to keep, then close it.";
+            }
+            else
+            {
+                error = "The card could not be loaded. Please try again.";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = ApiResponses.Unreachable;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            using var response = await Http.PutAsJsonAsync(Url, new SaveCardRequest(card!.Version, card.Fields));
+            if (response.IsSuccessStatusCode)
+            {
+                await Dialog.CloseAsync();
+            }
+            else if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                // The edits stay on screen until the Member chooses to reload.
+                stale = true;
+            }
+            else
+            {
+                error = await ApiResponses.ReasonAsync(response);
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = ApiResponses.Unreachable;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

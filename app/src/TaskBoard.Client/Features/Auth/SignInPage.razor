@@ -1,0 +1,50 @@
+@inject AuthClient Auth
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<main class="sign-in">
+    <form class="panel" @onsubmit="SubmitAsync">
+        <h1>Task board</h1>
+        @if (error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@error</FluentMessageBar>
+        }
+        <FluentTextInput @bind-Value="email" TextInputType="TextInputType.Email" Label="Email" Name="email"
+                         AutoComplete="username" Style="width: 100%" data-testid="login-email" />
+        <FluentTextInput @bind-Value="password" TextInputType="TextInputType.Password" Label="Password" Name="password"
+                         AutoComplete="current-password" Style="width: 100%" data-testid="login-password" />
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="busy" data-testid="login-submit">
+            Sign in
+        </FluentButton>
+    </form>
+</main>
+
+@code {
+    private string? email;
+    private string? password;
+    private string? error;
+    private bool busy;
+
+    private async Task SubmitAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            error = await Auth.SignInAsync(email ?? "", password ?? "");
+        }
+        catch (HttpRequestException)
+        {
+            error = "The server cannot be reached. Please try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

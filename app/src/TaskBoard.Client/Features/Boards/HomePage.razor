@@ -1,0 +1,58 @@
+@page "/"
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<PageTitle>Task board</PageTitle>
+
+<div class="overview">
+    <h1>Your boards</h1>
+
+    @if (failed)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">
+            Your boards could not be loaded. Reload the page to try again.
+        </FluentMessageBar>
+    }
+    else if (boards is null)
+    {
+        <p class="hint">Loading…</p>
+    }
+    else
+    {
+        @if (boards.Count == 0)
+        {
+            <p class="hint">You are not a member of any board yet.</p>
+        }
+        <ul class="tiles">
+            @foreach (var board in boards)
+            {
+                <li @key="board.Id">
+                    <FluentButton Style="width: 100%; height: 96px; justify-content: flex-start; align-items: flex-start; padding: 12px; white-space: normal; overflow: hidden; overflow-wrap: anywhere; font-size: 16px"
+                                  OnClick="@(() => Open(board.Id))" data-testid="board-tile">
+                        @board.Name
+                    </FluentButton>
+                </li>
+            }
+        </ul>
+        <NewBoard OnCreated="Open" />
+    }
+</div>
+
+@code {
+    private List<BoardSummary>? boards;
+    private bool failed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            boards = await Http.GetFromJsonAsync<List<BoardSummary>>("api/boards");
+        }
+        catch (HttpRequestException)
+        {
+            failed = true;
+        }
+    }
+
+    private void Open(Guid boardId) => Navigation.NavigateTo($"boards/{boardId}");
+}

@@ -1,0 +1,155 @@
+@* The Checklist of the card dialog. Everything edits Fields, so nothing is stored until Save. *@
+@using TaskBoard.Rules.Checklist
+
+<section class="checklist" aria-label="Checklist">
+    <div class="heading">
+        <h3>Checklist</h3>
+        @if (Progress.Total > 0)
+        {
+            <span class="count">@Progress</span>
+        }
+    </div>
+    @if (Progress.Total > 0)
+    {
+        <FluentProgressBar Min="0" Max="Progress.Total" Value="Progress.Done" Thickness="ProgressThickness.Large"
+                           aria-label="Checklist progress" />
+    }
+    <ul>
+        @foreach (var item in Fields.Checklist)
+        {
+            <li @key="item">
+                <FluentCheckbox @bind-Value="item.Done" aria-label="@($"Done: {item.Text}")" />
+                @if (item == editing)
+                {
+                    <div class="text" @onkeydown="KeyDown" @onfocusout="() => FocusLeft(item)">
+                        <FluentTextInput @ref="editor" @bind-Value="item.Text" Immediate="true" ImmediateDelay="0"
+                                         aria-label="Item text" MaxLength="ChecklistItem.MaxTextLength" Style="width: 100%" />
+                    </div>
+                }
+                else
+                {
+                    <span class="text @(item.Done ? "done" : null)">@item.Text</span>
+                    <FluentButton Appearance="ButtonAppearance.Transparent" IconOnly="true" Class="action"
+                                  IconStart="@(new Icons.Regular.Size16.Edit())" Title="Rename item"
+                                  aria-label="@($"Rename {item.Text}")" OnClick="() => Edit(item)" />
+                }
+                <FluentButton Appearance="ButtonAppearance.Transparent" IconOnly="true" Class="action"
+                              IconStart="@(new Icons.Regular.Size16.Dismiss())" Title="Remove item"
+                              aria-label="@($"Remove {item.Text}")" OnClick="() => Remove(item)" />
+            </li>
+        }
+    </ul>
+    <div>
+        <FluentButton Class="add" Appearance="ButtonAppearance.Transparent" IconStart="@(new Icons.Regular.Size16.Add())"
+                      OnClick="Add">
+            Add an item
+        </FluentButton>
+    </div>
+</section>
+
+@code {
+    private ChecklistItem? editing;
+    private string textBeforeEdit = "";
+    private bool focusEditor;
+    private FluentTextInput? editor;
+
+    [Parameter, EditorRequired]
+    public CardFields Fields { get; set; } = default!;
+
+    // A new item that has no text yet does not count: Save drops it.
+    private ChecklistProgress Progress
+    {
+        get
+        {
+            var items = Fields.Checklist.Where(item => !IsBlankNew(item)).ToList();
+            return new ChecklistProgress(items.Count(item => item.Done), items.Count);
+        }
+    }
+
+    private static bool IsBlankNew(ChecklistItem item) => item.Id == Guid.Empty && string.IsNullOrWhiteSpace(item.Text);
+
+    private void Add()
+    {
+        FinishEditing();
+        var item = new ChecklistItem();
+        Fields.Checklist.Add(item);
+        Start(item);
+    }
+
+    private void Edit(ChecklistItem item)
+    {
+        FinishEditing();
+        Start(item);
+    }
+
+    private void Start(ChecklistItem item)
+    {
+        editing = item;
+        textBeforeEdit = item.Text;
+        focusEditor = true;
+    }
+
+    // Leaving an item without text drops a new one and gives an old one its text back.
+    private void FinishEditing()
+    {
+        if (editing is { } item && string.IsNullOrWhiteSpace(item.Text))
+        {
+            if (item.Id == Guid.Empty)
+            {
+                Fields.Checklist.Remove(item);
+            }
+            else
+            {
+                item.Text = textBeforeEdit;
+            }
+        }
+
+        editing = null;
+    }
+
+    private void KeyDown(KeyboardEventArgs key)
+    {
+        if (key.Key != "Enter" || key.Repeat || editing is not { } item)
+        {
+            return;
+        }
+
+        // Enter on a new item goes on to the next one.
+        var addNext = item.Id == Guid.Empty && item == Fields.Checklist[^1] && !string.IsNullOrWhiteSpace(item.Text);
+        if (addNext)
+        {
+            Add();
+        }
+        else
+        {
+            FinishEditing();
+        }
+    }
+
+    // An item left empty stays open: closing it here would move the dialog's buttons from under the pointer.
+    private void FocusLeft(ChecklistItem item)
+    {
+        if (item == editing && !string.IsNullOrWhiteSpace(item.Text))
+        {
+            editing = null;
+        }
+    }
+
+    private void Remove(ChecklistItem item)
+    {
+        Fields.Checklist.Remove(item);
+        if (item == editing)
+        {
+            editing = null;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusEditor && editing is not null && editor is not null)
+        {
+            focusEditor = false;
+            await editor.Element.FocusAsync();
+        }
+    }
+}

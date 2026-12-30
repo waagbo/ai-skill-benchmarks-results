@@ -1,0 +1,27 @@
+@* A User's initials on the colour that goes with them, wherever a person is shown. *@
+<span class="avatar" role="img" aria-label="@Name" title="@Name"
+      style="width: @(Size)px; height: @(Size)px; font-size: @(Size * 2 / 5)px; background: @colour.Background; color: @colour.Text">@initials</span>
+
+@code {
+    private static readonly (string Background, string Text)[] Colours =
+    [
+        ("#c7e0d2", "#0b4a28"), ("#f4d5c3", "#7a2b06"), ("#dcebf9", "#0c4a80"), ("#e7e4f8", "#3c2f91"), ("#fbe3ee", "#8c0a4d"),
+    ];
+
+    private string initials = "";
+    private (string Background, string Text) colour;
+
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "";
+
+    [Parameter]
+    public int Size { get; set; } = 24;
+
+    protected override void OnParametersSet()
+    {
+        var words = Name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        initials = string.Concat(words.Take(1).Concat(words.Skip(1).TakeLast(1)).Select(word => char.ToUpperInvariant(word[0])));
+        // By first letter: stable everywhere without the server having to store a colour.
+        colour = Colours[Math.Abs((initials.FirstOrDefault('A') - 'A') % Colours.Length)];
+    }
+}

@@ -1,0 +1,187 @@
+@* The Cards of one List, which can be dragged to it and within it, and the way to add one. *@
+@using TaskBoard.Rules.Cards
+@inject HttpClient Http
+
+<div class="stack">
+    @if (moveError is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Warning" role="alert">@moveError</FluentMessageBar>
+    }
+
+    <FluentDragContainer TItem="DropTarget" Group="Group" OnDragStart="LiftAsync" OnDragEnd="Release" OnDropEnd="DropAsync">
+        @{
+            var below = false;
+        }
+        @foreach (var card in Cards)
+        {
+            var place = new DropTarget(List.Id, card.Id);
+            <FluentDropZone @key="card.Id" TItem="DropTarget" Item="place" Draggable="true" Droppable="true" Class="@SlotClass(card.Id, below)"
+                            OnDragEnter="@(_ => Enter(place))" OnDragLeave="@(_ => Leave(place))">
+                <CardTile Card="card" />
+            </FluentDropZone>
+            // A Card dragged down its own List lands below the one it is dropped on, else above it.
+            below |= card.Id == dragged;
+        }
+
+        @* Below the last Card: the only place to drop into an empty List. *@
+        <FluentDropZone @key="@("end")" TItem="DropTarget" Item="End" Draggable="false" Droppable="true" Class="@(over == End ? "slot end over" : "slot end")"
+                        OnDragEnter="@(_ => Enter(End))" OnDragLeave="@(_ => Leave(End))">
+            @if (!adding)
+            {
+                <FluentButton Class="add" Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size16.Add())"
+                              OnClick="@(() => adding = true)" data-testid="card-add">
+                    Add a card
+                </FluentButton>
+            }
+            else
+            {
+                <form class="form" @onsubmit="SubmitAsync">
+                    @if (error is not null)
+                    {
+                        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@error</FluentMessageBar>
+                    }
+                    <FluentTextInput @bind-Value="title" aria-label="Card title" Placeholder="Card title" MaxLength="CardFields.MaxTitleLength"
+                                     Autofocus="true" Style="width: 100%" data-testid="card-title-input" />
+                    <div class="actions">
+                        <FluentButton OnClick="Close">Cancel</FluentButton>
+                        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="busy" data-testid="card-add-submit">
+                            Add card
+                        </FluentButton>
+                    </div>
+                </form>
+            }
+        </FluentDropZone>
+    </FluentDragContainer>
+</div>
+
+@code {
+    /// <summary>A place a Card is dragged from or dropped on: a Card the List shows, or (null) the bottom of the List.</summary>
+    private sealed record DropTarget(Guid ListId, Guid? CardId);
+
+    // Shared by the Lists, so that a Card can pass between them.
+    private static readonly FluentDragGroup<DropTarget> Group = new();
+
+    private DropTarget End => new(List.Id, null);
+    private Guid? dragged;
+    private bool lifting;
+    // Where the dragged Card is held. Fluent's own mark is lost as the pointer passes from one child of a zone to another.
+    private DropTarget? over;
+    private int depth;
+    private string? moveError;
+    private bool adding;
+    private bool busy;
+    private string? title;
+    private string? error;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ListSummary List { get; set; } = default!;
+
+    /// <summary>The Cards to show, in order.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<CardSummary> Cards { get; set; } = [];
+
+    private string SlotClass(Guid card, bool below)
+    {
+        if (card == dragged)
+        {
+            return lifting ? "slot lifted" : "slot gap";
+        }
+
+        var side = below ? "slot below" : "slot";
+        return over == new DropTarget(List.Id, card) ? $"{side} over" : side;
+    }
+
+    private void Release(FluentDragEventArgs<DropTarget> drag)
+    {
+        dragged = null;
+        over = null;
+    }
+
+    // The zones' events name the dragged Card as their target, so each zone says for itself where it is. The pointer
+    // also enters and leaves the children of a zone, always entering the next before leaving the last: count them.
+    private void Enter(DropTarget place)
+    {
+        if (over != place)
+        {
+            (over, depth) = (place, 0);
+        }
+
+        depth++;
+    }
+
+    private void Leave(DropTarget place)
+    {
+        if (over == place && --depth == 0)
+        {
+            over = null;
+        }
+    }
+
+    private async Task LiftAsync(FluentDragEventArgs<DropTarget> drag)
+    {
+        moveError = null;
+        dragged = drag.Source.Item?.CardId;
+        // The browser takes its picture of the dragged Card as it looks now, and then the gap is left behind.
+        lifting = true;
+        StateHasChanged();
+        await Task.Delay(1);
+        lifting = false;
+    }
+
+    private async Task DropAsync(FluentDragEventArgs<DropTarget> drop)
+    {
+        over = null;
+        if (drop.Source.Item?.CardId is not { } card || drop.Target.Item is not { } target || target.CardId == card)
+        {
+            return;
+        }
+
+        // The rule needs the whole List, of which Cards may be only a part. The server places the Card next to the
+        // target wherever that is by then.
+        var below = target.CardId is { } onto && CardOrder.DropsBelow(
+            [.. State.Board!.Cards.Where(other => other.ListId == target.ListId).Select(other => other.Id)], card, onto);
+        moveError = await ApiResponses.ErrorOfAsync(() =>
+            Http.PostAsJsonAsync($"api/boards/{State.BoardId}/cards/{card}/move", new MoveCardRequest(target.ListId, target.CardId, below)));
+        await State.ReloadAsync();
+    }
+
+    private void Close()
+    {
+        adding = false;
+        title = null;
+        error = null;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            error = "Enter a title for the card.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            error = await ApiResponses.ErrorOfAsync(() =>
+                Http.PostAsJsonAsync($"api/boards/{State.BoardId}/cards", new CreateCardRequest(List.Id, title)));
+            if (error is null)
+            {
+                await State.ReloadAsync();
+                Close();
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

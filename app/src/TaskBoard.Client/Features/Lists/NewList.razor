@@ -1,0 +1,75 @@
+@inject HttpClient Http
+
+<div class="new-list">
+    @if (!open)
+    {
+        <FluentButton Class="add" Appearance="ButtonAppearance.Transparent" IconStart="@(new Icons.Regular.Size16.Add())"
+                      OnClick="@(() => open = true)" data-testid="list-add">
+            Add a list
+        </FluentButton>
+    }
+    else
+    {
+        <form class="panel" @onsubmit="SubmitAsync">
+            @if (error is not null)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@error</FluentMessageBar>
+            }
+            <FluentTextInput @bind-Value="name" aria-label="List name" Placeholder="List name" MaxLength="ListSummary.MaxNameLength"
+                             Autofocus="true" Style="width: 100%" data-testid="list-name-input" />
+            <div class="actions">
+                <FluentButton OnClick="Close">Cancel</FluentButton>
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="busy" data-testid="list-add-submit">
+                    Add list
+                </FluentButton>
+            </div>
+        </form>
+    }
+</div>
+
+@code {
+    private bool open;
+    private bool busy;
+    private string? name;
+    private string? error;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = default!;
+
+    private void Close()
+    {
+        open = false;
+        name = null;
+        error = null;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            error = "Enter a name for the list.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            error = await ApiResponses.ErrorOfAsync(() =>
+                Http.PostAsJsonAsync($"api/boards/{State.BoardId}/lists", new CreateListRequest(name)), goneIsSuccess: true);
+            if (error is null)
+            {
+                await State.ReloadAsync();
+                Close();
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

@@ -1,0 +1,106 @@
+@* The Board's Archived cards. A Card whose List is gone is restored to a List the Member chooses. *@
+@using TaskBoard.Contracts.Archive
+@inject HttpClient Http
+
+<FluentDialogBody>
+    <TitleTemplate>Archived cards</TitleTemplate>
+    <ChildContent>
+        @if (error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@error</FluentMessageBar>
+        }
+        @if (cards is { Count: 0 })
+        {
+            <p>No card of this board is archived.</p>
+        }
+        else if (cards is not null && State.Board is { } board)
+        {
+            <ul class="archived">
+                @foreach (var card in cards)
+                {
+                    <li @key="card.Id">
+                        <span class="what">
+                            @card.Title
+                            <span class="from">@(card.ListRemoved ? $"Its list “{card.ListName}” was removed" : $"In {card.ListName}")</span>
+                        </span>
+                        @if (card.ListRemoved && board.Lists.Count == 0)
+                        {
+                            <span class="from">Add a list to restore it.</span>
+                        }
+                        else
+                        {
+                            @if (card.ListRemoved)
+                            {
+                                <span class="choice">
+                                    <FluentSelect TOption="ListSummary" TValue="Guid?" Items="board.Lists" Placeholder="Choose a list"
+                                                  Value="Chosen(card)" ValueChanged="@(list => chosen[card.Id] = list)"
+                                                  OptionValue="@(list => (Guid?)list.Id)" OptionText="@(list => list.Name)"
+                                                  aria-label="@($"List for {card.Title}")" />
+                                </span>
+                            }
+                            <FluentButton Disabled="@(busy || (card.ListRemoved && Chosen(card) is null))"
+                                          aria-label="@($"Restore {card.Title}")" OnClick="@(() => RestoreAsync(card))">
+                                Restore
+                            </FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+        else if (error is null)
+        {
+            <p>Loading…</p>
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="@(() => Dialog.CancelAsync())">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private readonly Dictionary<Guid, Guid?> chosen = [];
+    private List<ArchivedCard>? cards;
+    private string? error;
+    private bool busy;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>Passed in, because a dialog is rendered outside the board page's cascade.</summary>
+    [Parameter, EditorRequired]
+    public BoardState State { get; set; } = default!;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Guid? Chosen(ArchivedCard card) => chosen.GetValueOrDefault(card.Id);
+
+    /// <summary>The Board too: its Lists are what there is to choose from.</summary>
+    private async Task LoadAsync()
+    {
+        try
+        {
+            await State.ReloadAsync();
+            cards = await Http.GetFromJsonAsync<List<ArchivedCard>>($"api/boards/{State.BoardId}/archive");
+        }
+        catch (HttpRequestException)
+        {
+            error = "The archived cards could not be loaded. Close this and try again.";
+        }
+    }
+
+    private async Task RestoreAsync(ArchivedCard card)
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = await ApiResponses.ErrorOfAsync(() => Http.PostAsJsonAsync(
+            $"api/boards/{State.BoardId}/cards/{card.Id}/restore", new RestoreCardRequest(Chosen(card))));
+        // After a refusal too: the Lists may have changed since they were read.
+        chosen.Remove(card.Id);
+        await LoadAsync();
+        busy = false;
+    }
+}

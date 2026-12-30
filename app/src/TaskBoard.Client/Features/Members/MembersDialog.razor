@@ -1,0 +1,95 @@
+@* Who is on the Board. The Owner also adds and removes Members here; the server refuses everyone else. *@
+@inject HttpClient Http
+
+<FluentDialogBody>
+    <TitleTemplate>Members</TitleTemplate>
+    <ChildContent>
+        @if (error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@error</FluentMessageBar>
+        }
+        @if (State.Board is { } board)
+        {
+            var manages = board.Role == BoardRole.Owner;
+            <ul class="members">
+                @foreach (var member in board.Members)
+                {
+                    <li @key="member.UserId">
+                        <MemberAvatar Name="@member.Name" />
+                        <span class="who">@member.Name<span class="email">@member.Email</span></span>
+                        <span class="role">@(member.Role == BoardRole.Owner ? "Owner" : "Member")</span>
+                        @if (manages && BoardAccess.CanBeRemoved(member.Role))
+                        {
+                            <FluentButton Appearance="ButtonAppearance.Subtle" Disabled="busy" aria-label="@($"Remove {member.Name}")"
+                                          OnClick="@(() => RemoveAsync(member))">
+                                Remove
+                            </FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (manages)
+            {
+                <form class="add" @onsubmit="AddAsync">
+                    <FluentTextInput @bind-Value="email" TextInputType="TextInputType.Email" Label="Add a member by email address"
+                                     Style="flex: 1" />
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="busy">Add</FluentButton>
+                </form>
+            }
+        }
+        else
+        {
+            <p>The members cannot be shown. Close this and reload the page.</p>
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="@(() => Dialog.CancelAsync())">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private string? email;
+    private string? error;
+    private bool busy;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>Passed in, because a dialog is rendered outside the board page's cascade.</summary>
+    [Parameter, EditorRequired]
+    public BoardState State { get; set; } = default!;
+
+    private async Task AddAsync()
+    {
+        if (await ChangeAsync(() => Http.PostAsJsonAsync($"api/boards/{State.BoardId}/members", new AddMemberRequest(email ?? ""))))
+        {
+            email = null;
+        }
+    }
+
+    private Task RemoveAsync(BoardMember member) =>
+        ChangeAsync(() => Http.DeleteAsync($"api/boards/{State.BoardId}/members/{member.UserId}"));
+
+    /// <summary>Sends one change, then reloads the Board so that everything showing its Members is current.</summary>
+    private async Task<bool> ChangeAsync(Func<Task<HttpResponseMessage>> send)
+    {
+        if (busy)
+        {
+            return false;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            var refusal = await ApiResponses.ErrorOfAsync(send);
+            error = refusal;
+            await State.ReloadAsync();
+            return refusal is null;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

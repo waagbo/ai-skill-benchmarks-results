@@ -1,0 +1,42 @@
+@* "Remove card" in the card dialog: archives at once, without confirmation; unsaved edits are dropped. *@
+@inject HttpClient Http
+
+<FluentButton Appearance="ButtonAppearance.Transparent" Color="var(--colorPaletteRedForeground1)" Loading="busy"
+              OnClick="ArchiveAsync" data-testid="card-dialog-remove">
+    Remove card
+</FluentButton>
+@if (error is not null)
+{
+    <span role="alert">@error</span>
+}
+
+@code {
+    private bool busy;
+    private string? error;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = default!;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public Guid CardId { get; set; }
+
+    private async Task ArchiveAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = await ApiResponses.ErrorOfAsync(() => Http.PostAsync($"api/boards/{State.BoardId}/cards/{CardId}/archive", null));
+        busy = false;
+        if (error is null)
+        {
+            // Whoever opened the dialog reloads the Board once it is closed.
+            await Dialog.CloseAsync();
+        }
+    }
+}

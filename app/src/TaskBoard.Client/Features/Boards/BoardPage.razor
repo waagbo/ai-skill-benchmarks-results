@@ -1,0 +1,49 @@
+@page "/boards/{BoardId:guid}"
+@inject HttpClient Http
+
+<PageTitle>@(state?.Board?.Name ?? "Board") · Task board</PageTitle>
+
+@* The page only composes: the bar is BoardBar, everything below it is Features/Lists/BoardCanvas. *@
+@if (state?.Board is not null)
+{
+    <CascadingValue Value="state" @key="state">
+        <BoardBar />
+        <BoardCanvas />
+    </CascadingValue>
+}
+else
+{
+    <div style="padding: 20px">
+        @if (state is { NotFound: true })
+        {
+            <h1>Not found</h1>
+            <FluentLink Href="/">Go to your boards</FluentLink>
+        }
+        else if (state is { Failed: true })
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">
+                The board could not be loaded. Reload the page to try again.
+            </FluentMessageBar>
+        }
+        else
+        {
+            <p>Loading…</p>
+        }
+    </div>
+}
+
+@code {
+    private BoardState? state;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (state?.BoardId != BoardId)
+        {
+            state = new BoardState(BoardId, Http, StateHasChanged);
+            await state.ReloadAsync();
+        }
+    }
+}

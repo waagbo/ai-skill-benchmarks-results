@@ -1,0 +1,132 @@
+@* The Card's Labels in the dialog. Putting one on waits for Save; adding and renaming a Label are stored at once. *@
+@inject HttpClient Http
+
+<section class="labels-section">
+    <h3>Labels</h3>
+    <div class="chips">
+        @foreach (var label in Fields.LabelIds.SelectMany(id => Labels.Where(label => label.Id == id)))
+        {
+            <LabelChip @key="label.Id" Label="label" />
+        }
+    </div>
+    <FluentButton Class="toggle" Appearance="ButtonAppearance.Transparent" OnClick="Toggle" aria-expanded="@(open ? "true" : "false")"
+                  IconStart="@(open ? null : new Icons.Regular.Size16.Add())" data-testid="label-picker">
+        @(open ? "Done" : "Add a label")
+    </FluentButton>
+
+    @if (open)
+    {
+        @if (error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" role="alert">@error</FluentMessageBar>
+        }
+        @foreach (var label in Labels)
+        {
+            @if (renaming == label.Id)
+            {
+                <form @key="label.Id" class="form" @onsubmit="RenameAsync">
+                    <FluentTextInput @bind-Value="newName" aria-label="Label name" MaxLength="LabelSummary.MaxNameLength"
+                                     Autofocus="true" Style="width: 100%" data-testid="label-rename-input" />
+                    <div class="actions">
+                        <FluentButton OnClick="@(() => renaming = null)">Cancel</FluentButton>
+                        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="busy">Rename</FluentButton>
+                    </div>
+                </form>
+            }
+            else
+            {
+                <div @key="label.Id" class="row">
+                    <FluentCheckbox Value="@Fields.LabelIds.Contains(label.Id)" ValueChanged="@((bool on) => Put(label.Id, on))"
+                                    Label="@label.Name" data-testid="label-option" />
+                    <span class="swatch" aria-hidden="true"><LabelChip Label="label" /></span>
+                    <FluentButton Appearance="ButtonAppearance.Transparent" IconOnly="true" Title="Rename"
+                                  aria-label="@($"Rename label {label.Name}")" IconStart="@(new Icons.Regular.Size16.Edit())"
+                                  OnClick="@(() => StartRename(label))" />
+                </div>
+            }
+        }
+
+        <form class="form" @onsubmit="CreateAsync">
+            <FluentTextInput @bind-Value="name" aria-label="New label name" Placeholder="New label" MaxLength="LabelSummary.MaxNameLength"
+                             Style="width: 100%" data-testid="label-name-input" />
+            <FluentSelect TOption="LabelColour" TValue="LabelColour" Items="Enum.GetValues<LabelColour>()" @bind-Value="colour"
+                          OptionValue="@(option => option)" OptionText="@(option => option.ToString())" aria-label="Label colour"
+                          data-testid="label-colour" />
+            <div class="actions">
+                <FluentButton Type="ButtonType.Submit" Loading="busy" data-testid="label-add-submit">Create label</FluentButton>
+            </div>
+        </form>
+    }
+</section>
+
+@code {
+    private bool open;
+    private bool busy;
+    private Guid? renaming;
+    private string? newName;
+    private string? name;
+    private LabelColour colour;
+    private string? error;
+
+    [CascadingParameter]
+    public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public CardFields Fields { get; set; } = default!;
+
+    private IReadOnlyList<LabelSummary> Labels => State.Board?.Labels ?? [];
+
+    private string Url => $"api/boards/{State.BoardId}/labels";
+
+    private void Toggle()
+    {
+        open = !open;
+        renaming = null;
+        error = null;
+    }
+
+    private void Put(Guid labelId, bool on) =>
+        Fields.LabelIds = on ? [.. Fields.LabelIds.Append(labelId).Distinct()] : [.. Fields.LabelIds.Where(id => id != labelId)];
+
+    private void StartRename(LabelSummary label)
+    {
+        renaming = label.Id;
+        newName = label.Name;
+        error = null;
+    }
+
+    private Task RenameAsync() =>
+        StoreAsync(newName, () => Http.PutAsJsonAsync($"{Url}/{renaming}", new RenameLabelRequest(newName!)), () => renaming = null);
+
+    private Task CreateAsync() =>
+        StoreAsync(name, () => Http.PostAsJsonAsync(Url, new CreateLabelRequest(name!, colour)), () => name = null);
+
+    private async Task StoreAsync(string? entered, Func<Task<HttpResponseMessage>> send, Action stored)
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(entered))
+        {
+            error = "Enter a name for the label.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            error = await ApiResponses.ErrorOfAsync(send);
+            if (error is null)
+            {
+                await State.ReloadAsync();
+                stored();
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

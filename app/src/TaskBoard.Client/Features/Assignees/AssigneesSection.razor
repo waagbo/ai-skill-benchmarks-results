@@ -1,0 +1,48 @@
+@* Who the Card is assigned to. Edits Fields, so nothing changes until Save. *@
+<section>
+    <h3>Assigned to</h3>
+    @if (State.Board is { } board)
+    {
+        var unassigned = board.Members.Where(member => !Fields.AssigneeIds.Contains(member.UserId)).ToList();
+        @foreach (var member in board.Members.Where(member => Fields.AssigneeIds.Contains(member.UserId)))
+        {
+            <div class="assignee" @key="member.UserId">
+                <MemberAvatar Name="@member.Name" />
+                <span class="name">@member.Name</span>
+                <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" IconStart="@(new Icons.Regular.Size16.Dismiss())"
+                              aria-label="@($"Unassign {member.Name}")" Title="@($"Unassign {member.Name}")"
+                              OnClick="@(() => Unassign(member.UserId))" />
+            </div>
+        }
+        @if (unassigned.Count > 0)
+        {
+            <div>
+                <FluentButton Id="assign-member" Appearance="ButtonAppearance.Transparent" Class="assign"
+                              IconStart="@(new Icons.Regular.Size16.Add())">
+                    Assign a member
+                </FluentButton>
+                <FluentMenu Trigger="assign-member">
+                    <FluentMenuList>
+                        @foreach (var member in unassigned)
+                        {
+                            <FluentMenuItem @key="member.UserId" OnClick="@(() => Assign(member.UserId))">@member.Name</FluentMenuItem>
+                        }
+                    </FluentMenuList>
+                </FluentMenu>
+            </div>
+        }
+    }
+</section>
+
+@code {
+    [CascadingParameter]
+    public BoardState State { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public CardFields Fields { get; set; } = default!;
+
+    // A new list each time: Fields may share the old one with a copy.
+    private void Assign(Guid userId) => Fields.AssigneeIds = [.. Fields.AssigneeIds, userId];
+
+    private void Unassign(Guid userId) => Fields.AssigneeIds = [.. Fields.AssigneeIds.Where(id => id != userId)];
+}

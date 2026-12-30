@@ -1,0 +1,37 @@
+@* The Label toggles and text filter in the board bar. *@
+@using TaskBoard.Rules.Filter
+
+<div class="filter" role="search" aria-label="Filter cards">
+    @if (State.Filter.Text.Length > 0 || State.Filter.LabelIds.Count > 0)
+    {
+        <FluentButton Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size16.Dismiss())"
+                      OnClick="@(() => State.Show(CardFilter.None))">
+            Clear filter
+        </FluentButton>
+    }
+    @foreach (var label in State.Board!.Labels)
+    {
+        var selected = State.Filter.LabelIds.Contains(label.Id);
+        <FluentToggleButton @key="label.Id" Class="@(selected ? "toggle selected" : "toggle")" Appearance="ButtonAppearance.Transparent"
+                            Pressed="selected" OnClick="@(() => State.Show(State.Filter.Toggle(label.Id)))"
+                            aria-pressed="@(selected ? "true" : "false")" data-testid="filter-label">
+            @if (selected)
+            {
+                <span class="check" aria-hidden="true">✓</span>
+            }
+            <LabelChip Label="label" />
+        </FluentToggleButton>
+    }
+    <FluentTextInput Value="@State.Filter.Text" ValueChanged="@(text => State.Show(State.Filter with { Text = text ?? "" }))"
+                     Immediate="true" ImmediateDelay="0" TextInputType="TextInputType.Search" Placeholder="Filter cards"
+                     aria-label="Filter cards by text" Style="width: 240px" data-testid="filter-text">
+        <StartTemplate>
+            <FluentIcon Value="@(new Icons.Regular.Size16.Search())" />
+        </StartTemplate>
+    </FluentTextInput>
+</div>
+
+@code {
+    [CascadingParameter]
+    public BoardState State { get; set; } = default!;
+}
