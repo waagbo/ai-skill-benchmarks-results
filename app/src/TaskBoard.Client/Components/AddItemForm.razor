@@ -1,0 +1,104 @@
+@if (_open)
+{
+    <form class="add-form" @onsubmit="SubmitAsync" @onkeydown="OnKeyDown">
+        <FluentTextInput @ref="_input" @bind-Value="_text" Immediate="true" ImmediateDelay="0" AriaLabel="@InputLabel"
+                         Placeholder="@InputLabel" MaxLength="MaxLength" AutoComplete="off" Width="100%"
+                         data-testid="@InputTestId" />
+        <div class="add-form-actions">
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy"
+                          data-testid="@SubmitTestId">@SubmitText</FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Close">Cancel</FluentButton>
+        </div>
+    </form>
+}
+else
+{
+    <FluentButton Appearance="ButtonAppearance.Subtle" Class="add-button"
+                  IconStart="@(new Icons.Regular.Size16.Add())" OnClick="Open"
+                  data-testid="@OpenTestId">@Text</FluentButton>
+}
+
+@code {
+    private FluentTextInput? _input;
+    private string _text = "";
+    private bool _open;
+    private bool _busy;
+    private bool _focus;
+
+    /// <summary>The text of the button that opens the form.</summary>
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string InputLabel { get; set; } = "";
+
+    [Parameter]
+    public string SubmitText { get; set; } = "Add";
+
+    [Parameter]
+    public int MaxLength { get; set; }
+
+    [Parameter]
+    public string? OpenTestId { get; set; }
+
+    [Parameter]
+    public string? InputTestId { get; set; }
+
+    [Parameter]
+    public string? SubmitTestId { get; set; }
+
+    /// <summary>Adds the item. Returns false to keep what was typed, for another try.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, Task<bool>> OnAdd { get; set; } = null!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus && _input is not null)
+        {
+            _focus = false;
+            await _input.Element.FocusAsync();
+        }
+    }
+
+    private void Open()
+    {
+        _open = true;
+        _focus = true;
+    }
+
+    private void Close()
+    {
+        _open = false;
+        _text = "";
+    }
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            Close();
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        var text = _text.Trim();
+        if (text.Length == 0 || _busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            if (await OnAdd(text))
+            {
+                Close();
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

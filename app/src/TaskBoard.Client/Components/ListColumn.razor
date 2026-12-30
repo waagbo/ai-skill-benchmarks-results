@@ -1,0 +1,149 @@
+<FluentDropZone TItem="CardSlot" Item="new CardSlot(List.Id, null)" Droppable="true" Class="list"
+                data-testid="list" data-list-name="@List.Name" role="group" aria-label="@List.Name">
+    <div class="list-header">
+        @if (_renaming)
+        {
+            <form class="add-form" @onsubmit="RenameAsync" @onkeydown="OnRenameKeyDown">
+                <FluentTextInput @ref="_nameInput" @bind-Value="_name" Immediate="true" ImmediateDelay="0"
+                                 AriaLabel="List name" MaxLength="Limits.ListName" AutoComplete="off" Width="100%" />
+                <div class="add-form-actions">
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Rename</FluentButton>
+                    <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="() => _renaming = false">Cancel</FluentButton>
+                </div>
+            </form>
+        }
+        else
+        {
+            <h2>@List.Name <span class="list-count">@Cards.Count</span></h2>
+            <FluentButton Id="@MenuButtonId" Appearance="ButtonAppearance.Subtle" IconOnly="true" Size="ButtonSize.Small"
+                          IconStart="@(new Icons.Regular.Size20.MoreHorizontal())"
+                          aria-label="@($"Actions for list {List.Name}")" />
+            @* Keyed by position: moving the list moves the menu in the page, which detaches it from its button. *@
+            <FluentMenu @key="Index" Trigger="@MenuButtonId">
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="StartRenaming">Rename list</FluentMenuItem>
+                    <FluentMenuItem Disabled="Index == 0" OnClick="_ => OnMove.InvokeAsync(Index - 1)">Move left</FluentMenuItem>
+                    <FluentMenuItem Disabled="Index == ListCount - 1" OnClick="_ => OnMove.InvokeAsync(Index + 1)">Move right</FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        }
+    </div>
+
+    <div class="cards">
+        @foreach (var card in Cards)
+        {
+            <FluentDropZone @key="card.Id" TItem="CardSlot" Item="new CardSlot(List.Id, card.Id)"
+                            Draggable="true" Droppable="true" StopPropagation="true"
+                            Class="@(card.Id == DraggedCardId ? "card-slot dragging" : "card-slot")">
+                @if (Preview is { After: false } before && before.CardId == card.Id)
+                {
+                    <div class="drop-placeholder"></div>
+                }
+
+                <div class="card-frame">
+                    <CardTile Card="card" Board="Board" OnOpen="() => OnOpenCard.InvokeAsync(card.Id)" />
+                    <FluentButton Id="@CardMenuButtonId(card.Id)" Class="card-move" Appearance="ButtonAppearance.Subtle"
+                                  IconOnly="true" Size="ButtonSize.Small"
+                                  IconStart="@(new Icons.Regular.Size20.ArrowMove())"
+                                  Title="Move card" aria-label="@($"Move card {card.Title}")" aria-haspopup="menu"
+                                  OnClick="() => OnCardMenu.InvokeAsync(card.Id)" />
+                </div>
+
+                @if (Preview is { After: true } after && after.CardId == card.Id)
+                {
+                    <div class="drop-placeholder"></div>
+                }
+            </FluentDropZone>
+        }
+
+        @if (Preview is { CardId: null })
+        {
+            <div class="drop-placeholder"></div>
+        }
+    </div>
+
+    <AddItemForm Text="Add a card" InputLabel="Card title" MaxLength="Limits.CardTitle" OnAdd="OnAddCard"
+                 OpenTestId="card-add" InputTestId="card-title-input" SubmitTestId="card-add-submit" />
+</FluentDropZone>
+
+@code {
+    private FluentTextInput? _nameInput;
+    private bool _renaming;
+    private bool _focusName;
+    private string _name = "";
+
+    [Parameter, EditorRequired]
+    public BoardDto Board { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ListDto List { get; set; } = null!;
+
+    /// <summary>The cards of the list that pass the filter.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<CardSummaryDto> Cards { get; set; } = [];
+
+    [Parameter]
+    public int Index { get; set; }
+
+    [Parameter]
+    public int ListCount { get; set; }
+
+    [Parameter]
+    public Guid? DraggedCardId { get; set; }
+
+    /// <summary>Set when a card being dragged would land in this list.</summary>
+    [Parameter]
+    public DropPreview? Preview { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid> OnOpenCard { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid> OnCardMenu { get; set; }
+
+    [Parameter]
+    public EventCallback<int> OnMove { get; set; }
+
+    [Parameter, EditorRequired]
+    public Func<string, Task<bool>> OnRename { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Func<string, Task<bool>> OnAddCard { get; set; } = null!;
+
+    private string MenuButtonId => $"list-menu-{List.Id}";
+
+    public static string CardMenuButtonId(Guid cardId) => $"card-move-{cardId}";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusName && _nameInput is not null)
+        {
+            _focusName = false;
+            await _nameInput.Element.FocusAsync();
+        }
+    }
+
+    private void StartRenaming()
+    {
+        _name = List.Name;
+        _renaming = true;
+        _focusName = true;
+    }
+
+    private void OnRenameKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            _renaming = false;
+        }
+    }
+
+    private async Task RenameAsync()
+    {
+        var name = _name.Trim();
+        if (name.Length > 0 && await OnRename(name))
+        {
+            _renaming = false;
+        }
+    }
+}

@@ -1,0 +1,87 @@
+@page "/login"
+@layout EmptyLayout
+@attribute [AllowAnonymous]
+@inject ApiClient Api
+@inject Session Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<main class="login">
+    <form class="login-card" @onsubmit="SignInAsync" novalidate>
+        <h1><FluentIcon Value="@(new Icons.Regular.Size24.LayoutColumnThree())" /> Task board</h1>
+
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+        }
+
+        <FluentTextInput @bind-Value="_email" Immediate="true" ImmediateDelay="0" Label="Email"
+                         TextInputType="TextInputType.Email" AutoComplete="username" Autofocus="true"
+                         Width="100%" data-testid="login-email" />
+        <FluentTextInput @bind-Value="_password" Immediate="true" ImmediateDelay="0" Label="Password"
+                         TextInputType="TextInputType.Password" AutoComplete="current-password"
+                         Width="100%" data-testid="login-password" />
+
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy"
+                      data-testid="login-submit">Sign in</FluentButton>
+    </form>
+</main>
+
+@code {
+    private string _email = "";
+    private string _password = "";
+    private string? _error;
+    private bool _busy;
+
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Session.GetAuthenticationStateAsync();
+        if (Session.User is not null)
+        {
+            GoOn();
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrEmpty(_password))
+        {
+            _error = "Enter your email address and password.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Api.SignInAsync(_email.Trim(), _password);
+            GoOn();
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // Only addresses inside this application, so a crafted link cannot send someone elsewhere after sign-in.
+    private void GoOn() =>
+        Navigation.NavigateTo(IsLocal(ReturnUrl) ? ReturnUrl! : "", replace: true);
+
+    private bool IsLocal(string? url) =>
+        !string.IsNullOrEmpty(url)
+        && Uri.TryCreate(Navigation.ToAbsoluteUri(url).ToString(), UriKind.Absolute, out var absolute)
+        && absolute.ToString().StartsWith(Navigation.BaseUri, StringComparison.OrdinalIgnoreCase);
+}

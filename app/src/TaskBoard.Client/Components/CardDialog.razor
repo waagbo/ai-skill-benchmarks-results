@@ -1,0 +1,349 @@
+@inject ApiClient Api
+@inject IJSRuntime JS
+
+<FluentDialogBody Class="card-dialog" data-testid="card-dialog">
+    <ChildContent>
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+        }
+
+        @if (!_loaded)
+        {
+            @if (_error is null)
+            {
+                <FluentSpinner aria-label="Loading the card" />
+            }
+        }
+        else if (Store.Board is { } board)
+        {
+            <div class="card-columns">
+                <div class="card-main">
+                    <FluentTextInput @bind-Value="_title" Immediate="true" ImmediateDelay="0" AriaLabel="Card title"
+                                     Class="title-field" MaxLength="Limits.CardTitle" AutoComplete="off" Width="100%"
+                                     data-testid="card-dialog-title" />
+
+                    <FluentTextArea @bind-Value="_description" Immediate="true" ImmediateDelay="0" Label="Description"
+                                    MaxLength="Limits.Description" Resize="TextAreaResize.Vertical"
+                                    Class="description-field" Width="100%" data-testid="card-dialog-description" />
+
+                    <section aria-labelledby="checklist-heading">
+                        <div class="checklist-header">
+                            <h3 id="checklist-heading">Checklist</h3>
+                            @if (_checklist.Count > 0)
+                            {
+                                <span class="muted">@_checklist.Count(i => i.Done) of @_checklist.Count</span>
+                            }
+                        </div>
+
+                        @if (_checklist.Count > 0)
+                        {
+                            <FluentProgressBar Value="_checklist.Count(i => i.Done)" Max="_checklist.Count"
+                                               aria-label="Checklist progress" />
+                        }
+
+                        <ul class="checklist">
+                            @foreach (var item in _checklist)
+                            {
+                                <li @key="item" class="@(item.Done && _editing != item ? "done" : null)">
+                                    @if (_editing == item)
+                                    {
+                                        <FluentTextInput @bind-Value="item.Text" Immediate="true" ImmediateDelay="0"
+                                                         AriaLabel="Checklist item" MaxLength="Limits.ChecklistText"
+                                                         Width="100%" />
+                                        <FluentButton OnClick="() => _editing = null">Done</FluentButton>
+                                    }
+                                    else
+                                    {
+                                        <FluentCheckbox @bind-Value="item.Done" Label="@item.Text" />
+                                        <span class="item-actions">
+                                            <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small"
+                                                          IconOnly="true" IconStart="@(new Icons.Regular.Size16.Edit())"
+                                                          Title="Edit item" aria-label="@($"Edit item {item.Text}")"
+                                                          OnClick="() => _editing = item" />
+                                            <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small"
+                                                          IconOnly="true" IconStart="@(new Icons.Regular.Size16.Delete())"
+                                                          Title="Remove item" aria-label="@($"Remove item {item.Text}")"
+                                                          OnClick="() => _checklist.Remove(item)" />
+                                        </span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+
+                        @if (_addingItem)
+                        {
+                            <form class="add-item" @onsubmit="AddItem">
+                                <FluentTextInput @key="_itemCount" @ref="_itemInput" @bind-Value="_newItem" Immediate="true"
+                                                 ImmediateDelay="0" AriaLabel="New item" Placeholder="New item"
+                                                 MaxLength="Limits.ChecklistText" AutoComplete="off" Width="100%" />
+                                <FluentButton Type="ButtonType.Submit">Add</FluentButton>
+                            </form>
+                        }
+                        else
+                        {
+                            <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button"
+                                          IconStart="@(new Icons.Regular.Size16.Add())"
+                                          OnClick="ShowItemInput">Add an item</FluentButton>
+                        }
+                    </section>
+                </div>
+
+                <div class="card-side">
+                    <FluentSelect TOption="string" TValue="string" Label="List" Width="100%" @bind-Value="_listId"
+                                  data-testid="card-dialog-list">
+                        @foreach (var list in board.Lists)
+                        {
+                            @* The role is also set inside the web component, where test tools cannot see it. *@
+                            <FluentOption @key="list.Id" TValue="string" Value="@list.Id.ToString()"
+                                          Text="@list.Name" role="option">@list.Name</FluentOption>
+                        }
+                    </FluentSelect>
+
+                    <FluentDatePicker TValue="DateOnly?" @bind-Value="_dueDate" RenderStyle="DatePickerRenderStyle.Native"
+                                      Label="Due date" Width="100%" />
+
+                    <section aria-labelledby="labels-heading">
+                        <h3 id="labels-heading">Labels</h3>
+                        <div class="chips">
+                            @foreach (var id in _labelIds)
+                            {
+                                if (board.Labels.FirstOrDefault(l => l.Id == id) is { } chosen)
+                                {
+                                    <LabelChip @key="id" Label="chosen" />
+                                }
+                            }
+                        </div>
+                        <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button"
+                                      IconStart="@(new Icons.Regular.Size16.Add())"
+                                      aria-expanded="@(_showLabels ? "true" : "false")"
+                                      OnClick="() => _showLabels = !_showLabels">Add a label</FluentButton>
+                        @if (_showLabels)
+                        {
+                            <LabelPicker Store="Store" Selected="_labelIds" OnChanged="StateHasChanged" />
+                        }
+                    </section>
+
+                    <section aria-labelledby="assigned-heading">
+                        <h3 id="assigned-heading">Assigned to</h3>
+                        <ul class="assignees">
+                            @foreach (var member in board.Members.Where(m => _assigneeIds.Contains(m.Id)))
+                            {
+                                <li @key="member.Id">
+                                    <UserAvatar Name="@member.Name" Size="AvatarSize.Size24" />
+                                    <span>@member.Name</span>
+                                </li>
+                            }
+                        </ul>
+                        <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button"
+                                      IconStart="@(new Icons.Regular.Size16.Add())"
+                                      aria-expanded="@(_showMembers ? "true" : "false")"
+                                      OnClick="ToggleMembers">Assign a member</FluentButton>
+                        @if (_showMembers)
+                        {
+                            <div @ref="_memberPicker" class="picker" role="group" aria-label="Assign members">
+                                @foreach (var member in board.Members)
+                                {
+                                    <FluentCheckbox @key="member.Id" Label="@member.Name"
+                                                    Value="_assigneeIds.Contains(member.Id)"
+                                                    ValueChanged="assigned => Assign(member.Id, assigned)" />
+                                }
+                            </div>
+                        }
+                    </section>
+                </div>
+            </div>
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <div class="card-actions">
+            @if (_loaded)
+            {
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="remove-card" Disabled="_busy"
+                              OnClick="RemoveAsync" data-testid="card-dialog-remove">Remove card</FluentButton>
+            }
+            <FluentSpacer />
+            <FluentButton OnClick="() => Dialog.CancelAsync()">Cancel</FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Primary" Disabled="!_loaded || _busy" OnClick="SaveAsync"
+                          data-testid="card-dialog-save">Save</FluentButton>
+        </div>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private bool _loaded;
+    private bool _busy;
+    private string? _error;
+
+    // The draft. Nothing is sent before Save, so Cancel really cancels.
+    private string _title = "";
+    private string _description = "";
+    private string _originalListId = "";
+    private string _listId = "";
+    private DateOnly? _dueDate;
+    private readonly List<Guid> _labelIds = [];
+    private readonly HashSet<Guid> _assigneeIds = [];
+    private readonly List<DraftItem> _checklist = [];
+    private int _version;
+
+    private DraftItem? _editing;
+    private bool _addingItem;
+    private bool _focusItemInput;
+    private string _newItem = "";
+
+    // An Immediate input keeps showing what was typed while it has focus, even when the bound value is
+    // cleared. A new key replaces it with an empty one.
+    private int _itemCount;
+    private FluentTextInput? _itemInput;
+    private bool _showLabels;
+    private bool _showMembers;
+    private bool _revealMembers;
+    private ElementReference _memberPicker;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public BoardStore Store { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Guid CardId { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var card = await Api.GetCardAsync(Store.BoardId, CardId);
+
+            // The list may be newer than the board on screen.
+            if (Store.Board!.Lists.All(l => l.Id != card.ListId))
+            {
+                await Store.ReloadAsync();
+            }
+
+            _title = card.Title;
+            _description = card.Description;
+            _originalListId = _listId = card.ListId.ToString();
+            _dueDate = card.DueDate;
+            _labelIds.AddRange(card.LabelIds);
+            _assigneeIds.UnionWith(card.AssigneeIds);
+            _checklist.AddRange(card.Checklist.Select(i => new DraftItem { Text = i.Text, Done = i.Done }));
+            _version = card.Version;
+            _loaded = true;
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusItemInput && _itemInput is not null)
+        {
+            _focusItemInput = false;
+            await _itemInput.Element.FocusAsync();
+        }
+
+        if (_revealMembers)
+        {
+            _revealMembers = false;
+            await JS.InvokeVoidAsync("taskBoard.reveal", _memberPicker);
+        }
+    }
+
+    private void ToggleMembers()
+    {
+        _showMembers = !_showMembers;
+        _revealMembers = _showMembers;
+    }
+
+    private void ShowItemInput()
+    {
+        _addingItem = true;
+        _focusItemInput = true;
+    }
+
+    private void AddItem()
+    {
+        if (!string.IsNullOrWhiteSpace(_newItem) && _checklist.Count < Limits.ChecklistItems)
+        {
+            _checklist.Add(new DraftItem { Text = _newItem.Trim() });
+            _newItem = "";
+            _itemCount++;
+            _focusItemInput = true;
+        }
+    }
+
+    private void Assign(Guid userId, bool assigned)
+    {
+        if (assigned)
+        {
+            _assigneeIds.Add(userId);
+        }
+        else
+        {
+            _assigneeIds.Remove(userId);
+        }
+    }
+
+    private Task SaveAsync()
+    {
+        // Text typed into the new item field but not yet added is not thrown away.
+        AddItem();
+
+        if (string.IsNullOrWhiteSpace(_title))
+        {
+            _error = "A card needs a title.";
+            return Task.CompletedTask;
+        }
+
+        var request = new UpdateCardRequest(
+            _title,
+            _description,
+            _listId == _originalListId ? null : Guid.Parse(_listId),
+            _dueDate,
+            _labelIds,
+            _assigneeIds.ToList(),
+            _checklist
+                .Where(i => !string.IsNullOrWhiteSpace(i.Text))
+                .Select(i => new ChecklistItemDto(i.Text, i.Done))
+                .ToList(),
+            _version);
+
+        return CloseAfterAsync(() => Api.UpdateCardAsync(Store.BoardId, CardId, request));
+    }
+
+    private Task RemoveAsync() => CloseAfterAsync(() => Api.DeleteCardAsync(Store.BoardId, CardId));
+
+    private async Task CloseAfterAsync(Func<Task> change)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await change();
+            await Dialog.CloseAsync();
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private sealed class DraftItem
+    {
+        public string Text { get; set; } = "";
+
+        public bool Done { get; set; }
+    }
+}

@@ -1,0 +1,121 @@
+@inject ApiClient Api
+@inject IDialogService Dialogs
+
+<FluentDialogBody>
+    <TitleTemplate>Members</TitleTemplate>
+    <ChildContent>
+        @if (Store.Board is { } board)
+        {
+            <ul class="member-list">
+                @foreach (var member in board.Members)
+                {
+                    <li @key="member.Id">
+                        <UserAvatar Name="@member.Name" Size="AvatarSize.Size32" />
+                        <div class="member-name">
+                            <span>@member.Name</span>
+                            <span class="muted">@member.Email</span>
+                        </div>
+                        <FluentSpacer />
+                        <span class="muted">@(member.Role == BoardRole.Owner ? "Owner" : "Member")</span>
+                        @if (board.Role == BoardRole.Owner && member.Role != BoardRole.Owner)
+                        {
+                            <FluentButton Appearance="ButtonAppearance.Subtle" aria-label="@($"Remove {member.Name}")"
+                                          Disabled="_busy" OnClick="() => RemoveAsync(member)">Remove</FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+
+            @if (board.Role == BoardRole.Owner)
+            {
+                <form class="add-member" @onsubmit="AddAsync" novalidate>
+                    @* Keyed so that it is replaced, and so emptied, after a member has been added. *@
+                    <FluentTextInput @key="_added" @bind-Value="_email" Immediate="true" ImmediateDelay="0"
+                                     TextInputType="TextInputType.Email" Label="Add a member by email address"
+                                     MaxLength="Limits.Email" AutoComplete="off" Width="100%" />
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary"
+                                  Disabled="_busy">Add member</FluentButton>
+                </form>
+            }
+            else
+            {
+                <p class="muted">Only the owner of the board can add or remove members.</p>
+            }
+        }
+
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <div class="dialog-actions">
+            <FluentButton OnClick="() => Dialog.CancelAsync()">Close</FluentButton>
+        </div>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private string _email = "";
+    private int _added;
+    private string? _error;
+    private bool _busy;
+
+    [CascadingParameter]
+    public IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public BoardStore Store { get; set; } = null!;
+
+    private async Task AddAsync()
+    {
+        var email = _email.Trim();
+        if (email.Length > 0 && await ChangeAsync(() => Api.AddMemberAsync(Store.BoardId, email)))
+        {
+            _email = "";
+            _added++;
+        }
+    }
+
+    private async Task RemoveAsync(MemberDto member)
+    {
+        // The library renders the message as HTML, so names have to be encoded.
+        var name = System.Net.WebUtility.HtmlEncode(member.Name);
+        var answer = await Dialogs.ShowConfirmationAsync(
+            $"{name} will lose access to this board and be unassigned from its cards.",
+            "Remove member?",
+            "Remove",
+            "Cancel");
+
+        if (!answer.Cancelled)
+        {
+            await ChangeAsync(() => Api.RemoveMemberAsync(Store.BoardId, member.Id));
+        }
+    }
+
+    private async Task<bool> ChangeAsync(Func<Task> change)
+    {
+        if (_busy)
+        {
+            return false;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await change();
+            await Store.ReloadAsync();
+            return true;
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+            return false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

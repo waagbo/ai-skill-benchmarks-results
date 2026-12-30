@@ -1,0 +1,90 @@
+@page "/"
+@attribute [Authorize]
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Your boards · Task board</PageTitle>
+
+<div class="page">
+    <h1>Your boards</h1>
+
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+    }
+
+    @if (_boards is null)
+    {
+        if (_error is null)
+        {
+            <FluentSpinner aria-label="Loading your boards" />
+        }
+    }
+    else
+    {
+        @if (_boards.Count == 0)
+        {
+            <p>You are not on any board yet. Create one, or ask the owner of a board to add you.</p>
+        }
+
+        <div class="tiles">
+            @foreach (var board in _boards)
+            {
+                <FluentCard @key="board.Id" Class="board-tile" Role="link" OnClick="_ => Open(board.Id)"
+                            data-testid="board-tile">
+                    <h2>@board.Name</h2>
+                    <div class="board-tile-meta">
+                        <span>@board.CardCount @(board.CardCount == 1 ? "card" : "cards")</span>
+                        <span class="avatar-stack">
+                            @foreach (var member in board.Members)
+                            {
+                                <UserAvatar @key="member.Id" Name="@member.Name" />
+                            }
+                        </span>
+                    </div>
+                </FluentCard>
+            }
+
+            <div class="new-board">
+                <AddItemForm Text="Create new board" InputLabel="Board name" SubmitText="Create"
+                             MaxLength="Limits.BoardName" OnAdd="CreateAsync"
+                             OpenTestId="board-create" InputTestId="board-name-input"
+                             SubmitTestId="board-create-submit" />
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<BoardSummaryDto>? _boards;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _boards = await Api.GetBoardsAsync();
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private void Open(Guid boardId) => Navigation.NavigateTo($"boards/{boardId}");
+
+    private async Task<bool> CreateAsync(string name)
+    {
+        try
+        {
+            Open(await Api.CreateBoardAsync(name));
+            return true;
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+            StateHasChanged();
+            return false;
+        }
+    }
+}

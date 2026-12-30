@@ -1,0 +1,51 @@
+@inherits LayoutComponentBase
+@inject ApiClient Api
+@inject Session Session
+@inject NavigationManager Navigation
+@inject INotificationService Notifications
+
+<div class="app">
+    <header class="topbar">
+        <FluentLink Href="" Class="brand">
+            <FluentIcon Value="@(new Icons.Regular.Size20.LayoutColumnThree())" Color="Color.Custom" CustomColor="#fff" />
+            <span>Task board</span>
+        </FluentLink>
+        <FluentSpacer />
+        @if (Session.User is { } user)
+        {
+            <UserAvatar Name="@user.Name" Class="topbar-avatar" />
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="signout" OnClick="SignOutAsync"
+                          data-testid="logout">Sign out</FluentButton>
+        }
+    </header>
+
+    <ErrorBoundary @ref="_errors">
+        <ChildContent>
+            <main class="content">@Body</main>
+        </ChildContent>
+        <ErrorContent>
+            <div class="page">
+                <p role="alert">Something went wrong. Reload the page to continue.</p>
+            </div>
+        </ErrorContent>
+    </ErrorBoundary>
+</div>
+
+@code {
+    private ErrorBoundary? _errors;
+
+    protected override void OnParametersSet() => _errors?.Recover();
+
+    private async Task SignOutAsync()
+    {
+        try
+        {
+            await Api.SignOutAsync();
+            Navigation.NavigateTo("login", replace: true);
+        }
+        catch (ApiException exception)
+        {
+            _ = Notifications.ShowErrorToastAsync(exception.Message);
+        }
+    }
+}

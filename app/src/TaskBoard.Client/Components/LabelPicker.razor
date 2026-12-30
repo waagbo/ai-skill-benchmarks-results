@@ -1,0 +1,152 @@
+@inject ApiClient Api
+@inject IJSRuntime JS
+
+@* Choosing labels only changes the card draft. Creating and renaming change the board, right away. *@
+<div @ref="_panel" class="picker" role="group" aria-label="Labels of this board">
+    @foreach (var label in Store.Board!.Labels)
+    {
+        <div class="picker-row" @key="label.Id">
+            @if (_renaming == label.Id)
+            {
+                <form class="add-item" @onsubmit="RenameAsync">
+                    <FluentTextInput @bind-Value="_name" Immediate="true" ImmediateDelay="0" AriaLabel="Label name"
+                                     MaxLength="Limits.LabelName" AutoComplete="off" Width="100%" />
+                    <FluentButton Type="ButtonType.Submit">Rename</FluentButton>
+                </form>
+            }
+            else
+            {
+                <FluentCheckbox Value="Selected.Contains(label.Id)" ValueChanged="on => Select(label.Id, on)"
+                                aria-label="@label.Name" />
+                <LabelChip Label="label" />
+                <FluentSpacer />
+                <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" IconOnly="true"
+                              IconStart="@(new Icons.Regular.Size16.Edit())" Title="Rename label"
+                              aria-label="@($"Rename label {label.Name}")" OnClick="() => StartRenaming(label)" />
+            }
+        </div>
+    }
+
+    <form class="new-label" @onsubmit="CreateAsync">
+        @* Keyed so that it is replaced, and so emptied, after a label has been created. *@
+        <FluentTextInput @key="_created" @bind-Value="_newName" Immediate="true" ImmediateDelay="0" Label="New label"
+                         MaxLength="Limits.LabelName" AutoComplete="off" Width="100%" />
+        <FluentRadioGroup TValue="string" @bind-Value="_newColor" Label="Colour" Orientation="Orientation.Vertical">
+            @foreach (var color in Enum.GetValues<LabelColor>())
+            {
+                <FluentRadio TValue="string" Value="@color.ToString()">
+                    <LabelTemplate>
+                        <span class="label @LabelStyle.Css(color)">@LabelStyle.Name(color)</span>
+                    </LabelTemplate>
+                </FluentRadio>
+            }
+        </FluentRadioGroup>
+        <FluentButton Type="ButtonType.Submit">Create label</FluentButton>
+    </form>
+
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+    }
+</div>
+
+@code {
+    private Guid? _renaming;
+    private string _name = "";
+    private string _newName = "";
+    private int _created;
+    private string _newColor = nameof(LabelColor.Purple);
+    private string? _error;
+    private bool _busy;
+    private ElementReference _panel;
+
+    [Parameter, EditorRequired]
+    public BoardStore Store { get; set; } = null!;
+
+    /// <summary>The labels of the card draft. Changed in place.</summary>
+    [Parameter, EditorRequired]
+    public List<Guid> Selected { get; set; } = null!;
+
+    /// <summary>The card dialog shows the chosen labels, so it renders again after a change here.</summary>
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JS.InvokeVoidAsync("taskBoard.reveal", _panel);
+        }
+    }
+
+    private async Task Select(Guid labelId, bool on)
+    {
+        Selected.Remove(labelId);
+        if (on)
+        {
+            Selected.Add(labelId);
+        }
+
+        await OnChanged.InvokeAsync();
+    }
+
+    private void StartRenaming(LabelDto label)
+    {
+        _renaming = label.Id;
+        _name = label.Name;
+    }
+
+    private async Task RenameAsync()
+    {
+        if (_renaming is { } id && !string.IsNullOrWhiteSpace(_name)
+            && await ChangeAsync(() => Api.RenameLabelAsync(Store.BoardId, id, _name)))
+        {
+            _renaming = null;
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName))
+        {
+            return;
+        }
+
+        var color = Enum.Parse<LabelColor>(_newColor);
+        await ChangeAsync(async () =>
+        {
+            var id = await Api.CreateLabelAsync(Store.BoardId, _newName, color);
+            await Store.ReloadAsync();
+            await Select(id, on: true);
+            _newName = "";
+            _created++;
+        });
+    }
+
+    private async Task<bool> ChangeAsync(Func<Task> change)
+    {
+        if (_busy)
+        {
+            return false;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await change();
+            await Store.ReloadAsync();
+            await OnChanged.InvokeAsync();
+            return true;
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+            return false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
