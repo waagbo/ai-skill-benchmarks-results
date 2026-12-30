@@ -1,0 +1,53 @@
+@inject ApiClient Api
+
+<div class="add-list">
+  @if (_open)
+  {
+    <form class="inline-form add-list-form" @onsubmit="AddAsync" @onkeydown="OnKeyDown">
+      <FluentTextInput AriaLabel="Name of the new list" Placeholder="List name" @bind-Value="_name" Immediate="true"
+                       MaxLength="TextLimits.ListName" Autofocus="true" data-testid="list-name-input" />
+      <div class="inline-form-actions">
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="list-add-submit">
+          Add list
+        </FluentButton>
+        <FluentButton OnClick="() => _open = false">Cancel</FluentButton>
+      </div>
+    </form>
+  }
+  else
+  {
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="add-list-button"
+                  IconStart="@(new Icons.Regular.Size20.Add())" OnClick="Open" data-testid="list-add">
+      Add a list
+    </FluentButton>
+  }
+</div>
+
+@code {
+  private bool _open;
+  private string _name = "";
+
+  [Parameter, EditorRequired]
+  public Guid BoardId { get; set; }
+
+  [Parameter]
+  public EventCallback<BoardChange> OnChange { get; set; }
+
+  private void Open() => (_open, _name) = (true, "");
+
+  private void OnKeyDown(KeyboardEventArgs e)
+  {
+    if (e.Key == "Escape")
+      _open = false;
+  }
+
+  private async Task AddAsync()
+  {
+    if (!_open || string.IsNullOrWhiteSpace(_name))
+      return;
+
+    var (url, name) = ($"api/boards/{BoardId}/lists", _name);
+    _open = false;
+    await OnChange.InvokeAsync(new(() => Api.PostAsync(url, new ListNameRequest(name))));
+  }
+}

@@ -1,0 +1,41 @@
+<div class="board-filter" role="group" aria-label="Filter cards">
+  @foreach (var label in Labels)
+  {
+    <FluentToggleButton @key="label.Id" Pressed="Selected.Contains(label.Id)" OnClick="() => ToggleAsync(label.Id)"
+                        Class="@($"filter-chip label-{label.Color.ToString().ToLowerInvariant()}")">
+      @label.Name
+    </FluentToggleButton>
+  }
+  <FluentTextInput Value="@Text" ValueChanged="TextChanged" Immediate="true" TextInputType="TextInputType.Search"
+                   AriaLabel="Filter cards by text" Placeholder="Filter cards" Class="filter-text" data-testid="filter-text">
+    <StartTemplate>
+      <FluentIcon Value="@(new Icons.Regular.Size16.Search())" />
+    </StartTemplate>
+  </FluentTextInput>
+</div>
+
+@code {
+  [Parameter, EditorRequired]
+  public LabelDto[] Labels { get; set; } = null!;
+
+  [Parameter, EditorRequired]
+  public string Text { get; set; } = "";
+
+  [Parameter]
+  public EventCallback<string> TextChanged { get; set; }
+
+  /// <summary>The labels filtered by; changed in place.</summary>
+  [Parameter, EditorRequired]
+  public HashSet<Guid> Selected { get; set; } = null!;
+
+  [Parameter, EditorRequired]
+  public EventCallback OnLabelsChanged { get; set; }
+
+  private Task ToggleAsync(Guid labelId)
+  {
+    if (!Selected.Remove(labelId))
+      Selected.Add(labelId);
+
+    return OnLabelsChanged.InvokeAsync();
+  }
+}

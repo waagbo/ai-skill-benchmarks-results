@@ -1,0 +1,55 @@
+@page "/login"
+@layout LoginLayout
+@inject Session Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<FluentCard Class="login-card">
+  <h1 class="login-title">Sign in</h1>
+  <form @onsubmit="SignInAsync" class="stack">
+    <FluentTextInput Label="Email" TextInputType="TextInputType.Email" @bind-Value="_email" Immediate="true"
+                     AutoComplete="username" Autofocus="true" data-testid="login-email" />
+    <FluentTextInput Label="Password" TextInputType="TextInputType.Password" @bind-Value="_password" Immediate="true"
+                     AutoComplete="current-password" data-testid="login-password" />
+    @if (_error is not null)
+    {
+      <FluentMessageBar @key="_error" Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+    }
+    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy" data-testid="login-submit">
+      Sign in
+    </FluentButton>
+  </form>
+</FluentCard>
+
+@code {
+  private string _email = "";
+  private string _password = "";
+  private bool _busy;
+  private string? _error;
+
+  [SupplyParameterFromQuery]
+  private string? ReturnUrl { get; set; }
+
+  protected override async Task OnInitializedAsync()
+  {
+    if (await Session.LoadAsync() && Session.User is not null)
+      GoOn();
+  }
+
+  private async Task SignInAsync()
+  {
+    if (_busy)
+      return;
+
+    _busy = true;
+    _error = await Session.SignInAsync(_email, _password);
+    _busy = false;
+
+    if (_error is null)
+      GoOn();
+  }
+
+  private void GoOn() =>
+    Navigation.NavigateTo(LocalUrl.IsLocal(ReturnUrl) ? ReturnUrl! : "/", replace: true);
+}

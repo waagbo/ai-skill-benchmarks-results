@@ -1,0 +1,63 @@
+@* What a card shows without being opened; used on the board and among the archived cards. *@
+@if (Card.LabelIds.Length > 0)
+{
+  <span class="card-labels">
+    @foreach (var id in Card.LabelIds)
+    {
+      @if (Board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+      {
+        <LabelChip Label="label" />
+      }
+    }
+  </span>
+}
+
+<span class="card-title">@Card.Title</span>
+
+@if (Card.DueDate is not null || Card.Checklist.Length > 0 || Card.AssigneeIds.Length > 0)
+{
+  <span class="card-meta">
+    @if (Card.DueDate is { } due)
+    {
+      var overdue = DueDates.IsOverdue(due, Today);
+      <span class="card-due @(overdue ? "card-due-overdue" : null)">
+        <FluentIcon Value="@(new Icons.Regular.Size16.CalendarEmpty())" Color="Color.Custom" CustomColor="currentColor" />
+        <span class="visually-hidden">Due</span>
+        @DueDates.Format(due)
+        @if (overdue)
+        {
+          <span>overdue</span>
+        }
+      </span>
+    }
+    @if (Card.Checklist.Length > 0)
+    {
+      var done = Card.Checklist.Count(i => i.IsDone);
+      <span class="card-progress @(done == Card.Checklist.Length ? "card-progress-complete" : null)">
+        <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+        <span class="visually-hidden">Checklist</span>
+        @done of @Card.Checklist.Length
+      </span>
+    }
+    <span class="card-people">
+      @foreach (var id in Card.AssigneeIds)
+      {
+        @if (Board.Members.FirstOrDefault(m => m.UserId == id) is { } member)
+        {
+          <Avatar Name="@member.DisplayName" />
+        }
+      }
+    </span>
+  </span>
+}
+
+@code {
+  [Parameter, EditorRequired]
+  public CardDto Card { get; set; } = null!;
+
+  [Parameter, EditorRequired]
+  public BoardDto Board { get; set; } = null!;
+
+  // Local time in the browser is the time zone of the person looking.
+  private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+}

@@ -1,0 +1,108 @@
+@inject ApiClient Api
+@inject IJSRuntime Js
+
+<header class="list-header">
+  @if (_renaming)
+  {
+    <form class="list-rename" @onsubmit="RenameAsync" @onkeydown="OnKeyDown">
+      <FluentTextInput Id="@InputId" AriaLabel="@($"New name for {List.Name}")" @bind-Value="_name" Immediate="true"
+                       MaxLength="TextLimits.ListName" />
+      <div class="inline-form-actions">
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Rename</FluentButton>
+        <FluentButton OnClick="StopRenaming">Cancel</FluentButton>
+      </div>
+    </form>
+  }
+  else
+  {
+    <h2 class="list-name" id="@HeadingId">
+      @List.Name <span class="list-count">@Count</span>
+    </h2>
+    <FluentButton Id="@ButtonId" Appearance="ButtonAppearance.Subtle" Class="list-menu-button" IconOnly="true"
+                  IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" Title="@($"Actions for list {List.Name}")" />
+    <FluentMenu Trigger="@ButtonId">
+      <FluentMenuList>
+        <FluentMenuItem OnClick="StartRenaming">Rename</FluentMenuItem>
+        <FluentMenuItem OnClick="() => MoveAsync(-1)" Disabled="IsFirst">Move left</FluentMenuItem>
+        <FluentMenuItem OnClick="() => MoveAsync(1)" Disabled="IsLast">Move right</FluentMenuItem>
+        <FluentMenuItem OnClick="RemoveAsync">Remove</FluentMenuItem>
+      </FluentMenuList>
+    </FluentMenu>
+  }
+</header>
+
+@code {
+  private bool _renaming;
+  private string _name = "";
+  private string? _focus;
+
+  [Parameter, EditorRequired]
+  public Guid BoardId { get; set; }
+
+  [Parameter, EditorRequired]
+  public ListDto List { get; set; } = null!;
+
+  [Parameter]
+  public int Count { get; set; }
+
+  [Parameter]
+  public bool IsFirst { get; set; }
+
+  [Parameter]
+  public bool IsLast { get; set; }
+
+  [Parameter]
+  public string HeadingId { get; set; } = "";
+
+  /// <summary>Runs a change on the server, shows why if it was refused, and reads the board again.</summary>
+  [Parameter]
+  public EventCallback<BoardChange> OnChange { get; set; }
+
+  private string ButtonId => $"list-menu-{List.Id}";
+
+  private string InputId => $"list-rename-{List.Id}";
+
+  private string ListUrl => $"api/boards/{BoardId}/lists/{List.Id}";
+
+  private void StartRenaming() => (_renaming, _name, _focus) = (true, List.Name, InputId);
+
+  private void StopRenaming() => (_renaming, _focus) = (false, ButtonId);
+
+  private void OnKeyDown(KeyboardEventArgs e)
+  {
+    if (e.Key == "Escape")
+      StopRenaming();
+  }
+
+  private async Task RenameAsync()
+  {
+    if (string.IsNullOrWhiteSpace(_name))
+      return;
+
+    var (url, name) = (ListUrl, _name);
+    StopRenaming();
+    await OnChange.InvokeAsync(new(() => Api.PutAsync(url, new ListNameRequest(name))));
+  }
+
+  // A moved list gets a new header (see ListColumn), so the page puts the focus back.
+  private Task MoveAsync(int offset)
+  {
+    var url = $"{ListUrl}/move";
+    return OnChange.InvokeAsync(new(() => Api.PostAsync(url, new MoveListRequest(offset)), ButtonId));
+  }
+
+  private Task RemoveAsync()
+  {
+    var url = ListUrl;
+    return OnChange.InvokeAsync(new(() => Api.DeleteAsync(url)));
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (_focus is { } id)
+    {
+      _focus = null;
+      await Js.InvokeVoidAsync("taskBoard.focusById", id);
+    }
+  }
+}

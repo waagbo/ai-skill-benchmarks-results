@@ -1,0 +1,45 @@
+<FluentCard Class="card-tile" Role="button" id="@ElementId(Card.Id)" tabindex="0" aria-describedby="@HintId"
+            OnClick="OpenAsync" @onkeydown="OnKeyDownAsync" data-testid="card" data-card-title="@Card.Title">
+  <CardFace Card="Card" Board="Board" />
+</FluentCard>
+
+@code {
+  [Parameter, EditorRequired]
+  public CardDto Card { get; set; } = null!;
+
+  [Parameter, EditorRequired]
+  public BoardDto Board { get; set; } = null!;
+
+  [Parameter]
+  public EventCallback<MoveDirection> OnStep { get; set; }
+
+  [Parameter]
+  public EventCallback OnOpen { get; set; }
+
+  /// <summary>Id of the text that tells assistive technology how to use a card.</summary>
+  public const string HintId = "card-hint";
+
+  public static string ElementId(Guid cardId) => $"card-{cardId}";
+
+  private Task OnKeyDownAsync(KeyboardEventArgs e)
+  {
+    if (e.CtrlKey || e.AltKey || e.MetaKey)
+      return Task.CompletedTask;
+    if (e.Key is "Enter" or " " && !e.Repeat)
+      return OpenAsync();
+    if (!e.ShiftKey)
+      return Task.CompletedTask;
+
+    MoveDirection? direction = e.Key switch
+    {
+      "ArrowUp" => MoveDirection.Up,
+      "ArrowDown" => MoveDirection.Down,
+      "ArrowLeft" => MoveDirection.Left,
+      "ArrowRight" => MoveDirection.Right,
+      _ => null,
+    };
+    return direction is { } step ? OnStep.InvokeAsync(step) : Task.CompletedTask;
+  }
+
+  private Task OpenAsync() => OnOpen.InvokeAsync();
+}

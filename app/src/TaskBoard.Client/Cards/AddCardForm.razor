@@ -1,0 +1,86 @@
+@inject ApiClient Api
+@inject IJSRuntime Js
+
+@if (_open)
+{
+  <form class="inline-form add-card-form" @onsubmit="AddAsync" @onkeydown="OnKeyDownAsync">
+    <FluentTextInput AriaLabel="@($"Title of the new card in {ListName}")" Placeholder="Card title" @bind-Value="_title"
+                     Immediate="true" MaxLength="TextLimits.CardTitle" Autofocus="true" data-testid="card-title-input" />
+    @if (_error is not null)
+    {
+      <span class="form-error" role="alert">@_error</span>
+    }
+    <div class="inline-form-actions">
+      <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="card-add-submit">
+        Add card
+      </FluentButton>
+      <FluentButton OnClick="CloseAsync">Cancel</FluentButton>
+    </div>
+  </form>
+}
+else
+{
+  <FluentButton Id="@ButtonId" Appearance="ButtonAppearance.Subtle" Class="add-card-button"
+                IconStart="@(new Icons.Regular.Size16.Add())" OnClick="Open" data-testid="card-add">
+    Add a card
+  </FluentButton>
+}
+
+@code {
+  private bool _open;
+  private bool _busy;
+  private bool _focusButton;
+  private string _title = "";
+  private string? _error;
+
+  [Parameter, EditorRequired]
+  public Guid BoardId { get; set; }
+
+  [Parameter, EditorRequired]
+  public Guid ListId { get; set; }
+
+  [Parameter, EditorRequired]
+  public string ListName { get; set; } = "";
+
+  [Parameter]
+  public EventCallback<CardDto> OnAdded { get; set; }
+
+  private string ButtonId => $"add-card-{ListId}";
+
+  private void Open() => (_open, _title, _error) = (true, "", null);
+
+  private async Task AddAsync()
+  {
+    if (_busy || string.IsNullOrWhiteSpace(_title))
+      return;
+
+    _busy = true;
+    var result = await Api.PostAsync<CardDto>($"api/boards/{BoardId}/lists/{ListId}/cards", new CreateCardRequest(_title));
+    _busy = false;
+    _error = result.Error;
+
+    if (result.Value is { } card)
+    {
+      await OnAdded.InvokeAsync(card);
+      await CloseAsync();
+    }
+  }
+
+  private Task OnKeyDownAsync(KeyboardEventArgs e) => e.Key == "Escape" ? CloseAsync() : Task.CompletedTask;
+
+  private Task CloseAsync()
+  {
+    (_open, _focusButton) = (false, true);
+    return Task.CompletedTask;
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    // The form took the focus with it; hand it back to the button that opened the form.
+    if (_focusButton)
+    {
+      _focusButton = false;
+      await Js.InvokeVoidAsync("taskBoard.focusById", ButtonId);
+    }
+  }
+}

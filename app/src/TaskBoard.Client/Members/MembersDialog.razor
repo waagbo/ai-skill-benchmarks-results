@@ -1,0 +1,107 @@
+@inject ApiClient Api
+@inject IJSRuntime Js
+
+<div class="simple-dialog" @ref="_root">
+  <h2 class="dialog-title">Members</h2>
+
+  @if (_board is null)
+  {
+    <p role="@(_error is null ? null : "alert")">@(_error ?? "Loading…")</p>
+  }
+  else
+  {
+    <ul class="member-list">
+      @foreach (var member in _board.Members)
+      {
+        <li @key="member.UserId">
+          <span aria-hidden="true"><Avatar Name="@member.DisplayName" /></span>
+          <span class="member-who">
+            <span>@member.DisplayName</span>
+            <span class="member-email">@member.Email</span>
+          </span>
+          <span class="member-role">@(member.IsOwner ? "Owner" : "Member")</span>
+          @if (_board.IsOwner && !member.IsOwner)
+          {
+            <FluentButton Appearance="ButtonAppearance.Subtle" Class="danger-button" Title="@($"Remove {member.DisplayName}")"
+                          OnClick="() => RemoveAsync(member)">
+              Remove
+            </FluentButton>
+          }
+        </li>
+      }
+    </ul>
+
+    @if (_board.IsOwner)
+    {
+      <form class="member-add" @onsubmit="AddAsync">
+        <FluentTextInput @key="_added" Label="Add by email address" TextInputType="TextInputType.Email" @bind-Value="_email"
+                         Immediate="true" />
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_busy">Add</FluentButton>
+      </form>
+    }
+
+    @if (_error is not null)
+    {
+      <FluentMessageBar @key="_error" Intent="MessageBarIntent.Error" AllowDismiss="false">@_error</FluentMessageBar>
+    }
+  }
+
+  <div class="simple-dialog-actions">
+    <FluentButton OnClick="() => Dialog.CloseAsync()">Close</FluentButton>
+  </div>
+</div>
+
+@code {
+  private ElementReference _root;
+  private BoardDto? _board;
+  private string _email = "";
+  private string? _error;
+  private bool _busy;
+  private int _added;
+
+  [CascadingParameter]
+  private IDialogInstance Dialog { get; set; } = null!;
+
+  [Parameter]
+  public Guid BoardId { get; set; }
+
+  protected override Task OnInitializedAsync() => ReadAsync();
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender)
+      await Js.InvokeVoidAsync("taskBoard.nameDialog", _root, "Members");
+  }
+
+  private async Task ReadAsync()
+  {
+    var result = await Api.GetAsync<BoardDto>($"api/boards/{BoardId}");
+    _board = result.Value;
+    _error = result.Error ?? _error;
+  }
+
+  private async Task AddAsync()
+  {
+    if (_busy || string.IsNullOrWhiteSpace(_email))
+      return;
+
+    _busy = true;
+    var result = await Api.PostAsync($"api/boards/{BoardId}/members", new AddMemberRequest(_email));
+    _error = result.Error;
+    if (result.Succeeded)
+    {
+      _email = "";
+      _added++;
+      await ReadAsync();
+    }
+
+    _busy = false;
+  }
+
+  private async Task RemoveAsync(MemberDto member)
+  {
+    var result = await Api.DeleteAsync($"api/boards/{BoardId}/members/{member.UserId}");
+    _error = result.Error;
+    await ReadAsync();
+  }
+}

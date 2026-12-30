@@ -1,0 +1,87 @@
+@inject IJSRuntime Js
+
+<section class="checklist" aria-labelledby="checklist-heading">
+  <div class="checklist-header">
+    <h3 class="dialog-heading" id="checklist-heading">Checklist</h3>
+    @if (Rows.Count > 0)
+    {
+      <span class="checklist-count">@Done of @Rows.Count</span>
+    }
+  </div>
+
+  @if (Rows.Count > 0)
+  {
+    <FluentProgressBar Min="0" Max="Rows.Count" Value="Done" aria-label="Checklist progress" />
+    <ul class="checklist-items">
+      @foreach (var row in Rows)
+      {
+        <li @key="row.Key" class="checklist-item @(row.IsDone ? "checklist-item-done" : null)">
+          <FluentCheckbox @bind-Value="row.IsDone" AriaLabel="@($"Done: {row.Text}")" />
+          <FluentTextInput @bind-Value="row.Text" Immediate="true" AriaLabel="Item text" MaxLength="TextLimits.ChecklistItem"
+                           Class="checklist-text" />
+          <FluentButton Appearance="ButtonAppearance.Subtle" Class="checklist-remove" IconOnly="true"
+                        IconStart="@(new Icons.Regular.Size16.Dismiss())" Title="@($"Remove item: {row.Text}")"
+                        OnClick="() => Rows.Remove(row)" />
+        </li>
+      }
+    </ul>
+  }
+
+  @if (_adding)
+  {
+    <div class="checklist-new" @onkeydown="OnNewKeyDown">
+      @* A new element for each item: the web component keeps what was typed when the value is reset. *@
+      <FluentTextInput @key="_added" Id="checklist-new-item" @bind-Value="_newText" Immediate="true" AriaLabel="New item"
+                       Placeholder="New item" MaxLength="TextLimits.ChecklistItem" Class="checklist-text" />
+      <FluentButton OnClick="AddPending">Add</FluentButton>
+    </div>
+  }
+  else if (Rows.Count < TextLimits.ChecklistItems)
+  {
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="dialog-link" IconStart="@(new Icons.Regular.Size20.Add())"
+                  OnClick="StartAdding">
+      Add an item
+    </FluentButton>
+  }
+</section>
+
+@code {
+  private bool _adding;
+  private int _added;
+  private bool _focusNew;
+  private string _newText = "";
+
+  [Parameter, EditorRequired]
+  public List<ChecklistRow> Rows { get; set; } = null!;
+
+  private int Done => Rows.Count(r => r.IsDone);
+
+  /// <summary>Also called on Save, so that an item typed but not yet added is not lost.</summary>
+  public void AddPending()
+  {
+    if (!string.IsNullOrWhiteSpace(_newText) && Rows.Count < TextLimits.ChecklistItems)
+    {
+      Rows.Add(new ChecklistRow(_newText.Trim()));
+      _newText = "";
+      _added++;
+      _focusNew = true;
+    }
+  }
+
+  private void StartAdding() => (_adding, _focusNew, _newText) = (true, true, "");
+
+  private void OnNewKeyDown(KeyboardEventArgs e)
+  {
+    if (e.Key == "Enter")
+      AddPending();
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (_focusNew)
+    {
+      _focusNew = false;
+      await Js.InvokeVoidAsync("taskBoard.focusById", "checklist-new-item");
+    }
+  }
+}

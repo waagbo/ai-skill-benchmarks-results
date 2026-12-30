@@ -1,0 +1,161 @@
+@inject ApiClient Api
+@inject IJSRuntime Js
+
+<div class="card-dialog" data-testid="card-dialog" @ref="_root">
+  @if (_form is null)
+  {
+    <div class="card-dialog-status">
+      @if (_error is null)
+      {
+        <p>Loading…</p>
+      }
+      else
+      {
+        <p role="alert">@_error</p>
+        <FluentButton OnClick="CloseAsync">Close</FluentButton>
+      }
+    </div>
+  }
+  else
+  {
+    @* Keyed by the form: after a reload every field must be new, because the web components keep what was
+       typed when only their value changes. *@
+    <div @key="_form" class="card-dialog-columns">
+      <div class="card-dialog-main">
+        <FluentTextInput @bind-Value="_form.Title" Immediate="true" AriaLabel="Title" MaxLength="TextLimits.CardTitle"
+                         Class="card-dialog-title" data-testid="card-dialog-title" />
+        <FluentTextArea Label="Description" @bind-Value="_form.Description" Immediate="true" MaxLength="TextLimits.Description"
+                        Resize="TextAreaResize.Vertical" Class="card-dialog-description" data-testid="card-dialog-description" />
+        <ChecklistEditor @ref="_checklist" Rows="_form.Checklist" />
+      </div>
+
+      <div class="card-dialog-side">
+        <FluentSelect TOption="ListDto" TValue="Guid" Label="List" Items="_board.Lists" @bind-Value="_form.ListId"
+                      OptionValue="@(list => list.Id)" OptionText="@(list => list.Name)" data-testid="card-dialog-list" />
+        <FluentDatePicker TValue="DateOnly?" Label="Due date" @bind-Value="_form.DueDate"
+                          RenderStyle="DatePickerRenderStyle.Native" />
+        <LabelPicker BoardId="_board.Id" Labels="_board.Labels" Selected="_form.LabelIds" OnChanged="LabelsChanged" />
+        <AssigneePicker Members="_board.Members" Selected="_form.AssigneeIds" />
+      </div>
+    </div>
+
+    @if (_error is not null)
+    {
+      <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" Class="card-dialog-message">
+        @_error
+        @if (_stale)
+        {
+          <FluentButton OnClick="ReloadAsync">Reload card</FluentButton>
+        }
+      </FluentMessageBar>
+    }
+
+    <div class="card-dialog-actions">
+      <FluentButton Appearance="ButtonAppearance.Transparent" Class="danger-button" OnClick="ArchiveAsync" Disabled="_stale"
+                    data-testid="card-dialog-remove">
+        Remove card
+      </FluentButton>
+      <span class="card-dialog-space"></span>
+      <FluentButton OnClick="CloseAsync">Cancel</FluentButton>
+      <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SaveAsync" Disabled="_stale" Loading="_busy"
+                    data-testid="card-dialog-save">
+        Save
+      </FluentButton>
+    </div>
+  }
+</div>
+
+@code {
+  private ElementReference _root;
+  private BoardDto _board = null!;
+  private ChecklistEditor? _checklist;
+  private CardForm? _form;
+  private string? _error;
+  private bool _stale;
+  private bool _busy;
+
+  [CascadingParameter]
+  private IDialogInstance Dialog { get; set; } = null!;
+
+  [Parameter]
+  public BoardDto Board { get; set; } = null!;
+
+  [Parameter]
+  public Guid CardId { get; set; }
+
+  private string CardUrl => $"api/boards/{_board.Id}/cards/{CardId}";
+
+  protected override async Task OnInitializedAsync()
+  {
+    _board = Board;
+    await ReadCardAsync();
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender)
+      await Js.InvokeVoidAsync("taskBoard.nameDialog", _root, "Card");
+  }
+
+  private async Task ReadCardAsync()
+  {
+    var result = await Api.GetAsync<CardDto>(CardUrl);
+    (_form, _stale) = (result.Value is { } card ? new CardForm(card) : null, false);
+    _error = result.Status == System.Net.HttpStatusCode.NotFound
+      ? "This card has been archived or no longer exists."
+      : result.Error;
+  }
+
+  // Lists and labels may have changed too, so read the board again along with the card.
+  private async Task ReloadAsync()
+  {
+    var board = await Api.GetAsync<BoardDto>($"api/boards/{_board.Id}");
+    _board = board.Value ?? _board;
+    await ReadCardAsync();
+  }
+
+  private void LabelsChanged(LabelDto[] labels) => _board = _board with { Labels = labels };
+
+  private async Task SaveAsync()
+  {
+    if (_busy || _form is null)
+      return;
+
+    if (string.IsNullOrWhiteSpace(_form.Title))
+    {
+      _error = "A card needs a title.";
+      return;
+    }
+
+    _checklist?.AddPending();
+    await WriteAsync(() => Api.PutAsync(CardUrl, _form.ToRequest()));
+  }
+
+  // At once and without asking: the card goes to the archive, from where it can be restored.
+  private async Task ArchiveAsync()
+  {
+    if (_busy || _form is null)
+      return;
+
+    await WriteAsync(() => Api.PostAsync($"{CardUrl}/archive", new ArchiveCardRequest(_form.Version)));
+  }
+
+  private async Task WriteAsync(Func<Task<ApiResult>> write)
+  {
+    _busy = true;
+    var result = await write();
+    _busy = false;
+
+    if (result.Succeeded)
+    {
+      await Dialog.CloseAsync();
+      return;
+    }
+
+    // Nothing was written. The typed text stays on screen until the person chooses to reload.
+    _error = result.Error;
+    _stale = result.Status == System.Net.HttpStatusCode.Conflict;
+  }
+
+  private Task CloseAsync() => Dialog.CancelAsync();
+}

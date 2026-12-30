@@ -1,0 +1,108 @@
+@inject ApiClient Api
+@inject IJSRuntime Js
+
+<div class="simple-dialog" @ref="_root">
+  <h2 class="dialog-title">Archived cards</h2>
+
+  @if (_message is not null)
+  {
+    <FluentMessageBar @key="_message" Intent="MessageBarIntent.Error" AllowDismiss="false">@_message</FluentMessageBar>
+  }
+  <div class="visually-hidden" role="status">@_announcement</div>
+
+  @if (_cards is null || _board is null)
+  {
+    @if (_message is null)
+    {
+      <p>Loading…</p>
+    }
+  }
+  else if (_cards.Length == 0)
+  {
+    <p>No cards have been removed from this board.</p>
+  }
+  else
+  {
+    @if (_board.Lists.Length == 0)
+    {
+      <p>Add a list to the board before restoring a card.</p>
+    }
+
+    <ul class="archive-list">
+      @foreach (var archived in _cards)
+      {
+        var id = archived.Card.Id;
+        <li @key="id" aria-label="@archived.Card.Title">
+          <div class="archived-card">
+            <CardFace Card="archived.Card" Board="_board" />
+          </div>
+          <div class="archive-actions">
+            <span class="archive-from">
+              From @archived.ListName@(archived.ListRemoved ? " (removed list)" : "")
+            </span>
+            @if (archived.ListRemoved && _board.Lists.Length > 0)
+            {
+              <FluentSelect TOption="ListDto" TValue="Guid?" Label="Restore to" Items="_board.Lists"
+                            Value="_chosen.GetValueOrDefault(id)" ValueChanged="list => _chosen[id] = list"
+                            OptionValue="@(list => list.Id)" OptionText="@(list => list.Name)" Placeholder="Choose a list" />
+            }
+            <FluentButton Title="@($"Restore {archived.Card.Title}")" OnClick="() => RestoreAsync(archived)"
+                          Disabled="@(_board.Lists.Length == 0 || (archived.ListRemoved && _chosen.GetValueOrDefault(id) is null))">
+              Restore
+            </FluentButton>
+          </div>
+        </li>
+      }
+    </ul>
+  }
+
+  <div class="simple-dialog-actions">
+    <FluentButton OnClick="() => Dialog.CloseAsync()">Close</FluentButton>
+  </div>
+</div>
+
+@code {
+  private ElementReference _root;
+  private BoardDto? _board;
+  private ArchivedCardDto[]? _cards;
+  private string? _message;
+  private string _announcement = "";
+  private bool _busy;
+  private readonly Dictionary<Guid, Guid?> _chosen = [];
+
+  [CascadingParameter]
+  private IDialogInstance Dialog { get; set; } = null!;
+
+  [Parameter]
+  public Guid BoardId { get; set; }
+
+  protected override Task OnInitializedAsync() => ReadAsync();
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender)
+      await Js.InvokeVoidAsync("taskBoard.nameDialog", _root, "Archived cards");
+  }
+
+  private async Task ReadAsync()
+  {
+    var board = await Api.GetAsync<BoardDto>($"api/boards/{BoardId}");
+    var cards = await Api.GetAsync<ArchivedCardDto[]>($"api/boards/{BoardId}/archived-cards");
+    (_board, _cards) = (board.Value, cards.Value);
+    _message = board.Error ?? cards.Error ?? _message;
+  }
+
+  private async Task RestoreAsync(ArchivedCardDto archived)
+  {
+    if (_busy)
+      return;
+
+    _busy = true;
+    var id = archived.Card.Id;
+    var result = await Api.PostAsync($"api/boards/{BoardId}/cards/{id}/restore", new RestoreCardRequest(_chosen.GetValueOrDefault(id)));
+    _message = result.Error;
+    _announcement = result.Error ?? $"Restored {archived.Card.Title}.";
+    await ReadAsync();
+    _busy = false;
+  }
+}

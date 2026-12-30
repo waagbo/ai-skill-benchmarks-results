@@ -1,0 +1,142 @@
+@inject ApiClient Api
+
+<section class="dialog-section" aria-labelledby="labels-heading">
+  <h3 class="dialog-heading" id="labels-heading">Labels</h3>
+
+  @if (Selected.Count > 0)
+  {
+    <span class="card-labels">
+      @foreach (var id in Selected)
+      {
+        @if (Labels.FirstOrDefault(l => l.Id == id) is { } label)
+        {
+          <LabelChip Label="label" />
+        }
+      }
+    </span>
+  }
+
+  <FluentButton Appearance="ButtonAppearance.Transparent" Class="dialog-link" IconStart="@(new Icons.Regular.Size20.Add())"
+                aria-expanded="@(_open ? "true" : "false")" OnClick="Toggle">
+    Add a label
+  </FluentButton>
+
+  @if (_open)
+  {
+    <div class="picker">
+      <ul class="picker-options">
+        @foreach (var label in Labels)
+        {
+          <li @key="label.Id" class="picker-option">
+            @if (_renaming == label.Id)
+            {
+              <div class="picker-rename" @onkeydown="e => OnEnterAsync(e, RenameAsync)">
+                <FluentTextInput AriaLabel="@($"New name for {label.Name}")" @bind-Value="_newName" Immediate="true"
+                                 MaxLength="TextLimits.LabelName" Autofocus="true" />
+                <FluentButton OnClick="RenameAsync">Rename</FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="() => _renaming = null">Cancel</FluentButton>
+              </div>
+            }
+            else
+            {
+              <FluentCheckbox Value="Selected.Contains(label.Id)" ValueChanged="(bool on) => Put(label.Id, on)"
+                              AriaLabel="@($"{label.Name} on this card")" />
+              <LabelChip Label="label" />
+              <FluentButton Appearance="ButtonAppearance.Subtle" Class="picker-edit" IconOnly="true"
+                            IconStart="@(new Icons.Regular.Size16.Edit())" Title="@($"Rename label {label.Name}")"
+                            OnClick="() => StartRenaming(label)" />
+            }
+          </li>
+        }
+      </ul>
+
+      <div class="picker-new" @onkeydown="e => OnEnterAsync(e, CreateAsync)">
+        <FluentTextInput @key="_created" Label="New label" Placeholder="Name" @bind-Value="_name" Immediate="true"
+                         MaxLength="TextLimits.LabelName" />
+        <FluentSelect TOption="LabelColor" TValue="LabelColor" Label="Colour" Items="Enum.GetValues<LabelColor>()"
+                      @bind-Value="_color" OptionValue="@(color => color)" OptionText="@(color => color.ToString())" />
+        <FluentButton OnClick="CreateAsync">Create label</FluentButton>
+      </div>
+
+      @if (_error is not null)
+      {
+        <span class="form-error" role="alert">@_error</span>
+      }
+    </div>
+  }
+</section>
+
+@code {
+  private bool _open;
+  private bool _busy;
+  private Guid? _renaming;
+  private string _newName = "";
+  private string _name = "";
+  private LabelColor _color = LabelColor.Purple;
+  private int _created;
+  private string? _error;
+
+  [Parameter, EditorRequired]
+  public Guid BoardId { get; set; }
+
+  [Parameter, EditorRequired]
+  public LabelDto[] Labels { get; set; } = null!;
+
+  /// <summary>The labels on the card, in the order they were put there. Saved with the card.</summary>
+  [Parameter, EditorRequired]
+  public List<Guid> Selected { get; set; } = null!;
+
+  /// <summary>The board's labels changed, which has already happened on the server.</summary>
+  [Parameter]
+  public EventCallback<LabelDto[]> OnChanged { get; set; }
+
+  private void Toggle() => (_open, _renaming, _error) = (!_open, null, null);
+
+  private void Put(Guid id, bool on)
+  {
+    if (!on)
+      Selected.Remove(id);
+    else if (!Selected.Contains(id))
+      Selected.Add(id);
+  }
+
+  private void StartRenaming(LabelDto label) => (_renaming, _newName, _error) = (label.Id, label.Name, null);
+
+  private static Task OnEnterAsync(KeyboardEventArgs e, Func<Task> action) => e.Key == "Enter" ? action() : Task.CompletedTask;
+
+  private async Task CreateAsync()
+  {
+    if (_busy || string.IsNullOrWhiteSpace(_name))
+      return;
+
+    _busy = true;
+    var result = await Api.PostAsync<LabelDto>($"api/boards/{BoardId}/labels", new CreateLabelRequest(_name, _color));
+    _busy = false;
+    _error = result.Error;
+
+    if (result.Value is { } created)
+    {
+      await OnChanged.InvokeAsync([.. Labels, created]);
+      Put(created.Id, true);
+      _name = "";
+      _created++;
+    }
+  }
+
+  private async Task RenameAsync()
+  {
+    if (_busy || _renaming is not { } id || string.IsNullOrWhiteSpace(_newName))
+      return;
+
+    _busy = true;
+    var result = await Api.PutAsync($"api/boards/{BoardId}/labels/{id}", new RenameLabelRequest(_newName));
+    _busy = false;
+    _error = result.Error;
+
+    if (result.Succeeded)
+    {
+      await OnChanged.InvokeAsync(Labels.Select(l => l.Id == id ? l with { Name = _newName.Trim() } : l).ToArray());
+      _renaming = null;
+    }
+  }
+}

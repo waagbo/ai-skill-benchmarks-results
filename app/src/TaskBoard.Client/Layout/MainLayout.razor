@@ -1,0 +1,59 @@
+@inherits LayoutComponentBase
+@inject Session Session
+@inject NavigationManager Navigation
+
+@if (_unreachable)
+{
+  <div class="page">
+    <p role="alert">Could not reach the server.</p>
+    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="LoadSessionAsync">Try again</FluentButton>
+  </div>
+}
+else if (Session.User is { } user)
+{
+  <header class="app-header">
+    <FluentLink Href="/" Class="app-brand">
+      <FluentIcon Value="@(new Icons.Regular.Size20.LayoutColumnThree())" Color="Color.Custom" CustomColor="#ffffff" />
+      Task board
+    </FluentLink>
+    <span class="app-header-space"></span>
+    <Avatar Name="@user.DisplayName" Class="avatar-header" />
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="sign-out" OnClick="SignOutAsync" data-testid="logout">
+      Sign out
+    </FluentButton>
+  </header>
+  <main class="app-main">
+    @if (_signOutFailed)
+    {
+      <FluentMessageBar Intent="MessageBarIntent.Error" Class="board-message">
+        You are still signed in: the server could not be reached to sign you out. Try again.
+      </FluentMessageBar>
+    }
+    @Body
+  </main>
+}
+
+@code {
+  private bool _signOutFailed;
+  private bool _unreachable;
+
+  protected override Task OnInitializedAsync() => LoadSessionAsync();
+
+  private async Task LoadSessionAsync()
+  {
+    _unreachable = !await Session.LoadAsync();
+    if (_unreachable || Session.User is not null)
+      return;
+
+    var returnUrl = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+    Navigation.NavigateTo(returnUrl == "/" ? "login" : $"login?returnUrl={Uri.EscapeDataString(returnUrl)}", replace: true);
+  }
+
+  private async Task SignOutAsync()
+  {
+    _signOutFailed = false; // so that a second failure shows the message again, even if it was dismissed
+    _signOutFailed = !await Session.SignOutAsync();
+    if (!_signOutFailed)
+      Navigation.NavigateTo("login");
+  }
+}

@@ -1,0 +1,315 @@
+@page "/boards/{BoardId:guid}"
+@inject ApiClient Api
+@inject IJSRuntime Js
+@inject NavigationManager Navigation
+@inject IDialogService Dialogs
+
+<PageTitle>@(_board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (_board is null)
+{
+  <div class="page">
+    @if (_error is null)
+    {
+      <p>Loading…</p>
+    }
+    else
+    {
+      <h1 class="page-title">Board not available</h1>
+      <p role="alert">@_error</p>
+      <FluentLink Href="/">Back to your boards</FluentLink>
+    }
+  </div>
+}
+else
+{
+  <div class="board-bar">
+    <h1 class="board-title" data-testid="board-title">@_board.Name</h1>
+    <span class="board-people">
+      @foreach (var member in _board.Members)
+      {
+        <Avatar Name="@member.DisplayName" />
+      }
+    </span>
+    <FluentButton Appearance="ButtonAppearance.Outline" IconStart="@(new Icons.Regular.Size20.Person())" Class="members-button"
+                  OnClick="OpenMembersAsync">
+      Members
+    </FluentButton>
+    <FluentButton Id="board-menu" Appearance="ButtonAppearance.Subtle" IconOnly="true"
+                  IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" Title="Board actions" />
+    <FluentMenu Trigger="board-menu">
+      <FluentMenuList>
+        <FluentMenuItem OnClick="OpenArchiveAsync">Archived cards</FluentMenuItem>
+        @if (_board.IsOwner)
+        {
+          <FluentMenuItem OnClick="DeleteBoardAsync">Delete board</FluentMenuItem>
+        }
+      </FluentMenuList>
+    </FluentMenu>
+    <span class="board-bar-space"></span>
+    <BoardFilter Labels="_board.Labels" @bind-Text="_filterText" Selected="_filterLabels" OnLabelsChanged="Redraw" />
+  </div>
+
+  @if (_message is not null)
+  {
+    <FluentMessageBar @key="_message" Intent="MessageBarIntent.Error" Class="board-message">@_message</FluentMessageBar>
+  }
+
+  @if (_notice is not null && Filter.IsActive)
+  {
+    <FluentMessageBar @key="_notice" Intent="MessageBarIntent.Info" Class="board-message">@_notice</FluentMessageBar>
+  }
+
+  <span class="visually-hidden" id="@CardTile.HintId">Press Enter to open. Hold Shift and press an arrow key to move.</span>
+  <div class="visually-hidden" role="status">@_announcement</div>
+
+  <FluentDragContainer TItem="DragSpot" Class="board-lists" OnDragStart="DragStarted" OnDragEnter="DragEntered"
+                       OnDragOver="DragEntered" OnDragEnd="_ => DragEnded()" OnDropEnd="Dropped">
+    @foreach (var list in _board.Lists)
+    {
+      <ListColumn @key="list.Id" List="list" Cards="list.Cards.Where(Filter.Matches).ToArray()" Board="_board" Dragged="_dragged" Over="_over"
+                  OnAdded="CardAddedAsync" OnStep="StepAsync" OnOpen="OpenAsync" OnChange="ChangeAsync" />
+    }
+    <AddListForm BoardId="_board.Id" OnChange="ChangeAsync" />
+  </FluentDragContainer>
+}
+
+@code {
+  private BoardDto? _board;
+  private string? _error;
+  private string? _message;
+  private string _announcement = "";
+  private string? _notice;
+  private string? _focusId;
+  private Guid? _dragged;
+  private DragSpot? _over;
+
+  // Moves are shown at once and sent one after another, each with the version the one before returned.
+  private Task _sending = Task.CompletedTask;
+  private int _generation;
+  private readonly MoveVersions _moveVersions = new();
+
+  // Not remembered: a reload shows everything again.
+  private string _filterText = "";
+  private readonly HashSet<Guid> _filterLabels = [];
+
+  [Parameter]
+  public Guid BoardId { get; set; }
+
+  private CardFilter Filter => new(_filterText, _filterLabels);
+
+  protected override async Task OnParametersSetAsync()
+  {
+    _generation++;
+    _message = null;
+    _filterText = "";
+    _filterLabels.Clear();
+    await LoadAsync();
+  }
+
+  private async Task LoadAsync()
+  {
+    await _sending;
+    await ReadAsync();
+  }
+
+  private async Task ReadAsync()
+  {
+    var result = await Api.GetAsync<BoardDto>($"api/boards/{BoardId}");
+    (_board, _error) = (result.Value, result.Error);
+  }
+
+  private async Task CardAddedAsync(CardDto card)
+  {
+    await LoadAsync();
+    // A new card that the filter hides would otherwise look as if it had not been added.
+    _announcement = Filter.Matches(card) ? $"Added {card.Title}." : $"Added {card.Title}. The filter hides it.";
+    _notice = Filter.Matches(card) ? null : _announcement;
+  }
+
+  private async Task OpenMembersAsync()
+  {
+    await _sending;
+    await Dialogs.ShowDialogAsync<MembersDialog>(options =>
+    {
+      options.Modal = true;
+      options.Width = "480px";
+      options.Parameters.Add(nameof(MembersDialog.BoardId), BoardId);
+    });
+    await LoadAsync();
+  }
+
+  private async Task OpenArchiveAsync()
+  {
+    await _sending;
+    await Dialogs.ShowDialogAsync<ArchivedCardsDialog>(options =>
+    {
+      options.Modal = true;
+      options.Width = "520px";
+      options.Parameters.Add(nameof(ArchivedCardsDialog.BoardId), BoardId);
+    });
+    await LoadAsync();
+    _focusId = "board-menu";
+  }
+
+  private async Task DeleteBoardAsync()
+  {
+    var answer = await Dialogs.ShowDialogAsync<DeleteBoardDialog>(options =>
+    {
+      options.Modal = true;
+      options.Width = "420px";
+      options.Parameters.Add(nameof(DeleteBoardDialog.Name), _board!.Name);
+    });
+    if (answer.Cancelled)
+    {
+      _focusId = "board-menu";
+      return;
+    }
+
+    var result = await Api.DeleteAsync($"api/boards/{BoardId}");
+    if (result.Succeeded)
+      Navigation.NavigateTo("");
+    else
+      _message = result.Error;
+  }
+
+  private async Task ChangeAsync(BoardChange change)
+  {
+    await _sending;
+    var result = await change.Send();
+    _message = result.Error;
+    if (result.Error is { } error)
+      _announcement = error;
+    await ReadAsync();
+    _focusId = change.FocusAfter;
+    StateHasChanged();
+  }
+
+  private async Task OpenAsync(Guid cardId)
+  {
+    await _sending;
+    await Dialogs.ShowDialogAsync<CardDialog>(options =>
+    {
+      options.Modal = true;
+      options.Width = "782px";
+      options.Parameters.Add(nameof(CardDialog.Board), _board!);
+      options.Parameters.Add(nameof(CardDialog.CardId), cardId);
+    });
+
+    // Return to the card at once, and read the board again however the dialog was closed. The card may
+    // have moved to another list, so return to it once more afterwards.
+    _focusId = CardTile.ElementId(cardId);
+    StateHasChanged();
+    await LoadAsync();
+    _message = null;
+    _focusId = CardTile.ElementId(cardId);
+  }
+
+  private CardOrder[] CardOrders() =>
+    _board!.Lists.Select(l => new CardOrder(l.Id, l.Cards.Select(c => c.Id).ToArray())).ToArray();
+
+  private void DragStarted(FluentDragEventArgs<DragSpot> e) => (_dragged, _over) = (e.Source.Item.CardId, null);
+
+  // Fires continuously while dragging; only the last place entered matters.
+  private void DragEntered(FluentDragEventArgs<DragSpot> e)
+  {
+    if (_dragged is not null)
+      _over = e.Target.Item;
+  }
+
+  private void DragEnded() => (_dragged, _over) = (null, null);
+
+  private void Dropped(FluentDragEventArgs<DragSpot> e)
+  {
+    var dragged = _dragged;
+    DragEnded();
+    if (dragged is { } cardId
+        && Moves.DropOn(CardOrders(), cardId, e.Target.Item.ListId, e.Target.Item.CardId, IsVisible) is { } move
+        && !IsAlreadyThere(cardId, move))
+    {
+      Move(cardId, move);
+    }
+  }
+
+  private bool IsAlreadyThere(Guid cardId, CardMove move)
+  {
+    static IEnumerable<(Guid, Guid)> Order(BoardDto board) =>
+      board.Lists.SelectMany(l => l.Cards, (list, card) => (list.Id, card.Id));
+
+    return Order(_board!.Move(cardId, move)).SequenceEqual(Order(_board!));
+  }
+
+  private Task StepAsync((Guid CardId, MoveDirection Direction) step)
+  {
+    if (Moves.Step(CardOrders(), step.CardId, step.Direction, IsVisible) is { } move)
+      Move(step.CardId, move);
+    else
+      _announcement = $"{_board!.Card(step.CardId)!.Title} cannot move {step.Direction.ToString().ToLowerInvariant()} from here.";
+
+    return Task.CompletedTask;
+  }
+
+  // Handling an event of a child redraws this page, which is all that a changed filter needs.
+  private void Redraw()
+  {
+  }
+
+  private bool IsVisible(Guid cardId) => _board!.Card(cardId) is { } card && Filter.Matches(card);
+
+  private void Move(Guid cardId, CardMove move)
+  {
+    var seen = _board!.Card(cardId)!.Version;
+    _board = _board!.Move(cardId, move);
+    _message = null;
+
+    var list = _board.Lists.Single(l => l.Id == move.ListId);
+    var shown = list.Cards.Where(c => IsVisible(c.Id)).Select(c => c.Id).ToList();
+    _announcement = $"Moved {_board.Card(cardId)!.Title} to {list.Name}, position {shown.IndexOf(cardId) + 1} of {shown.Count}.";
+    _focusId = CardTile.ElementId(cardId);
+    _sending = SendAsync(_sending, cardId, move, seen, _generation);
+  }
+
+  private async Task SendAsync(Task previous, Guid cardId, CardMove move, int seen, int generation)
+  {
+    await previous;
+    if (generation != _generation)
+      return;
+
+    var result = await Api.PostAsync<CardDto>(
+      $"api/boards/{BoardId}/cards/{cardId}/move",
+      new MoveCardRequest(move.ListId, move.Index, _moveVersions.ToSend(cardId, seen)));
+    if (generation != _generation)
+      return;
+
+    if (result.Value is { } moved)
+    {
+      _moveVersions.Moved(cardId, moved.Version);
+      // Only the version: later moves of this card may already be showing.
+      if (_board?.Card(cardId) is { } shown)
+        _board = _board.Replace(shown with { Version = Math.Max(shown.Version, moved.Version) });
+    }
+    else
+    {
+      // Drop the moves queued on top of this one and show what the server has.
+      _generation++;
+      await ReadAsync();
+      // Moves made while that read was on its way were made on the old picture: drop them too.
+      _generation++;
+      _message = result.Error;
+      _announcement = result.Error!;
+      _focusId = CardTile.ElementId(cardId);
+    }
+
+    StateHasChanged();
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    // What had the focus may be a new element now, a moved card being one in another list.
+    if (_focusId is { } id)
+    {
+      _focusId = null;
+      await Js.InvokeVoidAsync("taskBoard.focusById", id);
+    }
+  }
+}

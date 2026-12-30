@@ -1,0 +1,60 @@
+<section class="dialog-section" aria-labelledby="assignees-heading">
+  <h3 class="dialog-heading" id="assignees-heading">Assigned to</h3>
+
+  @if (Selected.Count > 0)
+  {
+    <ul class="assignee-list">
+      @foreach (var id in Selected)
+      {
+        @if (Members.FirstOrDefault(m => m.UserId == id) is { } member)
+        {
+          <li @key="id">
+            <span aria-hidden="true"><Avatar Name="@member.DisplayName" /></span>
+            @member.DisplayName
+          </li>
+        }
+      }
+    </ul>
+  }
+
+  <FluentButton Appearance="ButtonAppearance.Transparent" Class="dialog-link" IconStart="@(new Icons.Regular.Size20.Add())"
+                aria-expanded="@(_open ? "true" : "false")" OnClick="() => _open = !_open">
+    Assign a member
+  </FluentButton>
+
+  @if (_open)
+  {
+    <div class="picker">
+      <ul class="picker-options">
+        @foreach (var member in Members)
+        {
+          <li @key="member.UserId" class="picker-option">
+            <FluentCheckbox Value="Selected.Contains(member.UserId)" ValueChanged="(bool on) => Assign(member.UserId, on)"
+                            AriaLabel="@($"Assign {member.DisplayName}")" />
+            <span aria-hidden="true"><Avatar Name="@member.DisplayName" /></span>
+            <span>@member.DisplayName</span>
+          </li>
+        }
+      </ul>
+    </div>
+  }
+</section>
+
+@code {
+  private bool _open;
+
+  [Parameter, EditorRequired]
+  public MemberDto[] Members { get; set; } = null!;
+
+  /// <summary>Who is assigned, in the order they were added. Saved with the card.</summary>
+  [Parameter, EditorRequired]
+  public List<Guid> Selected { get; set; } = null!;
+
+  private void Assign(Guid userId, bool on)
+  {
+    if (!on)
+      Selected.Remove(userId);
+    else if (!Selected.Contains(userId))
+      Selected.Add(userId);
+  }
+}

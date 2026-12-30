@@ -1,0 +1,71 @@
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-labelledby="@HeadingId">
+  <FluentDropZone TItem="DragSpot" Item="new DragSpot(List.Id, null)" Draggable="false" Droppable="true"
+                  Class="@(Over == new DragSpot(List.Id, null) ? "list-drop list-drop-over" : "list-drop")">
+    @* Keyed by position: moving a list moves its elements, and the menu web component stops opening after
+       that. A new header works. *@
+    <ListHeader @key="Position" BoardId="Board.Id" List="List" Count="Cards.Length" HeadingId="@HeadingId"
+                OnChange="OnChange" IsFirst="Position == 0" IsLast="Position == Board.Lists.Length - 1" />
+    <ul class="list-cards">
+      @foreach (var card in Cards)
+      {
+        <li @key="card.Id">
+          <FluentDropZone TItem="DragSpot" Item="new DragSpot(List.Id, card.Id)" Draggable="true" Droppable="true"
+                          StopPropagation="true" Class="@CardSpotClass(card.Id)">
+            <CardTile Card="card" Board="Board" OnStep="direction => OnStep.InvokeAsync((card.Id, direction))"
+                      OnOpen="() => OnOpen.InvokeAsync(card.Id)" />
+          </FluentDropZone>
+        </li>
+      }
+    </ul>
+    <AddCardForm BoardId="Board.Id" ListId="List.Id" ListName="@List.Name" OnAdded="OnAdded" />
+  </FluentDropZone>
+</section>
+
+@code {
+  [Parameter, EditorRequired]
+  public ListDto List { get; set; } = null!;
+
+  /// <summary>The cards of the list that the filter shows.</summary>
+  [Parameter, EditorRequired]
+  public CardDto[] Cards { get; set; } = null!;
+
+  [Parameter, EditorRequired]
+  public BoardDto Board { get; set; } = null!;
+
+  /// <summary>The card being dragged, if any.</summary>
+  [Parameter]
+  public Guid? Dragged { get; set; }
+
+  /// <summary>Where the dragged card is now.</summary>
+  [Parameter]
+  public DragSpot? Over { get; set; }
+
+  [Parameter]
+  public EventCallback<CardDto> OnAdded { get; set; }
+
+  [Parameter]
+  public EventCallback<(Guid CardId, MoveDirection Direction)> OnStep { get; set; }
+
+  [Parameter]
+  public EventCallback<Guid> OnOpen { get; set; }
+
+  [Parameter]
+  public EventCallback<BoardChange> OnChange { get; set; }
+
+  private int Position => Array.FindIndex(Board.Lists, l => l.Id == List.Id);
+
+  private string HeadingId => $"list-{List.Id}";
+
+  private string CardSpotClass(Guid cardId)
+  {
+    if (cardId == Dragged)
+      return "card-spot card-spot-source";
+    if (Over?.CardId != cardId)
+      return "card-spot";
+
+    // The gap shows where the card will land: below this one when coming from above in the same list.
+    var from = Array.FindIndex(Cards, c => c.Id == Dragged);
+    var here = Array.FindIndex(Cards, c => c.Id == cardId);
+    return from >= 0 && from < here ? "card-spot card-spot-after" : "card-spot card-spot-before";
+  }
+}

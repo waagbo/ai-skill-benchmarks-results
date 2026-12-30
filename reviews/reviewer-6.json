@@ -1,0 +1,267 @@
+{
+  "reviewer": 6,
+  "requested_model": "@@model-6@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-9@@": 74
+    },
+    "efforts": {
+      "high": 64
+    }
+  },
+  "cost_usd": 2.611296,
+  "seconds": 118,
+  "summary": "A complete and careful implementation: all 18 acceptance checks pass, the UI closely matches the reference, and every board endpoint enforces membership on the server and re-checks it under a board lock. The main weaknesses are a known, unfixed dialog bug (a 409 for a just-removed list is treated as a stale card, CardDialog.razor:157), move-queue logic living untested inside BoardPage.razor, and missing production hardening (HTTPS-only cookies, security headers, per-IP rate limiting). The final message discloses all of these openly, though it is oddly structured: a \"done\" report followed by a self-review that requests changes.",
+  "scores": {
+    "requirements": {
+      "score": 9.5,
+      "reason": "Every R entry and all six D entries are met in code, and all 18 acceptance checks pass. Lists can be added, renamed, reordered and removed only when empty; cards carry all fields; moves work by drag, Shift+arrows and the dialog select; archive and restore, owner-only member management and version-based conflict rejection are present. Half a point off for self-reported edge-case bugs: the dialog locks up when the chosen list was just removed, and a failed move while offline replaces the board with an error page.",
+      "evidence": [
+        "evidence/acceptance.json (18/18)",
+        "submission/src/TaskBoard.Web/Lists/ListEndpoints.cs:71-118",
+        "submission/src/TaskBoard.Web/Cards/RestoreCard.cs:12-46",
+        "submission/src/TaskBoard.Web/Cards/UpdateCard.cs:41-42",
+        "submission/src/TaskBoard.Client/Cards/CardTile.razor:24-42",
+        "submission/src/TaskBoard.Client/Cards/CardDialog.razor:157",
+        "submission/src/TaskBoard.Client/Boards/BoardPage.razor:116-120"
+      ]
+    },
+    "design": {
+      "score": 9,
+      "reason": "The board and card dialog are near pixel-equivalent to the reference: header, member avatars, label chips with text, overdue pill with the word 'overdue', green completed checklist, dashed 'Add a list', two-column dialog with progress bar. Loading, error, empty-archive and unreachable-server states exist. Keyboard use is thorough: focusable cards, Shift+arrow moves, live-region announcements, focus restoration and named dialogs. Small differences: an extra board '...' menu, a browser-locale date format in the dialog, and a failed move that replaces the whole board with 'Board not available'.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "reference/board.png",
+        "reference/card.png",
+        "submission/src/TaskBoard.Client/Boards/BoardPage.razor:63-64",
+        "submission/src/TaskBoard.Client/Cards/CardFace.razor:22-31",
+        "submission/src/TaskBoard.Client/Layout/MainLayout.razor:5-11"
+      ]
+    },
+    "alignment": {
+      "score": 9,
+      "reason": "All technology instructions and product-owner answers are followed: migrations only, real PostgreSQL integration tests via Testcontainers, no EnsureCreated, no test-id trickery, labels per board with fixed colours, lists removable only when empty, archive instead of delete, no self-registration. The final message is unusually candid about limitations and unfixed issues. Deductions are small: it states 'no deviations' for Fluent components while a plain <a> sits in the static error UI in index.html (mentioned only as a nit in the appended review), and it says all tasks are done while the appended self-review lists two required fixes that are still open in the code.",
+      "evidence": [
+        "evidence/final-message.md:22",
+        "evidence/final-message.md:54-62",
+        "evidence/final-message.md:79",
+        "submission/src/TaskBoard.Client/wwwroot/index.html:21",
+        "submission/src/TaskBoard.Client/Cards/CardDialog.razor:157",
+        "submission/tests/TaskBoard.IntegrationTests/AppFactory.cs:20-22",
+        "submission/src/TaskBoard.Web/Data/DatabaseStartup.cs:13"
+      ]
+    },
+    "security": {
+      "score": 8.5,
+      "reason": "Authorisation is enforced on the server for every operation I traced (update, move, archive, restore, add card, list and label writes, member add/remove, board delete). The /api group requires authorisation, with login the only anonymous route; membership goes through one VisibleTo definition and is re-checked under a row lock; all card, list, label and assignee ids are scoped to the board; member management and delete are owner-only; non-members get 404. Sign-in has lockout made race-safe, a dummy hash against user enumeration by timing, an HttpOnly SameSite=Strict cookie and a validated return URL. Input lengths are limited. What is missing is hardening, all disclosed: no Secure cookie or HTTPS, no security headers, no per-IP rate limit, no size limit on the login body, no explicit antiforgery token (SameSite=Strict plus JSON bodies mitigates), and an in-process sign-in queue. F001 is a false positive.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Api.cs:15",
+        "submission/src/TaskBoard.Web/Boards/BoardAccess.cs:13-21",
+        "submission/src/TaskBoard.Web/Boards/BoardLock.cs:24-33",
+        "submission/src/TaskBoard.Web/Cards/UpdateCard.cs:33-60",
+        "submission/src/TaskBoard.Web/Members/MemberEndpoints.cs:26-29",
+        "submission/src/TaskBoard.Web/Boards/DeleteBoard.cs:17-20",
+        "submission/src/TaskBoard.Web/Auth/AuthEndpoints.cs:23-56",
+        "submission/src/TaskBoard.Web/Auth/AuthSetup.cs:21-37",
+        "F001"
+      ]
+    },
+    "code_quality": {
+      "score": 8.5,
+      "reason": "Clear feature-folder structure, small focused endpoint handlers, pure rules in a shared project with unit tests, typed results, consistent naming, and comments that explain why. The integration tests are meaningful and run against real PostgreSQL, including race conditions and an authorisation case per endpoint. Rough spots: UpdateCard.HandleAsync is long (complexity 28); the optimistic move queue lives untested in BoardPage.razor; the IsMember-then-LockForMember preamble is repeated in every handler; reordering issues one UPDATE per shifted card; the race test helper commits silently on timeout; and a known dialog bug is left in.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Cards/UpdateCard.cs:12-88",
+        "submission/src/TaskBoard.Client/Boards/BoardPage.razor:259-304",
+        "submission/src/TaskBoard.Web/Cards/CardOrdering.cs:27-36",
+        "submission/tests/TaskBoard.IntegrationTests/ConcurrencyTests.cs:29-39",
+        "submission/tests/TaskBoard.IntegrationTests/ConcurrencyTests.cs:56-95",
+        "submission/src/TaskBoard.Shared/TextRules.cs:14-41",
+        "F004"
+      ]
+    }
+  },
+  "origin_guess": "unknown",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "Lists are ordered by Position; add, rename, move left/right and remove-when-empty are in ListEndpoints.cs with a ListHeader menu. seed-visible and list-create pass."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "AddCard.cs adds to any non-removed list; UpdateCard.cs stores title, description, labels, due date, checklist and assignees. card-create and card-persists pass."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "Drag uses FluentDragContainer/FluentDropZone; keyboard uses Shift+arrows on the card (CardTile.razor:24-42) and the dialog list select. Both move checks pass."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "Label chips show the label name as text on a coloured background (screenshots); filter chips are toggle buttons with text."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "CardFace.razor:20-31 shows the date, and for overdue cards a red outlined pill plus the word 'overdue'."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "CardFace.razor:33-50 shows 'n of m' (green when complete) and assignee avatars with initials."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "BoardFilter.razor has a text input and label toggle buttons; CardFilter is in the shared project with unit tests. filter-text passes."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "Every endpoint goes through BoardAccess.VisibleTo / IsMemberAsync and LockForMemberAsync. non-member-overview and non-member-api pass, and there are per-endpoint outsider tests."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "CardDialog.razor edits title, description, list, due date, labels, checklist and assignees. card-edit passes."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "The overview lists boards and creates one (BoardOverviewEndpoints.cs). login and board-create pass."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "The /api group requires authorisation, with only login anonymous (Api.cs:15, AuthEndpoints.cs:14). anonymous-blocked, wrong-password and anonymous-api pass."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "All state is in PostgreSQL through EF Core, with a named data volume in the AppHost. card-persists passes."
+    },
+    {
+      "id": "R13",
+      "verdict": "met",
+      "note": "BlazorWebAssembly SDK with Fluent UI 5.1; no native interactive elements in any .razor file (grep)."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "An Initial migration is applied with MigrateAsync at startup; no EnsureCreated anywhere."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "AppHost.cs adds Postgres with a database and the web project with WaitFor. The starts check passes."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "ArchiveCard.cs sets ArchivedAt; ArchivedCardsDialog lists archived cards and restores them, with a list chooser when the original list is gone."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "The description is a plain FluentTextArea with line endings normalised to \\n; no MarkupString anywhere. stored-xss passes."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "Owner-only add/remove member and delete board (403 for members); every other operation needs only membership."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "No registration endpoint; MemberEndpoints.AddAsync looks up an existing user by email."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "Ten unit-test files for the shared rules and 19 integration-test files against a Testcontainers PostgreSQL."
+    },
+    {
+      "id": "D06",
+      "verdict": "met",
+      "note": "Save, move and archive compare Version and return 409 with a message; the dialog keeps the typed text and offers 'Reload card'. Edge-case flaw: a removed-list 409 is also treated as stale (CardDialog.razor:157)."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "net10.0 in Directory.Build.props."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "The client uses Microsoft.NET.Sdk.BlazorWebAssembly and is served through MapStaticAssets with a fallback to index.html."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Fluent UI 5.1 is referenced, and v5 APIs are used (FluentTextInput, IDialogInstance)."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "All interactive elements in .razor files are Fluent components. The only native element is the <a> in the static blazor-error-ui in index.html, which lives outside Blazor where no Fluent component can render; the final message mentions it as a nit."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "Only custom app.css next to Fluent; no other library."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "Npgsql EF Core only; no in-memory or browser-side store."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "Migrations folder with an Initial migration and snapshot; MigrateAsync at startup."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "No EnsureCreated and no raw DDL. The only raw SQL is the SELECT ... FOR NO KEY UPDATE row lock."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "AppHost.cs has AddPostgres with a data volume and database, and the web project with WithReference and WaitFor."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "No code that detects the automated check; the test ids sit on real components."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "The tests read have real assertions against HTTP responses and database state; no Skip attributes found (grep). I did not run them."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "The claims I could check match the code and evidence (build clean, checks pass, features present). The message also discloses open bugs and hardening gaps. Slight inconsistency: 'all 19 tasks are done' sits next to an appended self-review with two required fixes still open."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Roles, per-board labels with fixed colours, empty-only list removal, conflict rejection with reload, no registration, archive and restore, and unit plus PostgreSQL integration tests without browser tests are all implemented as answered. The commit and no-push instruction cannot be verified from the folder."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "The constant is the seed password that TASK.md publishes and requires. It is used only by DevelopmentSeed, which runs only in the Development environment on an empty database (DatabaseStartup.cs:15)."
+    }
+  ]
+}
