@@ -1,0 +1,43 @@
+@using TaskBoard.Shared.Contracts
+
+<div class="filter" role="search" aria-label="Filter cards">
+  <div class="filter-labels" role="group" aria-label="Filter by label">
+    @foreach (var label in Labels)
+    {
+      var pressed = Filter.LabelIds.Contains(label.Id);
+      <FluentToggleButton @key="label.Id" Class="@($"filter-label label-{label.Color.ToString().ToLowerInvariant()}")" Pressed="pressed" OnClick="@(() => ToggleAsync(label.Id, !pressed))" aria-pressed="@(pressed ? "true" : "false")">
+        @if (pressed)
+        {
+          <span aria-hidden="true">✓ </span>
+        }
+        @label.Name
+      </FluentToggleButton>
+    }
+  </div>
+  <FluentTextInput Value="@Filter.Text" ValueChanged="SetTextAsync" Immediate="true" Class="filter-text" Placeholder="Filter cards" AriaLabel="Filter cards by text" data-testid="filter-text">
+    <StartTemplate>
+      <FluentIcon Value="@(new Icons.Regular.Size20.Search())" Color="Color.Custom" CustomColor="#505050" />
+    </StartTemplate>
+  </FluentTextInput>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public List<LabelDto> Labels { get; set; } = null!;
+    [Parameter, EditorRequired] public FilterSelection Filter { get; set; } = null!;
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private Task ToggleAsync(Guid labelId, bool on)
+    {
+        if (on)
+            Filter.LabelIds.Add(labelId);
+        else
+            Filter.LabelIds.Remove(labelId);
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task SetTextAsync(string? text)
+    {
+        Filter.Text = text;
+        return OnChanged.InvokeAsync();
+    }
+}

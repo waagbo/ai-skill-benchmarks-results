@@ -1,0 +1,119 @@
+@using TaskBoard.Shared
+@using TaskBoard.Shared.Contracts
+@inject BoardApi Api
+@inject BoardState State
+
+@* Which labels are on the card is saved with the card. New and renamed labels belong to the board and are saved at once. *@
+<section class="picker" aria-label="Labels">
+  <h3>Labels</h3>
+  <div class="chips">
+    @foreach (var label in Selected.Select(id => State.Board!.Labels.FirstOrDefault(l => l.Id == id)).OfType<LabelDto>())
+    {
+      <LabelChip Label="label" />
+    }
+  </div>
+
+  <FluentButton Appearance="ButtonAppearance.Transparent" Class="add-link" IconStart="@(_open ? null : new Icons.Regular.Size20.Add())" aria-expanded="@(_open ? "true" : "false")" OnClick="Toggle">@(_open ? "Done with labels" : "Add a label")</FluentButton>
+
+  @if (_open)
+  {
+    <div class="picker-panel">
+      <ul>
+        @foreach (var label in State.Board!.Labels)
+        {
+          <li @key="label.Id">
+            @if (_renaming == label.Id)
+            {
+              <form class="rename" data-escape @onkeydown="CancelRenameOnEscape" @onsubmit="RenameAsync" @onsubmit:preventDefault>
+                <FluentTextInput @bind-Value="_name" aria-label="Label name" MaxLength="Limits.LabelName" Autofocus="true" />
+                <FluentButton Type="ButtonType.Submit">OK</FluentButton>
+              </form>
+            }
+            else
+            {
+              <FluentCheckbox Value="@Selected.Contains(label.Id)" ValueChanged="@(on => Set(label.Id, on))" aria-label="@label.Name" />
+              <LabelChip Label="label" />
+              <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" Class="rename-button" IconOnly="true" IconStart="@(new Icons.Regular.Size16.Edit())" aria-label="@($"Rename label {label.Name}")" OnClick="@(() => StartRename(label))" />
+            }
+          </li>
+        }
+      </ul>
+
+      <form class="inline-form" data-escape @onkeydown="CloseOnEscape" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+        <FluentTextInput @bind-Value="_newName" Label="New label" MaxLength="Limits.LabelName" />
+        <FluentSelect TOption="LabelColor" TValue="LabelColor" @bind-Value="_color" Label="Colour" Items="Enum.GetValues<LabelColor>()" OptionText="@(color => color.ToString())" />
+        <FluentButton Type="ButtonType.Submit">Create label</FluentButton>
+      </form>
+      <p class="error" role="alert">@_error</p>
+    </div>
+  }
+</section>
+
+@code {
+    private bool _open;
+    private bool _busy;
+    private Guid? _renaming;
+    private string? _name;
+    private string? _newName;
+    private LabelColor _color = LabelColor.Purple;
+    private string? _error;
+
+    /// <summary>The labels on the card as it is being edited.</summary>
+    [Parameter, EditorRequired] public List<Guid> Selected { get; set; } = null!;
+
+    private void Toggle() => (_open, _renaming, _error) = (!_open, null, null);
+
+    private void CancelRenameOnEscape(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            _renaming = null;
+    }
+
+    private void CloseOnEscape(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            _open = false;
+    }
+
+    private void Set(Guid id, bool on)
+    {
+        Selected.Remove(id);
+        if (on)
+            Selected.Add(id);
+    }
+
+    private void StartRename(LabelDto label) => (_renaming, _name, _error) = (label.Id, label.Name, null);
+
+    private async Task RenameAsync()
+    {
+        var result = await Api.PutAsync($"api/labels/{_renaming}", new RenameLabelRequest(_name ?? ""));
+        _error = result.Ok ? null : BoardState.Describe(result);
+        if (result.Ok)
+        {
+            _renaming = null;
+            await State.ReloadAsync();
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_busy)
+            return;
+
+        _busy = true;
+        var name = _newName?.Trim() ?? "";
+        var result = await Api.PostAsync($"api/boards/{State.Board!.Id}/labels", new AddLabelRequest(name, _color));
+        _error = result.Ok ? null : BoardState.Describe(result);
+        if (result.Ok)
+        {
+            _newName = null;
+            await State.ReloadAsync();
+            // A label made from a card's dialog is meant for that card. Names are unique on a board.
+            var created = State.Board?.Labels.FirstOrDefault(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (created is not null)
+                Set(created.Id, true);
+        }
+
+        _busy = false;
+    }
+}

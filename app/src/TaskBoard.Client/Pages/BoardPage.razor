@@ -1,0 +1,136 @@
+@page "/boards/{BoardId:guid}"
+@using TaskBoard.Shared
+@using TaskBoard.Shared.Contracts
+@implements IDisposable
+@inject BoardApi Api
+@inject BoardState State
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
+
+<PageTitle>@(State.Board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (State.Missing)
+{
+  <NotFoundMessage />
+}
+else if (State.Board is not { } board || board.Id != BoardId)
+{
+  <p class="overview" role="status">@(State.Notice ?? "Loading…")</p>
+}
+else
+{
+  <div class="board-header">
+    <h1 data-testid="board-title">@board.Name</h1>
+    <span class="avatars">
+      @foreach (var member in board.Members)
+      {
+        <Avatar Name="@member.Name" />
+      }
+    </span>
+    <FluentButton IconStart="@(new Icons.Regular.Size20.Person())" OnClick="OpenMembersAsync">Members</FluentButton>
+    <FluentButton IconStart="@(new Icons.Regular.Size20.Archive())" OnClick="OpenArchivedAsync">Archived cards</FluentButton>
+    @if (BoardPermissions.Allows(board.Role, BoardAction.DeleteBoard))
+    {
+      <FluentButton IconOnly="true" IconStart="@(new Icons.Regular.Size20.Delete())" aria-label="Delete board" Title="Delete board" OnClick="DeleteAsync" />
+    }
+    <span class="spacer"></span>
+    <FilterBar Labels="board.Labels" Filter="_filter" OnChanged="StateHasChanged" />
+  </div>
+
+  <div class="notice-area" role="alert">
+    @if (State.Notice is not null)
+    {
+      <div class="notice">
+        <span>@State.Notice</span>
+        <FluentButton OnClick="State.ReloadAsync">Reload</FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Transparent" OnClick="State.Dismiss">Dismiss</FluentButton>
+      </div>
+    }
+  </div>
+
+  <FluentDragContainer TItem="DragItem" OnDropEnd="DropAsync">
+  <div class="lists">
+    @for (var index = 0; index < board.Lists.Count; index++)
+    {
+      var list = board.Lists[index];
+      @* Keyed on the position too: a Fluent menu stops working when its elements are moved. *@
+      <ListColumn @key="(list.Id, index)" List="list" IsFirst="@(index == 0)" IsLast="@(index == board.Lists.Count - 1)" OnOpen="OpenCardAsync" Filter="_filter" />
+    }
+    <div class="add-list">
+      <InlineAdd OpenText="Add a list" SubmitText="Add list" InputLabel="List name" InputTestId="list-name-input" OpenTestId="list-add" MaxLength="Limits.Name" OnSubmit="AddListAsync" />
+    </div>
+  </div>
+  </FluentDragContainer>
+}
+
+@code {
+    private FilterSelection _filter = new();
+
+    [Parameter] public Guid BoardId { get; set; }
+
+    protected override void OnInitialized() => State.Changed += StateHasChanged;
+
+    protected override Task OnParametersSetAsync()
+    {
+        _filter = new FilterSelection();
+        return State.OpenAsync(BoardId);
+    }
+
+    public void Dispose() => State.Changed -= StateHasChanged;
+
+    private Task<bool> AddListAsync(string name) =>
+        State.ApplyAsync(Api.PostAsync($"api/boards/{BoardId}/lists", new ListNameRequest(name)));
+
+    private async Task DropAsync(FluentDragEventArgs<DragItem> drop)
+    {
+        var (source, target) = (drop.Source.Item!, drop.Target.Item!);
+        var card = State.Board!.Lists.SelectMany(l => l.Cards).FirstOrDefault(c => c.Id == source.CardId);
+        var cards = State.Board.Lists.FirstOrDefault(l => l.Id == target.ListId)?.Cards;
+        if (card is null || cards is null || target.CardId == card.Id)
+            return;
+
+        // Dropped on a card: take its place. Dropped below the cards: go to the bottom.
+        var index = target.CardId is null ? int.MaxValue : cards.FindIndex(c => c.Id == target.CardId);
+        await State.MoveCardAsync(card, target.ListId, index);
+    }
+
+    private async Task OpenCardAsync(CardDto card)
+    {
+        await Dialogs.ShowDialogAsync<CardDialog>(options =>
+        {
+            options.Modal = true;
+            options.Width = "780px";
+            options.Parameters.Add(nameof(CardDialog.CardId), card.Id);
+        });
+
+        // Saved or not: show the board as it now is.
+        await State.ReloadAsync();
+    }
+
+    private Task OpenMembersAsync() => Dialogs.ShowDialogAsync<MembersDialog>(options =>
+    {
+        options.Modal = true;
+        options.Width = "480px";
+    });
+
+    private Task OpenArchivedAsync() => Dialogs.ShowDialogAsync<ArchivedCardsDialog>(options =>
+    {
+        options.Modal = true;
+        options.Width = "640px";
+    });
+
+    private async Task DeleteAsync()
+    {
+        var answer = await Dialogs.ShowConfirmationAsync(
+            $"Delete “{State.Board!.Name}” for everyone? Its lists and cards are hidden.",
+            "Delete board", "Delete", "Cancel");
+        if (answer.Cancelled)
+            return;
+
+        var result = await Api.DeleteAsync($"api/boards/{BoardId}");
+        if (result.Ok)
+            Navigation.NavigateTo("/");
+        else
+            await State.ApplyAsync(Task.FromResult(result));
+    }
+}

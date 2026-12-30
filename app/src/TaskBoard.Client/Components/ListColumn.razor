@@ -1,0 +1,100 @@
+@using TaskBoard.Shared
+@using TaskBoard.Shared.Contracts
+@inject BoardApi Api
+@inject BoardState State
+
+@{
+  var visible = List.Cards.Where(Filter.Shows).ToList();
+}
+
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+  <header class="list-header">
+    @if (_renaming)
+    {
+      <form class="inline-form" @onsubmit="RenameAsync" @onsubmit:preventDefault>
+        <FluentTextInput @bind-Value="_name" AriaLabel="List name" MaxLength="Limits.Name" Autofocus="true" />
+        <div class="buttons">
+          <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Save name</FluentButton>
+          <FluentButton OnClick="@(() => _renaming = false)">Cancel</FluentButton>
+        </div>
+      </form>
+    }
+    else
+    {
+      <h2>@List.Name <span class="count">@visible.Count</span></h2>
+      <FluentButton @ref="_menuButton" Id="@MenuId" Appearance="ButtonAppearance.Transparent" IconOnly="true" IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" aria-label="@($"Actions for list {List.Name}")" />
+      <FluentMenu Trigger="@MenuId">
+        <FluentMenuList>
+          <FluentMenuItem OnClick="StartRename">Rename</FluentMenuItem>
+          <FluentMenuItem OnClick="@(() => MoveAsync(-1))" Disabled="IsFirst">Move left</FluentMenuItem>
+          <FluentMenuItem OnClick="@(() => MoveAsync(1))" Disabled="IsLast">Move right</FluentMenuItem>
+          @if (ListRules.CanRemove(List.Cards.Count))
+          {
+            <FluentMenuItem OnClick="RemoveAsync">Remove list</FluentMenuItem>
+          }
+          else
+          {
+            <FluentMenuItem Disabled="true">Remove list (it still has cards)</FluentMenuItem>
+          }
+        </FluentMenuList>
+      </FluentMenu>
+    }
+  </header>
+
+  <div class="cards">
+    @for (var position = 0; position < visible.Count; position++)
+    {
+      var card = visible[position];
+      var index = List.Cards.IndexOf(card);
+      // Up and down pass the neighbouring card that can be seen, also when others are filtered out.
+      int? above = position == 0 ? null : List.Cards.IndexOf(visible[position - 1]);
+      int? below = position == visible.Count - 1 ? null : List.Cards.IndexOf(visible[position + 1]);
+      <FluentDropZone @key="(card.Id, index)" TItem="DragItem" Item="@(new DragItem(List.Id, card.Id))" Draggable="true" Droppable="true">
+        <CardTile Card="card" Board="State.Board!" Above="above" Below="below" OnOpen="OnOpen" />
+      </FluentDropZone>
+    }
+  </div>
+
+  @* Dropping below the last card puts the card at the bottom. *@
+  <FluentDropZone TItem="DragItem" Item="@(new DragItem(List.Id, null))" Droppable="true">
+    <div class="drop-end" data-drop-end="@List.Name"></div>
+  </FluentDropZone>
+
+  <InlineAdd OpenText="Add a card" SubmitText="Add card" InputLabel="Card title" InputTestId="card-title-input" OpenTestId="card-add" ButtonClass="add-card" MaxLength="Limits.Name" OnSubmit="AddCardAsync" />
+</section>
+
+@code {
+    private FluentButton? _menuButton;
+    private bool _renaming;
+    private string? _name;
+
+    [Parameter, EditorRequired] public ListDto List { get; set; } = null!;
+    [Parameter, EditorRequired] public FilterSelection Filter { get; set; } = null!;
+    [Parameter] public EventCallback<CardDto> OnOpen { get; set; }
+    [Parameter] public bool IsFirst { get; set; }
+    [Parameter] public bool IsLast { get; set; }
+
+    private string MenuId => $"list-menu-{List.Id:N}";
+
+    private Task<bool> AddCardAsync(string title) =>
+        State.ApplyAsync(Api.PostAsync($"api/lists/{List.Id}/cards", new AddCardRequest(title)));
+
+    private void StartRename() => (_renaming, _name) = (true, List.Name);
+
+    private async Task RenameAsync()
+    {
+        if (await State.ApplyAsync(Api.PutAsync($"api/lists/{List.Id}", new ListNameRequest(_name ?? ""))))
+            _renaming = false;
+    }
+
+    private Task MoveAsync(int offset) =>
+        State.ApplyAsync(Api.PostAsync($"api/lists/{List.Id}/move", new MoveListRequest(offset)), MenuId);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_menuButton is not null && State.TakeFocus(MenuId))
+            await _menuButton.Element.FocusAsync();
+    }
+
+    private Task RemoveAsync() => State.ApplyAsync(Api.DeleteAsync($"api/lists/{List.Id}"));
+}

@@ -1,0 +1,43 @@
+@using TaskBoard.Shared.Contracts
+@inject BoardState State
+
+<section class="picker" aria-label="Assigned to">
+  <h3>Assigned to</h3>
+  <ul class="assigned">
+    @foreach (var member in State.Board!.Members.Where(m => Selected.Contains(m.Id)))
+    {
+      <li @key="member.Id"><Avatar Name="@member.Name" /> @member.Name</li>
+    }
+  </ul>
+
+  <FluentButton Appearance="ButtonAppearance.Transparent" Class="add-link" IconStart="@(_open ? null : new Icons.Regular.Size20.Add())" aria-expanded="@(_open ? "true" : "false")" OnClick="@(() => _open = !_open)">@(_open ? "Done with members" : "Assign a member")</FluentButton>
+
+  @if (_open)
+  {
+    <div class="picker-panel">
+      <ul>
+        @foreach (var member in State.Board!.Members)
+        {
+          <li @key="member.Id">
+            <FluentCheckbox Value="@Selected.Contains(member.Id)" ValueChanged="@(on => Set(member.Id, on))" aria-label="@member.Name" />
+            @member.Name
+          </li>
+        }
+      </ul>
+    </div>
+  }
+</section>
+
+@code {
+    private bool _open;
+
+    /// <summary>The members assigned to the card as it is being edited.</summary>
+    [Parameter, EditorRequired] public List<Guid> Selected { get; set; } = null!;
+
+    private void Set(Guid id, bool on)
+    {
+        Selected.Remove(id);
+        if (on)
+            Selected.Add(id);
+    }
+}

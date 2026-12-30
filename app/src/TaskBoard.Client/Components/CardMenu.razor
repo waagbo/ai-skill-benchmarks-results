@@ -1,0 +1,43 @@
+@using TaskBoard.Shared.Contracts
+@inject BoardState State
+
+@* The way to move a card without a mouse. Clicks here must not open the card. *@
+<div class="card-menu" @onclick:stopPropagation="true">
+  <FluentButton @ref="_button" Id="@MenuId" Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" IconOnly="true" IconStart="@(new Icons.Regular.Size16.MoreHorizontal())" aria-label="@($"Move card {Card.Title}")" />
+  <FluentMenu Trigger="@MenuId">
+    <FluentMenuList>
+      <FluentMenuItem OnClick="@(() => MoveAsync(Card.ListId, Above!.Value))" Disabled="@(Above is null)">Move up</FluentMenuItem>
+      <FluentMenuItem OnClick="@(() => MoveAsync(Card.ListId, Below!.Value))" Disabled="@(Below is null)">Move down</FluentMenuItem>
+      <FluentMenuItem Disabled="@(State.Board!.Lists.Count < 2)">
+        <ChildContent>Move to list</ChildContent>
+        <MenuItems>
+          @foreach (var list in State.Board!.Lists.Where(l => l.Id != Card.ListId))
+          {
+            <FluentMenuItem @key="list.Id" OnClick="@(() => MoveAsync(list.Id, int.MaxValue))">@list.Name</FluentMenuItem>
+          }
+        </MenuItems>
+      </FluentMenuItem>
+    </FluentMenuList>
+  </FluentMenu>
+</div>
+
+@code {
+    private FluentButton? _button;
+
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+    /// <summary>The position of the card shown above, if any.</summary>
+    [Parameter] public int? Above { get; set; }
+
+    /// <summary>The position of the card shown below, if any.</summary>
+    [Parameter] public int? Below { get; set; }
+
+    private string MenuId => $"card-menu-{Card.Id:N}";
+
+    private Task MoveAsync(Guid listId, int index) => State.MoveCardAsync(Card, listId, index, MenuId);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_button is not null && State.TakeFocus(MenuId))
+            await _button.Element.FocusAsync();
+    }
+}

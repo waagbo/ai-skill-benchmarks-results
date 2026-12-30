@@ -1,0 +1,112 @@
+@using TaskBoard.Shared
+@using TaskBoard.Shared.Contracts
+@inject BoardApi Api
+@inject BoardState State
+
+<FluentDialogBody>
+  <div class="archived">
+    <h2>Archived cards</h2>
+
+    <div role="alert">
+      @if (_error is not null)
+      {
+        <div class="notice">
+          <span>@_error</span>
+          <FluentButton OnClick="LoadAsync">Reload</FluentButton>
+        </div>
+      }
+    </div>
+
+    @if (_cards is null || State.Board is not { } board)
+    {
+      <p>Loading…</p>
+    }
+    else if (_cards.Length == 0)
+    {
+      <p>There are no archived cards.</p>
+    }
+    else
+    {
+      <ul>
+        @foreach (var card in _cards)
+        {
+          var original = CardRules.RestoreTarget(card.ListId, board.Lists.Select(l => l.Id));
+          <li @key="card.Id">
+            <div class="archived-card">
+              <div class="chips">
+                @foreach (var label in card.LabelIds.Select(id => board.Labels.FirstOrDefault(l => l.Id == id)).OfType<LabelDto>())
+                {
+                  <LabelChip Label="label" />
+                }
+              </div>
+              <h3>@card.Title</h3>
+              <p>
+                From @card.ListName@(card.ListRemoved ? " (removed)" : null) · archived @card.ArchivedAt.LocalDateTime.ToString("d MMM yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+                @if (card.DueDate is { } due)
+                {
+                  <text> · due @DueDates.Format(due, DateOnly.FromDateTime(DateTime.Now))</text>
+                }
+              </p>
+            </div>
+
+            <div class="restore">
+              @if (original is null && board.Lists.Count == 0)
+              {
+                <p>Add a list to the board first.</p>
+              }
+              else
+              {
+                @if (original is null)
+                {
+                  <FluentSelect TOption="Guid" TValue="Guid" Value="@ChosenFor(card)" ValueChanged="@(id => _chosen[card.Id] = id)" aria-label="@($"List for {card.Title}")" Items="@board.Lists.Select(l => l.Id)" OptionText="@(id => board.Lists.FirstOrDefault(l => l.Id == id)?.Name)" />
+                }
+                <FluentButton aria-label="@($"Restore {card.Title}")" OnClick="@(() => RestoreAsync(card, original ?? ChosenFor(card)))">Restore</FluentButton>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    }
+
+    <footer class="dialog-footer">
+      <span class="spacer"></span>
+      <FluentButton OnClick="@(() => Dialog.CloseAsync())">Close</FluentButton>
+    </footer>
+  </div>
+</FluentDialogBody>
+
+@code {
+    private readonly Dictionary<Guid, Guid> _chosen = [];
+    private ArchivedCardDto[]? _cards;
+    private string? _error;
+
+    [CascadingParameter] public IDialogInstance Dialog { get; set; } = null!;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        await State.ReloadAsync();
+        if (State.Board is null)
+        {
+            await Dialog.CancelAsync();
+            return;
+        }
+
+        (_cards, _error) = await Api.TryGetAsync<ArchivedCardDto[]>($"api/boards/{State.Board.Id}/archived");
+    }
+
+    // The first list, until the user picks another one.
+    private Guid ChosenFor(ArchivedCardDto card) =>
+        _chosen.TryGetValue(card.Id, out var id) && State.Board!.Lists.Any(l => l.Id == id) ? id : State.Board!.Lists[0].Id;
+
+    private async Task RestoreAsync(ArchivedCardDto card, Guid listId)
+    {
+        var result = await Api.PostAsync($"api/cards/{card.Id}/restore", new RestoreCardRequest(listId, card.Version));
+        if (result.Ok)
+            await LoadAsync();
+        else
+            _error = BoardState.Describe(result);
+    }
+}

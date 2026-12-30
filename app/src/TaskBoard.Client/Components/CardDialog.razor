@@ -1,0 +1,140 @@
+@using TaskBoard.Shared
+@using TaskBoard.Shared.Contracts
+@inject BoardApi Api
+@inject BoardState State
+
+<FluentDialogBody>
+  <div class="card-dialog" data-testid="card-dialog">
+    @if (_card is null || State.Board is not { } board)
+    {
+      <p role="status">@(_error ?? "Loading…")</p>
+    }
+    else
+    {
+      <div class="dialog-columns">
+        <div class="dialog-main">
+          <FluentTextInput @bind-Value="_title" AriaLabel="Title" Class="dialog-title" Size="TextInputSize.Large" MaxLength="Limits.Name" data-testid="card-dialog-title" />
+          <FluentTextArea @bind-Value="_description" Label="Description" Rows="5" Width="100%" MaxLength="Limits.Description" Resize="TextAreaResize.Vertical" data-testid="card-dialog-description" />
+          <ChecklistEditor @ref="_checklistEditor" Items="_checklist" />
+        </div>
+
+        <div class="dialog-side">
+          <FluentSelect TOption="Guid" TValue="Guid" @bind-Value="_listId" Label="List" Items="@board.Lists.Select(l => l.Id)" OptionText="@(id => board.Lists.FirstOrDefault(l => l.Id == id)?.Name)" data-testid="card-dialog-list" />
+          <FluentDatePicker TValue="DateOnly?" @bind-Value="_due" Label="Due date" />
+          <LabelPicker Selected="_labelIds" />
+          <AssigneePicker Selected="_assigneeIds" />
+        </div>
+      </div>
+
+      <div class="dialog-messages" role="alert">
+        @if (_error is not null)
+        {
+          <p class="error">@_error</p>
+        }
+        @if (_outdated)
+        {
+          <div class="notice">
+            <span>Your input is still here so that you can copy it. Reload replaces it with the current card.</span>
+            <FluentButton OnClick="ReloadAsync">Reload</FluentButton>
+          </div>
+        }
+      </div>
+
+      <footer class="dialog-footer">
+        <FluentButton Appearance="ButtonAppearance.Transparent" Class="remove-card" OnClick="RemoveAsync" Disabled="_saving" data-testid="card-dialog-remove">Remove card</FluentButton>
+        <span class="spacer"></span>
+        <FluentButton OnClick="@(() => Dialog.CancelAsync())">Cancel</FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SaveAsync" Disabled="_saving" data-testid="card-dialog-save">Save</FluentButton>
+      </footer>
+    }
+  </div>
+</FluentDialogBody>
+
+@code {
+    private ChecklistEditor? _checklistEditor;
+    private CardDto? _card;
+    private string? _title;
+    private string? _description;
+    private Guid _listId;
+    private DateOnly? _due;
+    private List<ChecklistEditor.Item> _checklist = [];
+    private List<Guid> _labelIds = [];
+    private List<Guid> _assigneeIds = [];
+    private string? _error;
+    private bool _outdated;
+    private bool _saving;
+
+    [CascadingParameter] public IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter] public Guid CardId { get; set; }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var (card, error) = await Api.TryGetAsync<CardDto>($"api/cards/{CardId}");
+        if (error is not null)
+        {
+            (_error, _outdated) = (error, true);
+            return;
+        }
+
+        if (card is null)
+        {
+            // Removed since the board was drawn. The board reloads when the dialog closes.
+            await Dialog.CancelAsync();
+            return;
+        }
+
+        _card = card;
+        (_title, _description, _listId, _due) = (card.Title, card.Description, card.ListId, card.DueDate);
+        _checklist = [.. card.Checklist.Select(i => new ChecklistEditor.Item(i.Id, i.Text, i.Done))];
+        (_labelIds, _assigneeIds) = ([.. card.LabelIds], [.. card.AssigneeIds]);
+        (_error, _outdated) = (null, false);
+    }
+
+    private async Task ReloadAsync()
+    {
+        await State.ReloadAsync();
+        await LoadAsync();
+    }
+
+    private SaveCardRequest Draft() => new(
+        _card!.Version, _title ?? "", _description ?? "", _listId, _due,
+        [.. _checklist.Select(i => new ChecklistItemDraft(i.Id, i.Text, i.Done))],
+        _labelIds, _assigneeIds);
+
+    private async Task SaveAsync()
+    {
+        _checklistEditor?.CommitPending();
+        var request = Draft();
+        var errors = CardValidation.Check(request);
+        if (errors.Count > 0)
+        {
+            _error = string.Join(" ", errors.Values.SelectMany(messages => messages));
+            return;
+        }
+
+        await SendAsync(() => Api.PutAsync($"api/cards/{CardId}", request));
+    }
+
+    /// <summary>Archives the card. It can be restored, so there is no confirmation; unsaved input is dropped.</summary>
+    private Task RemoveAsync() =>
+        SendAsync(() => Api.PostAsync($"api/cards/{CardId}/archive", new ArchiveCardRequest(_card!.Version)));
+
+    private async Task SendAsync(Func<Task<ApiResult>> send)
+    {
+        _saving = true;
+        var result = await send();
+        _saving = false;
+
+        if (result.Ok)
+        {
+            await Dialog.CloseAsync();
+            return;
+        }
+
+        _error = BoardState.Describe(result);
+        _outdated = result.Status is System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.NotFound;
+    }
+}

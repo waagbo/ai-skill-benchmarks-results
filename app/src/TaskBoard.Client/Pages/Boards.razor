@@ -1,0 +1,73 @@
+@page "/"
+@using TaskBoard.Shared
+@using TaskBoard.Shared.Contracts
+@inject BoardApi Api
+
+<PageTitle>Boards · Task board</PageTitle>
+
+<div class="overview">
+  <h1>Your boards</h1>
+
+  @if (_boards is null)
+  {
+    <p role="status">@(_loadError ?? "Loading…")</p>
+  }
+  else
+  {
+    <ul class="board-tiles">
+      @foreach (var board in _boards)
+      {
+        <li>
+          <FluentAnchorButton Href="@($"boards/{board.Id}")" Class="board-tile" data-testid="board-tile">@board.Name</FluentAnchorButton>
+        </li>
+      }
+    </ul>
+
+    @if (_creating)
+    {
+      <form class="inline-form" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+        <FluentTextInput @bind-Value="_name" Label="Board name" MaxLength="Limits.Name" Autofocus="true" data-testid="board-name-input" />
+        <p class="error" role="alert">@_error</p>
+        <div class="buttons">
+          <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="board-create-submit">Create board</FluentButton>
+          <FluentButton OnClick="@(() => _creating = false)">Cancel</FluentButton>
+        </div>
+      </form>
+    }
+    else
+    {
+      <FluentButton IconStart="@(new Icons.Regular.Size20.Add())" OnClick="Open" data-testid="board-create">Create a board</FluentButton>
+    }
+  }
+</div>
+
+@code {
+    private BoardSummaryDto[]? _boards;
+    private bool _creating;
+    private bool _busy;
+    private string? _name;
+    private string? _error;
+    private string? _loadError;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => (_boards, _loadError) = await Api.TryGetAsync<BoardSummaryDto[]>("api/boards");
+
+    private void Open() => (_creating, _name, _error) = (true, null, null);
+
+    private async Task CreateAsync()
+    {
+        if (_busy)
+            return;
+
+        _busy = true;
+        var result = await Api.PostAsync("api/boards", new CreateBoardRequest(_name ?? ""));
+        _busy = false;
+        _error = result.Error;
+        if (result.Ok)
+        {
+            _creating = false;
+            await LoadAsync();
+        }
+    }
+}

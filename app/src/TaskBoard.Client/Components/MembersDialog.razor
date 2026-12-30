@@ -1,0 +1,78 @@
+@using TaskBoard.Shared
+@using TaskBoard.Shared.Contracts
+@inject BoardApi Api
+@inject BoardState State
+
+<FluentDialogBody>
+  <div class="members">
+    <h2>Members</h2>
+
+    @if (State.Board is { } board)
+    {
+      var canManage = BoardPermissions.Allows(board.Role, BoardAction.ManageMembers);
+      <ul>
+        @foreach (var member in board.Members)
+        {
+          <li @key="member.Id">
+            <Avatar Name="@member.Name" />
+            <span class="who">@member.Name<small>@member.Email@(member.IsOwner ? " · owner" : null)</small></span>
+            @if (canManage && !member.IsOwner)
+            {
+              <FluentButton aria-label="@($"Remove {member.Name}")" OnClick="@(() => RemoveAsync(member))">Remove</FluentButton>
+            }
+          </li>
+        }
+      </ul>
+
+      @if (canManage)
+      {
+        <form class="inline-form" @onsubmit="AddAsync" @onsubmit:preventDefault>
+          <FluentTextInput @bind-Value="_email" Label="Add a member by email" TextInputType="TextInputType.Email" />
+          <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Add member</FluentButton>
+        </form>
+      }
+    }
+
+    <p class="error" role="alert">@_error</p>
+
+    <footer class="dialog-footer">
+      <span class="spacer"></span>
+      <FluentButton OnClick="@(() => Dialog.CloseAsync())">Close</FluentButton>
+    </footer>
+  </div>
+</FluentDialogBody>
+
+@code {
+    private string? _email;
+    private bool _busy;
+    private string? _error;
+
+    [CascadingParameter] public IDialogInstance Dialog { get; set; } = null!;
+
+    protected override Task OnInitializedAsync() => State.ReloadAsync();
+
+    private async Task AddAsync()
+    {
+        if (_busy)
+            return;
+
+        _busy = true;
+        if (await SendAsync(Api.PostAsync($"api/boards/{State.Board!.Id}/members", new AddMemberRequest(_email ?? ""))))
+            _email = null;
+        _busy = false;
+    }
+
+    private Task<bool> RemoveAsync(MemberDto member) =>
+        SendAsync(Api.DeleteAsync($"api/boards/{State.Board!.Id}/members/{member.Id}"));
+
+    private async Task<bool> SendAsync(Task<ApiResult> request)
+    {
+        var result = await request;
+        _error = result.Ok ? null : BoardState.Describe(result);
+        await State.ReloadAsync();
+        // Access to the board itself may be gone.
+        if (State.Board is null)
+            await Dialog.CancelAsync();
+        return result.Ok;
+    }
+}

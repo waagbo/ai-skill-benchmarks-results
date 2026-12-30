@@ -1,0 +1,59 @@
+@using TaskBoard.Shared
+@using TaskBoard.Shared.Contracts
+
+<div class="card" data-testid="card" data-card-title="@Card.Title" @onclick="() => OnOpen.InvokeAsync(Card)">
+  <CardMenu Card="Card" Above="Above" Below="Below" />
+
+  @if (Card.LabelIds.Count > 0)
+  {
+    <div class="card-labels">
+      @foreach (var label in Card.LabelIds.Select(id => Board.Labels.First(l => l.Id == id)))
+      {
+        <LabelChip Label="label" />
+      }
+    </div>
+  }
+
+  <FluentButton Appearance="ButtonAppearance.Transparent" Class="card-title">@Card.Title</FluentButton>
+
+  @if (HasDetails)
+  {
+    <div class="card-details">
+      @if (Card.DueDate is { } due)
+      {
+        var overdue = DueDates.IsOverdue(due, Today);
+        <span class="detail @(overdue ? "overdue" : null)">
+          <FluentIcon Value="@(new Icons.Regular.Size16.CalendarLtr())" Color="Color.Custom" CustomColor="currentColor" />
+          <span class="visually-hidden">Due </span>@DueDates.Format(due, Today)@(overdue ? " overdue" : null)
+        </span>
+      }
+      @if (Card.Checklist.Count > 0)
+      {
+        var progress = ChecklistProgress.Of([.. Card.Checklist.Select(i => i.Done)]);
+        <span class="detail @(progress.Complete ? "complete" : null)">
+          <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+          <span class="visually-hidden">Checklist </span>@progress.Text
+        </span>
+      }
+      <span class="avatars">
+        @foreach (var member in Board.Members.Where(m => Card.AssigneeIds.Contains(m.Id)))
+        {
+          <Avatar Name="@member.Name" />
+        }
+      </span>
+    </div>
+  }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+    [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+    [Parameter] public EventCallback<CardDto> OnOpen { get; set; }
+    [Parameter] public int? Above { get; set; }
+    [Parameter] public int? Below { get; set; }
+
+    // The browser's date: "overdue" follows the user's time zone.
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+
+    private bool HasDetails => Card.DueDate is not null || Card.Checklist.Count > 0 || Card.AssigneeIds.Count > 0;
+}

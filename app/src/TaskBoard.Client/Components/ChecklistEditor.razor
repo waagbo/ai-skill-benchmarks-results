@@ -1,0 +1,89 @@
+@using TaskBoard.Shared
+
+@{
+  var progress = ChecklistProgress.Of([.. Items.Select(i => i.Done)]);
+}
+
+<section class="checklist" aria-label="Checklist">
+  <div class="checklist-header">
+    <h3>Checklist</h3>
+    @if (Items.Count > 0)
+    {
+      <span class="@(progress.Complete ? "complete" : null)">@progress.Text</span>
+    }
+  </div>
+  @if (Items.Count > 0)
+  {
+    <FluentProgressBar Value="progress.Percent" Min="0" Max="100" Thickness="ProgressThickness.Large" aria-label="Checklist progress" />
+  }
+
+  <ul>
+    @foreach (var item in Items)
+    {
+      <li @key="item" class="@(item.Done ? "done" : null)">
+        <FluentCheckbox @bind-Value="item.Done" aria-label="@item.Text" />
+        @if (_editing == item)
+        {
+          <form class="rename" data-escape @onkeydown="CancelRenameOnEscape" @onsubmit="FinishRename" @onsubmit:preventDefault>
+            <FluentTextInput @bind-Value="_text" aria-label="Item text" MaxLength="Limits.ChecklistItem" Autofocus="true" />
+            <FluentButton Type="ButtonType.Submit">OK</FluentButton>
+          </form>
+        }
+        else
+        {
+          <FluentButton Appearance="ButtonAppearance.Transparent" Class="item-text" Title="@($"Rename: {item.Text}")" OnClick="@(() => StartRename(item))">@item.Text</FluentButton>
+          <FluentButton Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" Class="item-remove" IconOnly="true" IconStart="@(new Icons.Regular.Size16.Dismiss())" aria-label="@($"Remove item: {item.Text}")" OnClick="@(() => Items.Remove(item))" />
+        }
+      </li>
+    }
+  </ul>
+
+  <InlineAdd @ref="_add" OpenText="Add an item" SubmitText="Add" InputLabel="New item" InputTestId="item-text-input" OpenTestId="item-add" ButtonClass="add-link" MaxLength="Limits.ChecklistItem" OnSubmit="AddAsync" />
+</section>
+
+@code {
+    /// <summary>An item as it is being edited; nothing is stored until the card is saved.</summary>
+    public class Item(Guid? id, string text, bool done)
+    {
+        public Guid? Id { get; } = id;
+        public string Text { get; set; } = text;
+        public bool Done { get; set; } = done;
+    }
+
+    private InlineAdd? _add;
+    private Item? _editing;
+    private string? _text;
+
+    [Parameter, EditorRequired] public List<Item> Items { get; set; } = null!;
+
+    /// <summary>Takes over text that was typed but not confirmed, so that Save does not lose it.</summary>
+    public void CommitPending()
+    {
+        if (_editing is not null)
+            FinishRename();
+        if (!string.IsNullOrWhiteSpace(_add?.Pending))
+            Items.Add(new Item(null, _add.Pending.Trim(), false));
+    }
+
+    private void CancelRenameOnEscape(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            _editing = null;
+    }
+
+    private void StartRename(Item item) => (_editing, _text) = (item, item.Text);
+
+    private void FinishRename()
+    {
+        if (!string.IsNullOrWhiteSpace(_text))
+            _editing!.Text = _text.Trim();
+        _editing = null;
+    }
+
+    private Task<bool> AddAsync(string text)
+    {
+        Items.Add(new Item(null, text.Trim(), false));
+        StateHasChanged();
+        return Task.FromResult(true);
+    }
+}

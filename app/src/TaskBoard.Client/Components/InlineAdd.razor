@@ -1,0 +1,62 @@
+@* A button that opens a one-field form, used to add lists and cards. *@
+
+@if (_open)
+{
+  <form class="inline-form" data-escape @onsubmit="SubmitAsync" @onsubmit:preventDefault @onkeydown="OnKeyDown">
+    <FluentTextInput @bind-Value="_value" AriaLabel="@InputLabel" Placeholder="@InputLabel" MaxLength="MaxLength" Autofocus="true" data-testid="@InputTestId" Id="@_inputId" />
+    <div class="buttons">
+      <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="@($"{OpenTestId}-submit")">@SubmitText</FluentButton>
+      <FluentButton OnClick="Close">Cancel</FluentButton>
+    </div>
+  </form>
+}
+else
+{
+  <FluentButton Appearance="ButtonAppearance.Transparent" Class="@ButtonClass" IconStart="@(new Icons.Regular.Size20.Add())" OnClick="Open" data-testid="@OpenTestId">@OpenText</FluentButton>
+}
+
+@code {
+    private readonly string _inputId = $"add-{Guid.NewGuid():N}";
+    private bool _open;
+    private bool _busy;
+    private string? _value;
+
+    [Parameter, EditorRequired] public string OpenText { get; set; } = "";
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = "";
+    [Parameter, EditorRequired] public string InputLabel { get; set; } = "";
+
+    [Parameter, EditorRequired] public string InputTestId { get; set; } = "";
+
+    /// <summary>The test id of the opening button; the submit button's adds "-submit".</summary>
+    [Parameter, EditorRequired] public string OpenTestId { get; set; } = "";
+
+    [Parameter] public int MaxLength { get; set; }
+    [Parameter] public string? ButtonClass { get; set; }
+
+    /// <summary>Returns whether the text was accepted.</summary>
+    [Parameter, EditorRequired] public Func<string, Task<bool>> OnSubmit { get; set; } = null!;
+
+    /// <summary>Text typed into the open form and not submitted yet.</summary>
+    public string? Pending => _open ? _value : null;
+
+    private void Open() => (_open, _value) = (true, null);
+
+    private void Close() => _open = false;
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            Close();
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_busy || string.IsNullOrWhiteSpace(_value))
+            return;
+
+        _busy = true;
+        if (await OnSubmit(_value))
+            Close();
+        _busy = false;
+    }
+}
