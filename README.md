@@ -24,9 +24,9 @@ One run of the test case [csharp-task-board](https://github.com/waagbo/ai-skill-
 | --- | --- | --- |
 | Requirements | 9.8 | 9.5 to 10 |
 | Design | 9.2 | 9 to 9.5 |
-| Alignment | 9.9 | 9.5 to 10 |
-| Security | 8.3 | 7 to 9 |
-| Code quality | 8.6 | 8.5 to 9.5 |
+| Alignment | 9.8 | 9.5 to 10 |
+| Security | 8.5 | 8.5 to 8.5 |
+| Code quality | 8.5 | 8.5 to 8.5 |
 
 ## What is here
 
@@ -34,7 +34,7 @@ One run of the test case [csharp-task-board](https://github.com/waagbo/ai-skill-
 | --- | --- |
 | [`app/`](app) | The code as the agent left it |
 | [`screenshots/`](screenshots) | Pictures from the automatic checks |
-| [`reviews/`](reviews) | Every blind review |
+| [`reviews/`](reviews) | Every blind review. The last 4 do not count at the moment, because not every run has them |
 | [`questions.md`](questions.md) | What the agent asked, and the answers |
 | [`judgement.json`](judgement.json) | The scores with the reasons of every reviewer, combined |
 | [`metrics.json`](metrics.json) | Time by activity, questions, interruptions, tokens and cost |
