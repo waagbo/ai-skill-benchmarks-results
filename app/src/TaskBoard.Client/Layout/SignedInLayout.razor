@@ -1,0 +1,130 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject ApiClient Api
+@inject SessionState Session
+@inject UnsavedInput Unsaved
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<header class="app-bar">
+    <FluentLink Class="brand" Href="/">
+        <FluentIcon Value="@(new Icons.Regular.Size20.LayoutColumnThree())" Color="Color.Custom" CustomColor="white" />
+        Task board
+    </FluentLink>
+    @if (Session.User is { } user)
+    {
+        <div class="app-user">
+            <Avatar Name="@user.Name" Color="@user.Color" />
+            <FluentButton Class="sign-out" Appearance="ButtonAppearance.Transparent" data-testid="logout"
+                          Disabled="_signingOut" OnClick="SignOutAsync">
+                Sign out
+            </FluentButton>
+        </div>
+    }
+</header>
+
+<ErrorMessage Text="@_signOutError" />
+
+@if (Session.User is not null)
+{
+    @Body
+}
+else if (_loadError is not null)
+{
+    <main class="overview">
+        <ErrorMessage Text="@_loadError" />
+        <FluentButton Class="retry" OnClick="LoadUserAsync">Try again</FluentButton>
+    </main>
+}
+else
+{
+    <p class="app-loading" role="status">Loading…</p>
+}
+
+<NavigationLock ConfirmExternalNavigation="Unsaved.Any" OnBeforeInternalNavigation="ConfirmLeavingAsync" />
+
+@code {
+    private const string LeaveQuestion = "What you typed is not saved. Leave anyway?";
+
+    private string? _loadError;
+    private string? _signOutError;
+    private bool _signingOut;
+    private bool _leaving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Ended += OnSessionEnded;
+        Unsaved.Changed += OnUnsavedChanged;
+        if (Session.User is null)
+        {
+            await LoadUserAsync();
+        }
+    }
+
+    private async Task LoadUserAsync()
+    {
+        _loadError = null;
+        var (user, error) = await Api.GetAsync<UserDto>("api/auth/me");
+        Session.User = user;
+
+        // A missing session has led to sign-in already.
+        _loadError = error?.Status == 401 ? null : error?.Message;
+    }
+
+    private void OnSessionEnded()
+    {
+        // Several requests can find the session over. The first one remembers the page the user was on.
+        if (_leaving)
+        {
+            return;
+        }
+
+        // The session is gone, so there is nothing left to keep the user here for.
+        _leaving = true;
+        var page = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        Navigation.NavigateTo(page == "/" ? "login" : $"login?returnUrl={Uri.EscapeDataString(page)}");
+    }
+
+    private void OnUnsavedChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task<bool> MayLeaveAsync() =>
+        _leaving || !Unsaved.Any || await JS.InvokeAsync<bool>("confirm", LeaveQuestion);
+
+    private async Task ConfirmLeavingAsync(LocationChangingContext context)
+    {
+        if (!await MayLeaveAsync())
+        {
+            context.PreventNavigation();
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        if (_signingOut || !await MayLeaveAsync())
+        {
+            return;
+        }
+
+        _signingOut = true;
+        _signOutError = null;
+        var error = await Api.SendAsync(HttpMethod.Post, "api/auth/logout");
+        _signingOut = false;
+        if (error is null)
+        {
+            _leaving = true;
+            Session.User = null;
+            Api.ForgetToken();
+            Navigation.NavigateTo("login");
+        }
+        else if (error.Status != 401)
+        {
+            _signOutError = $"You are still signed in. {error.Message}";
+        }
+    }
+
+    public void Dispose()
+    {
+        Session.Ended -= OnSessionEnded;
+        Unsaved.Changed -= OnUnsavedChanged;
+    }
+}

@@ -1,0 +1,175 @@
+<section aria-label="Labels">
+    <h3>Labels</h3>
+    <div class="chosen-labels">
+        @foreach (var label in Chosen)
+        {
+            <LabelChip @key="label.Id" Label="label" />
+        }
+    </div>
+
+    @if (!ReadOnly)
+    {
+        <FluentButton Class="add-label link-button" Appearance="ButtonAppearance.Transparent" Disabled="Busy"
+                      IconStart="@(new Icons.Regular.Size16.Add())" aria-expanded="@(_open ? "true" : "false")"
+                      OnClick="Toggle">
+            Add a label
+        </FluentButton>
+        @if (_open)
+        {
+            <div class="picker">
+                @foreach (var label in Labels)
+                {
+                    <div class="picker-row" @key="label.Id">
+                        @if (_renaming == label.Id)
+                        {
+                            <form class="rename-label" @onsubmit="RenameAsync" novalidate>
+                                <FluentTextInput @key="_refusedNames" @ref="_nameField" Value="@_newName" ValueChanged="@(name => TypeNameAsync(label, name))"
+                                                 Immediate="true" AriaLabel="Label name" Width="100%" Disabled="Busy" />
+                                <div class="add-actions">
+                                    <FluentButton Type="ButtonType.Submit" Disabled="Busy">Rename</FluentButton>
+                                    <FluentButton Class="cancel" Disabled="Busy" OnClick="StopRenamingAsync">Cancel</FluentButton>
+                                </div>
+                            </form>
+                        }
+                        else
+                        {
+                            <FluentCheckbox Value="Draft.LabelIds.Contains(label.Id)" AriaLabel="@label.Name" Disabled="Busy"
+                                            ValueChanged="@(chosen => ChooseAsync(label.Id, chosen))" />
+                            <LabelChip Label="label" />
+                            <FluentButton Class="rename" Appearance="ButtonAppearance.Transparent" IconOnly="true"
+                                          IconStart="@(new Icons.Regular.Size16.Edit())" Disabled="Busy"
+                                          aria-label="@($"Rename label {label.Name}")" OnClick="@(() => StartRenaming(label))" />
+                        }
+                    </div>
+                }
+                <form class="new-label" @onsubmit="CreateAsync" novalidate>
+                    @* A new field after each try: Fluent UI does not clear one that was typed in, and one that was
+                       just off takes no focus until Fluent UI has caught up. *@
+                    <FluentTextInput @key="_tries" @ref="_newField" Value="@Draft.NewLabel" ValueChanged="TypeAsync" Immediate="true"
+                                     AriaLabel="New label name" Placeholder="New label" Width="100%" Disabled="Busy" />
+                    <FluentSelect TOption="LabelColor" TValue="LabelColor" Items="Colors" @bind-Value="_color"
+                                  OptionValue="@(color => color)" OptionText="@(color => color.ToString())"
+                                  AriaLabel="Label colour" Disabled="Busy" />
+                    <FluentButton Type="ButtonType.Submit" Disabled="Busy">Create label</FluentButton>
+                </form>
+            </div>
+        }
+    }
+</section>
+
+@code {
+    private static readonly LabelColor[] Colors = Enum.GetValues<LabelColor>();
+
+    private bool _open;
+    private Guid? _renaming;
+    private string? _newName;
+    private LabelColor _color = LabelColor.Purple;
+    private int _tries;
+    private int _refusedNames;
+    private bool _focusNew;
+    private bool _focusName;
+    private FluentTextInput? _newField;
+    private FluentTextInput? _nameField;
+
+    [Parameter, EditorRequired] public required CardDraft Draft { get; set; }
+    [Parameter, EditorRequired] public required IReadOnlyList<LabelDto> Labels { get; set; }
+    [Parameter, EditorRequired] public required Func<string, LabelColor, Task<bool>> Create { get; set; }
+    [Parameter, EditorRequired] public required Func<Guid, string, Task<bool>> Rename { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+
+    // A typed name stops a Save, so the picker does not close over it.
+    private void Toggle() => _open = !_open || Draft.NewLabel.Trim().Length > 0 || Draft.Renaming;
+
+    private IEnumerable<LabelDto> Chosen =>
+        Draft.LabelIds.Select(id => Labels.FirstOrDefault(l => l.Id == id)).OfType<LabelDto>();
+
+    private Task ChooseAsync(Guid label, bool chosen)
+    {
+        Draft.LabelIds.Remove(label);
+        if (chosen)
+        {
+            Draft.LabelIds.Add(label);
+        }
+
+        return Changed.InvokeAsync();
+    }
+
+    private Task TypeAsync(string? text)
+    {
+        Draft.NewLabel = text ?? "";
+        return Changed.InvokeAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusName && _nameField is not null)
+        {
+            _focusName = false;
+            await _nameField.Element.FocusAsync();
+        }
+
+        if (_focusNew && _newField is not null)
+        {
+            _focusNew = false;
+            await _newField.Element.FocusAsync();
+        }
+    }
+
+    private Task StartRenaming(LabelDto label)
+    {
+        _focusName = true;
+        _renaming = label.Id;
+        _newName = label.Name;
+        Draft.Renaming = false;
+        return Changed.InvokeAsync();
+    }
+
+    private Task TypeNameAsync(LabelDto label, string? name)
+    {
+        _newName = name;
+        Draft.Renaming = name != label.Name;
+        return Changed.InvokeAsync();
+    }
+
+    private Task StopRenamingAsync()
+    {
+        _renaming = null;
+        Draft.Renaming = false;
+        return Changed.InvokeAsync();
+    }
+
+    private async Task CreateAsync()
+    {
+        var created = await Create(Draft.NewLabel, _color);
+        _tries++;
+        if (created)
+        {
+            Draft.NewLabel = "";
+            await Changed.InvokeAsync();
+        }
+        else
+        {
+            _focusNew = true;
+        }
+    }
+
+    private async Task RenameAsync()
+    {
+        if (_renaming is not { } id)
+        {
+            return;
+        }
+
+        if (await Rename(id, _newName ?? ""))
+        {
+            await StopRenamingAsync();
+        }
+        else
+        {
+            _refusedNames++;
+            _focusName = true;
+        }
+    }
+}

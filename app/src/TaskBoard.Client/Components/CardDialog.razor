@@ -1,0 +1,250 @@
+@implements IDisposable
+@inject ApiClient Api
+@inject UnsavedInput Unsaved
+
+<Modal @ref="_dialog" Label="Card" Style="width: 920px; max-width: calc(100vw - 32px)" OnClose="OnClose">
+        <div class="card-dialog" data-testid="card-dialog">
+            @if (_draft is null)
+            {
+                if (_error is null)
+                {
+                    <p role="status">Loading the card…</p>
+                }
+                else
+                {
+                    <ErrorMessage Text="@_error" />
+                    <div class="dialog-actions">
+                        <FluentButton Class="retry" OnClick="LoadAsync">Try again</FluentButton>
+                        <FluentButton Class="cancel" OnClick="CloseAsync">Close</FluentButton>
+                    </div>
+                }
+            }
+            else
+            {
+                <div class="card-main">
+                    <FluentTextInput @bind-Value="_draft.Title" @bind-Value:after="Refresh" Immediate="true"
+                                     Class="card-title-field" AriaLabel="Title" Width="100%" ReadOnly="ReadOnly"
+                                     Disabled="_busy" data-testid="card-dialog-title" />
+                    <FluentTextArea @bind-Value="_draft.Description" @bind-Value:after="Refresh" Immediate="true"
+                                    Label="Description" Width="100%" Height="140px" Resize="TextAreaResize.Vertical"
+                                    ReadOnly="ReadOnly" Disabled="_busy" data-testid="card-dialog-description" />
+                    <CardChecklist Draft="_draft" Busy="_busy" ReadOnly="ReadOnly" Changed="Refresh" />
+                </div>
+                <div class="card-side">
+                    <FluentSelect TOption="ListDto" TValue="Guid" Items="Lists" @bind-Value="_draft.ListId"
+                                  @bind-Value:after="Refresh" OptionValue="@(list => list!.Id)"
+                                  OptionText="@(list => list!.Name)" Label="List" Width="100%"
+                                  Disabled="@(_busy || ReadOnly)" data-testid="card-dialog-list" />
+                    <FluentDatePicker TValue="DateOnly?" RenderStyle="DatePickerRenderStyle.Native" Label="Due date"
+                                      @bind-Value="_draft.Due" @bind-Value:after="Refresh" Width="100%"
+                                      ReadOnly="ReadOnly" Disabled="_busy" />
+                    <CardLabels Draft="_draft" Labels="Board.Labels" Busy="_busy" ReadOnly="ReadOnly" Changed="Refresh"
+                                Create="CreateLabelAsync" Rename="RenameLabelAsync" />
+                    <CardAssignees Draft="_draft" Members="Board.Members" Busy="_busy" ReadOnly="ReadOnly"
+                                   Changed="Refresh" />
+                </div>
+                <div class="card-footer">
+                    <ErrorMessage Text="@_error">
+                        @if (_conflict)
+                        {
+                            <FluentButton Class="reload-card" OnClick="LoadAsync" Disabled="_busy">
+                                Reload the card and discard my changes
+                            </FluentButton>
+                        }
+                    </ErrorMessage>
+                    <div class="dialog-actions">
+                        @if (ReadOnly)
+                        {
+                            <FluentButton Class="restore" Appearance="ButtonAppearance.Primary" Disabled="_busy"
+                                          OnClick="RestoreAsync">Restore card</FluentButton>
+                            <span class="spacer"></span>
+                            <FluentButton Class="cancel" Disabled="_busy" OnClick="CloseAsync">Close</FluentButton>
+                        }
+                        else
+                        {
+                            <FluentButton Class="remove-card" Appearance="ButtonAppearance.Transparent"
+                                          Disabled="@(_busy || MovePending)" OnClick="RemoveAsync"
+                                          data-testid="card-dialog-remove">
+                                Remove card
+                            </FluentButton>
+                            <span class="spacer"></span>
+                            <FluentButton Class="cancel" Disabled="_busy" OnClick="CloseAsync">Cancel</FluentButton>
+                            <FluentButton Appearance="ButtonAppearance.Primary" Disabled="_busy" Loading="_saving"
+                                          OnClick="SaveAsync" data-testid="card-dialog-save">
+                                Save
+                            </FluentButton>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+</Modal>
+
+@code {
+    private Modal? _dialog;
+    private CardDraft? _draft;
+    private string? _error;
+    private bool _conflict;
+    private bool _archived;
+    private bool _busy;
+    private bool _saving;
+
+    [Parameter, EditorRequired] public required Guid CardId { get; set; }
+    [Parameter, EditorRequired] public required BoardDto Board { get; set; }
+
+    /// <summary>The board's one way to change something: it sends and loads the board again.</summary>
+    [Parameter, EditorRequired] public required Func<Func<Task<ApiError?>>, Task<ApiError?>> Change { get; set; }
+
+    /// <summary>A drag is being saved.</summary>
+    [Parameter] public bool MovePending { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private bool ReadOnly => _archived;
+
+    private string BoardUrl => $"api/boards/{Board.Id}";
+
+    private string Url => $"{BoardUrl}/cards/{CardId}";
+
+    /// <summary>An archived card's list may be gone from the board.</summary>
+    private IReadOnlyList<ListDto> Lists =>
+        _draft is null || Board.Lists.Any(l => l.Id == _draft.ListId)
+            ? Board.Lists
+            : [.. Board.Lists, new ListDto(_draft.ListId, "Removed list", [])];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    // The board is loaded again after each change, and someone may have left it meanwhile.
+    protected override void OnParametersSet() => _draft?.DropLeavers(Board.Members);
+
+    protected override void OnAfterRender(bool firstRender) =>
+        Unsaved.Set(this, _draft is { HasChanges: true } && !_archived);
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        _conflict = false;
+        _draft = null;
+        var (card, error) = await Api.GetAsync<CardDetailDto>(Url);
+        if (card is null)
+        {
+            _error = error?.Message;
+            if (error?.Code == ErrorCodes.BoardNotFound)
+            {
+                // The board's own loading notices this and leaves.
+                await Change(() => Task.FromResult<ApiError?>(null));
+            }
+
+            return;
+        }
+
+        _archived = card.Archived;
+        _draft = new CardDraft(card);
+    }
+
+    private void Refresh() => StateHasChanged();
+
+    /// <summary>Locks the dialog, makes the change and unlocks. True when it was saved.</summary>
+    private async Task<bool> WhileLockedAsync(Func<Task<ApiError?>> send)
+    {
+        if (_busy)
+        {
+            return false;
+        }
+
+        _busy = true;
+        _error = null;
+        _conflict = false;
+        await _dialog!.LockAsync(true);
+        var error = await Change(send);
+        await _dialog.LockAsync(false);
+        _busy = false;
+        _error = error?.Message;
+        _conflict = error?.Code is ErrorCodes.CardChanged or ErrorCodes.CardArchived;
+        StateHasChanged();
+        return error is null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy || _draft is null)
+        {
+            return;
+        }
+
+        _error = _draft.Problem();
+        _conflict = false;
+        if (_error is not null)
+        {
+            return;
+        }
+
+        _saving = true;
+        var request = _draft.ToRequest();
+        if (await WhileLockedAsync(() => Api.SendAsync(HttpMethod.Put, Url, request)))
+        {
+            await CloseAsync();
+        }
+
+        _saving = false;
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (await WhileLockedAsync(() => Api.SendAsync(HttpMethod.Post, $"{Url}/archive")))
+        {
+            await CloseAsync();
+        }
+    }
+
+    private async Task RestoreAsync()
+    {
+        if (await WhileLockedAsync(() => Api.SendAsync(HttpMethod.Post, $"{Url}/restore")))
+        {
+            await CloseAsync();
+        }
+    }
+
+    // A label is stored at once, also when the dialog is cancelled afterwards.
+    private async Task<bool> CreateLabelAsync(string name, LabelColor color)
+    {
+        _error = TextRules.CheckLabelName(name);
+        if (_error is not null)
+        {
+            StateHasChanged();
+            return false;
+        }
+
+        Guid? created = null;
+        var saved = await WhileLockedAsync(async () =>
+        {
+            var (label, error) = await Api.SendForAsync<CreatedDto>(
+                HttpMethod.Post, $"{BoardUrl}/labels", new CreateLabelRequest(name.Trim(), color));
+            created = label?.Id;
+            return error;
+        });
+        if (created is { } id)
+        {
+            _draft?.LabelIds.Add(id);
+        }
+
+        return saved;
+    }
+
+    private Task<bool> RenameLabelAsync(Guid label, string name)
+    {
+        _error = TextRules.CheckLabelName(name);
+        if (_error is not null)
+        {
+            StateHasChanged();
+            return Task.FromResult(false);
+        }
+
+        return WhileLockedAsync(() => Api.SendAsync(
+            HttpMethod.Put, $"{BoardUrl}/labels/{label}", new RenameLabelRequest(name.Trim())));
+    }
+
+    private Task CloseAsync() => _dialog!.CloseAsync();
+
+    public void Dispose() => Unsaved.Set(this, false);
+}

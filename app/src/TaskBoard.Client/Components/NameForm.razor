@@ -1,0 +1,146 @@
+@* The form for one name: a new board, list or card behind a button, or a list's new name. *@
+@implements IDisposable
+@inject UnsavedInput Unsaved
+
+@if (!_open)
+{
+    <FluentButton @ref="_openButton" Class="add-open" Appearance="ButtonAppearance.Transparent"
+                  IconStart="@(new Icons.Regular.Size20.Add())" data-testid="@OpenTestId" OnClick="Open">
+        @OpenText
+    </FluentButton>
+}
+else
+{
+    <form class="name-form @Class" @onsubmit="SubmitAsync" @onkeydown="OnKeyDownAsync" novalidate>
+        @* A new field after each save: Fluent UI does not clear one that was typed in, and one that was just off
+           takes no focus until Fluent UI has caught up. *@
+        <FluentTextInput @key="_saves" @ref="_input" Value="@_text" ValueChanged="OnTyped" Immediate="true" AriaLabel="@Label"
+                         Placeholder="@Label" Width="100%" Disabled="_saving" data-testid="@InputTestId" />
+        <ErrorMessage Text="@_error" />
+        <div class="add-actions">
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_saving"
+                          data-testid="@SubmitTestId">
+                @SubmitText
+            </FluentButton>
+            @if (!StaysOpen)
+            {
+                <FluentButton Class="cancel" Disabled="_saving" OnClick="CloseAsync">Cancel</FluentButton>
+            }
+        </div>
+    </form>
+}
+
+@code {
+    private bool _open;
+    private bool _saving;
+    private bool _focusInput;
+    private bool _focusOpenButton;
+    private int _saves;
+    private string _text = "";
+    private string? _error;
+    private FluentTextInput? _input;
+    private FluentButton? _openButton;
+
+    /// <summary>The text of the button that opens the form. Without it the form is open from the start.</summary>
+    [Parameter] public string? OpenText { get; set; }
+
+    [Parameter, EditorRequired] public required string SubmitText { get; set; }
+    [Parameter, EditorRequired] public required string Label { get; set; }
+    [Parameter] public string Initial { get; set; } = "";
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? OpenTestId { get; set; }
+    [Parameter] public string? InputTestId { get; set; }
+    [Parameter] public string? SubmitTestId { get; set; }
+
+    /// <summary>What is wrong with a name, or null.</summary>
+    [Parameter, EditorRequired] public required Func<string, string?> Check { get; set; }
+
+    /// <summary>Saves the name. Returns why it was not saved, or null.</summary>
+    [Parameter, EditorRequired] public required Func<string, Task<ApiError?>> Save { get; set; }
+
+    /// <summary>For a form that is always there, so it has nothing to close.</summary>
+    [Parameter] public bool StaysOpen { get; set; }
+
+    [Parameter] public EventCallback OnClosed { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (OpenText is null)
+        {
+            _text = Initial;
+            _open = true;
+            _focusInput = !StaysOpen;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusInput && _input is not null)
+        {
+            _focusInput = false;
+            await _input.Element.FocusAsync();
+        }
+        else if (_focusOpenButton && _openButton is not null)
+        {
+            _focusOpenButton = false;
+            await _openButton.Element.FocusAsync();
+        }
+    }
+
+    private void Open()
+    {
+        _open = true;
+        _focusInput = true;
+    }
+
+    private Task CloseAsync()
+    {
+        _open = OpenText is null;
+        _focusOpenButton = true;
+        // A form that stays is ready for the next name.
+        _focusInput = StaysOpen;
+        _error = null;
+        OnTyped(Initial);
+        return OnClosed.InvokeAsync();
+    }
+
+    private void OnTyped(string? text)
+    {
+        _text = text ?? "";
+        Unsaved.Set(this, _text != Initial && _text.Trim().Length > 0);
+    }
+
+    private Task OnKeyDownAsync(KeyboardEventArgs key) =>
+        key.Key == "Escape" && !_saving && !StaysOpen ? CloseAsync() : Task.CompletedTask;
+
+    private async Task SubmitAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _error = Check(_text);
+        if (_error is not null)
+        {
+            return;
+        }
+
+        _saving = true;
+        var error = await Save(_text.Trim());
+        _saving = false;
+        _saves++;
+        if (error is null)
+        {
+            await CloseAsync();
+        }
+        else
+        {
+            _error = error.Message;
+            // The field was off during the save, which takes the focus away from it.
+            _focusInput = true;
+        }
+    }
+
+    public void Dispose() => Unsaved.Set(this, false);
+}

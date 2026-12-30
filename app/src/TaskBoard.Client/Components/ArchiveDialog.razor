@@ -1,0 +1,88 @@
+@inject ApiClient Api
+
+<Modal @ref="_dialog" Label="Archived cards" OnClose="OnClose">
+    <div class="archive-dialog">
+        <h2>Archived cards</h2>
+        <ErrorMessage Text="@_error" />
+        @if (_cards is null)
+        {
+            if (_error is null)
+            {
+                <p role="status">Loading the archive…</p>
+            }
+            else
+            {
+                <FluentButton Class="retry" OnClick="LoadAsync">Try again</FluentButton>
+            }
+        }
+        else if (_cards.Count == 0)
+        {
+            <p>The archive is empty.</p>
+        }
+        else
+        {
+            <ul class="archive-list">
+                @foreach (var card in _cards)
+                {
+                    <li @key="card.Id">
+                        <span class="what">
+                            <FluentButton Class="open-archived link-button" Appearance="ButtonAppearance.Transparent"
+                                          Disabled="_restoring" OnClick="@(() => OnOpen.InvokeAsync(card.Id))">
+                                @card.Title
+                            </FluentButton>
+                            <span class="former-list">was in @card.ListName</span>
+                        </span>
+                        <FluentButton Class="restore" aria-label="@($"Restore {card.Title}")" Disabled="_restoring"
+                                      OnClick="@(() => RestoreAsync(card))">
+                            Restore
+                        </FluentButton>
+                    </li>
+                }
+            </ul>
+        }
+        <div class="dialog-actions">
+            <span class="spacer"></span>
+            <FluentButton Class="cancel" Disabled="_restoring" OnClick="@(() => _dialog!.CloseAsync())">Close</FluentButton>
+        </div>
+    </div>
+</Modal>
+
+@code {
+    private Modal? _dialog;
+    private List<ArchivedCardDto>? _cards;
+    private string? _error;
+    private bool _restoring;
+
+    [Parameter, EditorRequired] public required Guid BoardId { get; set; }
+    [Parameter, EditorRequired] public required Func<Func<Task<ApiError?>>, Task<ApiError?>> Change { get; set; }
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string Url => $"api/boards/{BoardId}";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var (cards, error) = await Api.GetAsync<List<ArchivedCardDto>>($"{Url}/archive");
+        _cards = cards ?? _cards;
+        _error = error?.Message;
+        if (error?.Code == ErrorCodes.BoardNotFound)
+        {
+            // The board's own loading notices this and leaves.
+            await Change(() => Task.FromResult<ApiError?>(null));
+        }
+    }
+
+    private async Task RestoreAsync(ArchivedCardDto card)
+    {
+        _restoring = true;
+        await _dialog!.LockAsync(true);
+        var error = await Change(() => Api.SendAsync(HttpMethod.Post, $"{Url}/cards/{card.Id}/restore"));
+        await LoadAsync();
+        await _dialog.LockAsync(false);
+        _restoring = false;
+        _error = error?.Message ?? _error;
+    }
+}

@@ -1,0 +1,74 @@
+<Modal @ref="_dialog" Label="Members" OnClose="OnClose">
+    <div class="members-dialog">
+        <h2>Members</h2>
+        <ul class="member-list">
+            @foreach (var member in Board.Members)
+            {
+                <li @key="member.Id">
+                    <Avatar Name="@member.Name" Color="@member.Color" />
+                    <span class="who">
+                        <span class="name">@member.Name</span>
+                        <span class="email">@member.Email</span>
+                    </span>
+                    @if (member.IsOwner)
+                    {
+                        <span class="owner">Owner</span>
+                    }
+                    else if (Board.IsOwner)
+                    {
+                        <FluentButton Class="remove-member" aria-label="@($"Remove {member.Name}")"
+                                      Disabled="@(MovePending || _busy)" OnClick="@(() => RemoveAsync(member))">
+                            Remove
+                        </FluentButton>
+                    }
+                </li>
+            }
+        </ul>
+        <ErrorMessage Text="@_error" />
+        @if (Board.IsOwner)
+        {
+            <NameForm Class="add-member" SubmitText="Add member" Label="Email address of a user" StaysOpen="true"
+                      Check="@(email => string.IsNullOrWhiteSpace(email) ? "Type an email address." : null)"
+                      Save="AddAsync" />
+        }
+        <div class="dialog-actions">
+            <span class="spacer"></span>
+            <FluentButton Class="cancel" Disabled="_busy" OnClick="@(() => _dialog!.CloseAsync())">Close</FluentButton>
+        </div>
+    </div>
+</Modal>
+
+@code {
+    private Modal? _dialog;
+    private string? _error;
+    private bool _busy;
+
+    [Parameter, EditorRequired] public required BoardDto Board { get; set; }
+    [Parameter, EditorRequired] public required Func<Func<Task<ApiError?>>, Task<ApiError?>> Change { get; set; }
+    [Parameter, EditorRequired] public required Func<HttpMethod, string, object?, Task<ApiError?>> Send { get; set; }
+    [Parameter] public bool MovePending { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private async Task<ApiError?> AddAsync(string email)
+    {
+        _error = null;
+        _busy = true;
+        StateHasChanged();
+        await _dialog!.LockAsync(true);
+        var error = await Change(() => Send(HttpMethod.Post, "members", new AddMemberRequest(email)));
+        await _dialog.LockAsync(false);
+        _busy = false;
+        StateHasChanged();
+        return error;
+    }
+
+    private async Task RemoveAsync(MemberDto member)
+    {
+        _busy = true;
+        await _dialog!.LockAsync(true);
+        var error = await Change(() => Send(HttpMethod.Delete, $"members/{member.Id}", null));
+        await _dialog.LockAsync(false);
+        _busy = false;
+        _error = error?.Message;
+    }
+}

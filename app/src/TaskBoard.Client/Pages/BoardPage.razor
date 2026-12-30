@@ -1,0 +1,335 @@
+@page "/boards/{BoardId:guid}"
+@implements IDisposable
+@inject ApiClient Api
+@inject Notices Notices
+@inject UnsavedInput Unsaved
+@inject NavigationManager Navigation
+@inject TimeProvider Time
+
+<PageTitle>@(_board?.Name ?? "Board") - Task board</PageTitle>
+
+@if (_board is null)
+{
+    <main class="overview">
+        @if (_loadError is null)
+        {
+            <p role="status">Loading the board…</p>
+        }
+        else
+        {
+            <ErrorMessage Text="@_loadError" />
+            <FluentButton Class="retry" OnClick="LoadAsync">Try again</FluentButton>
+        }
+    </main>
+}
+else
+{
+    <main class="board">
+        <div class="board-header">
+            <h1 data-testid="board-title">@_board.Name</h1>
+            <div class="board-members">
+                @foreach (var member in _board.Members)
+                {
+                    <Avatar @key="member.Id" Name="@member.Name" Color="@member.Color" />
+                }
+            </div>
+            <FluentButton Class="open-members" IconStart="@(new Icons.Regular.Size20.Person())"
+                          OnClick="@(() => _panel = Panel.Members)">
+                Members
+            </FluentButton>
+            <FluentButton Class="open-archive" IconStart="@(new Icons.Regular.Size20.Archive())"
+                          OnClick="@(() => _panel = Panel.Archive)">
+                Archived cards
+            </FluentButton>
+            @if (_board.IsOwner)
+            {
+                <FluentButton Class="delete-board" Appearance="ButtonAppearance.Transparent"
+                              IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="@(() => _panel = Panel.Delete)">
+                    Delete board
+                </FluentButton>
+            }
+            <div class="filters" role="group" aria-label="Filter cards">
+                @foreach (var label in _board.Labels)
+                {
+                    var pressed = _filterLabels.Contains(label.Id);
+                    <FluentToggleButton @key="label.Id" Class="@($"label-filter {label.Color.ToCss()}")"
+                                        Pressed="pressed" aria-pressed="@(pressed ? "true" : "false")"
+                                        IconStart="@(pressed ? new Icons.Regular.Size16.Checkmark() : null)"
+                                        data-label="@label.Name" OnClick="() => ToggleFilter(label.Id)">
+                        @label.Name
+                    </FluentToggleButton>
+                }
+                <FluentTextInput @bind-Value="_filterText" Immediate="true" Placeholder="Filter cards"
+                                 AriaLabel="Filter cards by text" data-testid="filter-text">
+                    <StartTemplate>
+                        <FluentIcon Value="@(new Icons.Regular.Size16.Search())" />
+                    </StartTemplate>
+                </FluentTextInput>
+            </div>
+        </div>
+        <ErrorMessage Text="@_loadError" />
+        <ErrorMessage Text="@_message" />
+        @if (_board.Lists.Count == 0)
+        {
+            <p class="board-empty">This board has no lists yet.</p>
+        }
+        <FluentDragContainer TItem="DragItem" Class="lists" OnDragStart="StartDrag" OnDragOver="DragOver"
+                             OnDragEnd="EndDrag" OnDropEnd="DropAsync">
+            @foreach (var list in _board.Lists)
+            {
+                <ListColumn @key="list.Id" List="list" Cards="Shown(list)" Board="_board" Today="Today"
+                            OnAddCard="AddCardAsync" OnOpen="OpenCard" OnRename="RenameListAsync"
+                            OnMove="MoveListAsync" OnRemove="RemoveListAsync" MovePending="_moving"
+                            Dragged="_dragged" Over="_over" />
+            }
+            <div class="list-new">
+                <NameForm OpenText="Add a list" SubmitText="Add list" Label="List name" OpenTestId="list-add"
+                         InputTestId="list-name-input" SubmitTestId="list-add-submit"
+                         Check="TextRules.CheckListName"
+                         Save="AddListAsync" />
+            </div>
+        </FluentDragContainer>
+    </main>
+
+    if (_openCard is { } card)
+    {
+        <CardDialog @key="card" CardId="card" Board="_board" Change="ChangeAsync" OnClose="CloseCard"
+                    MovePending="_moving" />
+    }
+
+    switch (_panel)
+    {
+        case Panel.Members:
+            <MembersDialog Board="_board" Change="ChangeAsync" Send="SendToBoardAsync" OnClose="ClosePanel"
+                           MovePending="_moving" />
+            break;
+        case Panel.Archive:
+            <ArchiveDialog BoardId="_board.Id" Change="ChangeAsync" OnOpen="OpenArchived" OnClose="ClosePanel" />
+            break;
+        case Panel.Delete:
+            <DeleteBoardDialog Board="_board" Delete="DeleteAsync" OnClose="ClosePanel" />
+            break;
+    }
+}
+
+@code {
+    private enum Panel { None, Members, Archive, Delete }
+
+    private BoardDto? _board;
+    private Panel _panel;
+    private DragItem? _dragged;
+    private DragItem? _over;
+    private bool _moving;
+    private string? _loadError;
+    private string? _message;
+    private int _loads;
+    private bool _gone;
+    private bool _left;
+    private string? _filterText;
+    private Guid? _openCard;
+    private readonly HashSet<Guid> _filterLabels = [];
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    private string Url => $"api/boards/{BoardId}";
+
+    private DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_board?.Id != BoardId)
+        {
+            _board = null;
+            _gone = false;
+            _filterText = null;
+            _filterLabels.Clear();
+            _openCard = null;
+            _panel = Panel.None;
+            await LoadAsync();
+        }
+    }
+
+    private void OpenCard(Guid card) => _openCard = card;
+
+    private void CloseCard() => _openCard = null;
+
+    private void ClosePanel() => _panel = Panel.None;
+
+    private void OpenArchived(Guid card)
+    {
+        _panel = Panel.None;
+        _openCard = card;
+    }
+
+    private Task<ApiError?> SendToBoardAsync(HttpMethod method, string path, object? body) =>
+        Api.SendAsync(method, $"{Url}/{path}", body);
+
+    private async Task<ApiError?> DeleteAsync()
+    {
+        var error = await Api.SendAsync(HttpMethod.Delete, Url);
+        if (error is null)
+        {
+            LeaveGoneBoard($"The board “{_board!.Name}” was deleted.");
+        }
+        else
+        {
+            LeaveIfGone(error);
+        }
+
+        return error;
+    }
+
+    private void StartDrag(FluentDragEventArgs<DragItem> drag) => _dragged = drag.Source.Item;
+
+    private void DragOver(FluentDragEventArgs<DragItem> drag) => _over = drag.Target.Item;
+
+    private void EndDrag(FluentDragEventArgs<DragItem> drag) => (_dragged, _over) = (null, null);
+
+    // A drag is the one change that shows before the server has answered.
+    private async Task DropAsync(FluentDragEventArgs<DragItem> drop)
+    {
+        var (from, to) = (drop.Source.Item, drop.Target.Item);
+        (_dragged, _over) = (null, null);
+        var card = _board?.Lists.SelectMany(l => l.Cards).FirstOrDefault(c => c.Id == from?.Card);
+        if (_moving || card is null || to is null || to.Card == card.Id)
+        {
+            return;
+        }
+
+        var before = _board!;
+        var after = BoardMoves.Move(before, card, to.List, to.Card);
+        _board = after;
+        _moving = true;
+        var error = await ChangeAsync(() => Api.SendAsync(
+            HttpMethod.Post, $"{Url}/cards/{card.Id}/move", new MoveCardRequest(to.List, to.Card, card.Placement)));
+        _moving = false;
+        if (error is not null)
+        {
+            // When the board could not be loaded either, the card goes back to where it was.
+            if (ReferenceEquals(_board, after))
+            {
+                _board = before;
+            }
+
+            _message = error.Message;
+        }
+
+        StateHasChanged();
+    }
+
+    private IReadOnlyList<CardDto> Shown(ListDto list) =>
+        [.. list.Cards.Where(card => CardFilter.Matches(card, _filterText, _filterLabels))];
+
+    private void ToggleFilter(Guid label)
+    {
+        if (!_filterLabels.Remove(label))
+        {
+            _filterLabels.Add(label);
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var load = ++_loads;
+        _loadError = null;
+        var (board, error) = await Api.GetAsync<BoardDto>(Url);
+
+        // Answers can arrive out of order: only the one that was asked for last counts.
+        if (load != _loads)
+        {
+            return;
+        }
+
+        _board = board ?? _board;
+        _loadError = error?.Message;
+        LeaveIfGone(error);
+    }
+
+    /// <summary>Every change goes through here: it is sent, and the board is loaded again, also after a failure.</summary>
+    private async Task<ApiError?> ChangeAsync(Func<Task<ApiError?>> send)
+    {
+        _message = null;
+        var error = await send();
+        LeaveIfGone(error);
+
+        // Without a session there is nothing to load: sign-in is opening.
+        if (!_gone && error?.Status != 401)
+        {
+            await LoadAsync();
+        }
+
+        // Forms call this, so the page does not render again by itself.
+        StateHasChanged();
+        return error;
+    }
+
+    private void LeaveIfGone(ApiError? error)
+    {
+        if (error?.Code == ErrorCodes.BoardNotFound && !_gone)
+        {
+            LeaveGoneBoard(error.Message);
+        }
+    }
+
+    public void Dispose() => _left = true;
+
+    private void LeaveGoneBoard(string notice)
+    {
+        // An answer can arrive after the user has gone elsewhere, where it must not touch anything.
+        if (_left)
+        {
+            return;
+        }
+
+        _gone = true;
+        Notices.Leave(notice);
+        // Whatever is still typed belongs to the board that is gone.
+        Unsaved.Clear();
+        Navigation.NavigateTo("");
+    }
+
+    private async Task<ApiError?> AddCardAsync(ListDto list, string title)
+    {
+        var error = await ChangeAsync(() => Api.SendAsync(
+            HttpMethod.Post, $"{Url}/lists/{list.Id}/cards", new CreateCardRequest(title)));
+        if (error?.Code == ErrorCodes.ListRemoved)
+        {
+            // The list and its form are gone, so the title is kept here to read.
+            _message = $"{error.Message} The card “{title}” was not added.";
+            StateHasChanged();
+        }
+
+        return error;
+    }
+
+    private Task<ApiError?> AddListAsync(string name) =>
+        ChangeAsync(() => Api.SendAsync(HttpMethod.Post, $"{Url}/lists", new ListNameRequest(name)));
+
+    private async Task<ApiError?> RenameListAsync(ListDto list, string name)
+    {
+        var error = await ChangeAsync(() => Api.SendAsync(
+            HttpMethod.Put, $"{Url}/lists/{list.Id}/name", new ListNameRequest(name)));
+        if (error?.Code == ErrorCodes.ListRemoved)
+        {
+            _message = $"{error.Message} The name “{name}” was not saved.";
+            StateHasChanged();
+        }
+
+        return error;
+    }
+
+    private Task MoveListAsync(ListDto list, bool right) => ShowRefusalAsync(() => Api.SendAsync(
+        HttpMethod.Post, $"{Url}/lists/{list.Id}/move", new MoveListRequest(right)));
+
+    private Task RemoveListAsync(ListDto list) => ShowRefusalAsync(
+        () => Api.SendAsync(HttpMethod.Delete, $"{Url}/lists/{list.Id}"));
+
+    /// <summary>For a change without a form of its own: what went wrong shows on the board.</summary>
+    private async Task ShowRefusalAsync(Func<Task<ApiError?>> send)
+    {
+        var error = await ChangeAsync(send);
+        _message = error?.Message;
+        StateHasChanged();
+    }
+}

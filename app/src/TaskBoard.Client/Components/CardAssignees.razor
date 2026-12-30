@@ -1,0 +1,55 @@
+<section aria-label="Assigned to">
+    <h3>Assigned to</h3>
+    <ul class="chosen-members">
+        @foreach (var member in Members.Where(m => Draft.AssigneeIds.Contains(m.Id)))
+        {
+            <li @key="member.Id">
+                <Avatar Name="@member.Name" Color="@member.Color" />
+                <span class="name">@member.Name</span>
+            </li>
+        }
+    </ul>
+
+    @if (!ReadOnly)
+    {
+        <FluentButton Class="assign link-button" Appearance="ButtonAppearance.Transparent" Disabled="Busy"
+                      IconStart="@(new Icons.Regular.Size16.Add())" aria-expanded="@(_open ? "true" : "false")"
+                      OnClick="@(() => _open = !_open)">
+            Assign a member
+        </FluentButton>
+        @if (_open)
+        {
+            <div class="picker">
+                @foreach (var member in Members)
+                {
+                    <div class="picker-row" @key="member.Id">
+                        <FluentCheckbox Value="Draft.AssigneeIds.Contains(member.Id)" AriaLabel="@member.Name"
+                                        Disabled="Busy" ValueChanged="@(chosen => ChooseAsync(member.Id, chosen))" />
+                        <span>@member.Name</span>
+                    </div>
+                }
+            </div>
+        }
+    }
+</section>
+
+@code {
+    private bool _open;
+
+    [Parameter, EditorRequired] public required CardDraft Draft { get; set; }
+    [Parameter, EditorRequired] public required IReadOnlyList<MemberDto> Members { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private Task ChooseAsync(Guid member, bool chosen)
+    {
+        Draft.AssigneeIds.Remove(member);
+        if (chosen)
+        {
+            Draft.AssigneeIds.Add(member);
+        }
+
+        return Changed.InvokeAsync();
+    }
+}
