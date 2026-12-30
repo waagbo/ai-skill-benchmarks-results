@@ -1,0 +1,57 @@
+@* The head of a board: its name, the avatars of its members, the button that shows them, the "⋯" menu and
+   the filter. The menu offers what the viewer's role may do. *@
+
+<div class="board-header">
+    <h1 data-testid="board-title">@Board.Name</h1>
+    <ul class="board-members" aria-label="Members">
+        @foreach (var member in Board.Members)
+        {
+            <li @key="member.UserId"><UserAvatar Name="@member.Name" Size="AvatarSize.Size24" /></li>
+        }
+    </ul>
+    <FluentButton Class="board-members-open" IconStart="new Icons.Regular.Size16.Person()" OnClick="() => OnMembers.InvokeAsync()">
+        Members
+    </FluentButton>
+    <span class="board-actions">
+        <FluentButton @ref="_menuButton" Id="board-menu" Class="board-menu" Appearance="ButtonAppearance.Transparent"
+                      IconStart="new Icons.Regular.Size20.MoreHorizontal()"
+                      title="Board actions" aria-label="Board actions" />
+        <FluentMenu Trigger="board-menu">
+            <FluentMenuList>
+                <FluentMenuItem OnClick="() => OnArchivedCards.InvokeAsync()">Archived cards</FluentMenuItem>
+                @if (Board.Role.MayDeleteBoard())
+                {
+                    <FluentMenuItem OnClick="() => OnDelete.InvokeAsync()">Delete board</FluentMenuItem>
+                }
+            </FluentMenuList>
+        </FluentMenu>
+    </span>
+    <BoardFilterBar @ref="_filterBar" Labels="Board.Labels" Filter="Filter" FilterChanged="FilterChanged" />
+</div>
+
+@code {
+    private BoardFilterBar _filterBar = default!;
+    private FluentButton _menuButton = default!;
+
+    [Parameter, EditorRequired]
+    public BoardDetails Board { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public CardFilter Filter { get; set; } = CardFilter.None;
+
+    [Parameter, EditorRequired]
+    public EventCallback<CardFilter> FilterChanged { get; set; }
+
+    [Parameter, EditorRequired]
+    public EventCallback OnMembers { get; set; }
+
+    [Parameter, EditorRequired]
+    public EventCallback OnArchivedCards { get; set; }
+
+    [Parameter, EditorRequired]
+    public EventCallback OnDelete { get; set; }
+
+    public Task FocusFilterAsync() => _filterBar.FocusTextAsync();
+
+    public async Task FocusMenuAsync() => await _menuButton.FocusAsync();
+}

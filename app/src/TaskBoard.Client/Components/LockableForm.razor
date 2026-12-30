@@ -1,0 +1,97 @@
+@* Every form that saves: from the press on Save until the answer it is locked. It stays open with its
+   input, its ChildContent disables its fields, and a failure shows below them, above the Actions if any. *@
+
+<EditForm Model="this" OnSubmit="SubmitAsync" class="@Class">
+    @ChildContent(_locked)
+    @if (_error is not null)
+    {
+        <p class="error-text" role="alert">@_error</p>
+    }
+    @Actions?.Invoke(_locked)
+</EditForm>
+
+@code {
+    private bool _locked;
+    private string? _error;
+
+    /// <summary>Sends the form's input, usually with <see cref="ApiClient.ChangeAsync"/>.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task<ApiResult>> Save { get; set; } = default!;
+
+    /// <summary>Gets true while the form is locked: disable every field and button with it.</summary>
+    [Parameter, EditorRequired]
+    public RenderFragment<bool> ChildContent { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnSaved { get; set; }
+
+    /// <summary>
+    /// Raised once the form is unlocked again, saved or not. Ask for the focus here: a disabled field cannot
+    /// take it, and <see cref="OnSaved"/> is raised while the form is still locked.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnUnlocked { get; set; }
+
+    /// <summary>Buttons that belong below a failure. They too get true while the form is locked.</summary>
+    [Parameter]
+    public RenderFragment<bool>? Actions { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    public bool IsLocked => _locked;
+
+    /// <summary>
+    /// Sends a change under the form's lock and shows why it failed, as Save does: for the other buttons of a
+    /// form. <paramref name="done"/> runs after a success. A locked form sends nothing.
+    /// </summary>
+    public async Task RunAsync(Func<Task<ApiResult>> change, Func<Task>? done = null)
+    {
+        var ran = await LockAsync(async () =>
+        {
+            var result = await change();
+            if (!result.IsOk)
+            {
+                _error = result.Message;
+            }
+            else if (done is not null)
+            {
+                await done();
+            }
+        });
+
+        if (ran)
+        {
+            await OnUnlocked.InvokeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Runs under the form's lock: for a change that shows its failure itself. A locked form runs nothing,
+    /// and says so with false.
+    /// </summary>
+    public async Task<bool> LockAsync(Func<Task> change)
+    {
+        if (_locked)
+        {
+            return false;
+        }
+
+        _locked = true;
+        _error = null;
+        StateHasChanged();
+        try
+        {
+            await change();
+        }
+        finally
+        {
+            _locked = false;
+            StateHasChanged();
+        }
+
+        return true;
+    }
+
+    private Task SubmitAsync() => RunAsync(Save, () => OnSaved.InvokeAsync());
+}

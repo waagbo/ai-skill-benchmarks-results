@@ -1,0 +1,43 @@
+@page "/"
+@inject ApiClient Api
+
+<PageTitle>Your boards · Task board</PageTitle>
+
+<div class="page">
+    <h1>Your boards</h1>
+    <LoadView Data="_boards" Context="boards">
+        @if (boards.Length == 0)
+        {
+            <p class="empty">You have no boards yet.</p>
+        }
+        <ul class="board-tiles">
+            @foreach (var board in boards)
+            {
+                <li @key="board.Id">
+                    <FluentAnchorButton Href="@($"boards/{board.Id}")" Class="board-tile" data-testid="board-tile">
+                        @board.Name
+                    </FluentAnchorButton>
+                </li>
+            }
+            <li class="new-board">
+                <AddForm OpenText="Create board" OpenTestId="board-create" Label="Board name"
+                         InputTestId="board-name-input" SubmitText="Create" SubmitTestId="board-create-submit"
+                         ButtonClass="add-board" Save="CreateAsync" @bind-Open="_creating" />
+            </li>
+        </ul>
+    </LoadView>
+</div>
+
+@code {
+    private Loadable<BoardSummary[]> _boards = default!;
+    private bool _creating;
+
+    protected override Task OnInitializedAsync()
+    {
+        _boards = new(() => Api.GetAsync<BoardSummary[]>(ApiRoutes.Boards));
+        return _boards.LoadAsync();
+    }
+
+    private Task<ApiResult> CreateAsync(Guid id, string? name) =>
+        Api.ChangeAsync(HttpMethod.Post, ApiRoutes.Boards, new NewBoardRequest(id, name), _boards.LoadAsync);
+}

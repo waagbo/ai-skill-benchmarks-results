@@ -1,0 +1,43 @@
+@* What the board is narrowed by, in its header: a button to press for each label, then the field for text.
+   A pressed one has a check mark and a border, so that colour does not say it. *@
+
+<div class="board-filter">
+    <div class="board-filter-labels" role="group" aria-label="Filter by label">
+        @foreach (var label in Labels)
+        {
+            var on = Filter.LabelIds.Contains(label.Id);
+            <FluentToggleButton @key="label.Id" Class="@($"label-filter {LabelChip.ColorClass(label.Color)}")" Pressed="on"
+                                IconStart="@(on ? new Icons.Regular.Size16.Checkmark() : null)"
+                                OnClick="() => FilterChanged.InvokeAsync(Filter.Toggle(label.Id))">
+                @label.Name
+            </FluentToggleButton>
+        }
+    </div>
+    @* The label is hidden from view (hidden-label). It names the field: an aria-label does not reach the input.
+       ImmediateDelay="0": the board follows each letter. *@
+    <FluentTextInput @ref="_text" Class="board-filter-text hidden-label" Value="@Filter.Text"
+                     ValueChanged="SetTextAsync" Immediate="true" ImmediateDelay="0" Placeholder="Filter cards" Label="Filter cards"
+                     data-testid="filter-text">
+        <StartTemplate>
+            <FluentIcon Value="new Icons.Regular.Size16.Search()" />
+        </StartTemplate>
+    </FluentTextInput>
+</div>
+
+@code {
+    private FluentTextInput _text = default!;
+
+    /// <summary>The labels of the board, in the order they show in.</summary>
+    [Parameter, EditorRequired]
+    public LabelSummary[] Labels { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public CardFilter Filter { get; set; } = CardFilter.None;
+
+    [Parameter, EditorRequired]
+    public EventCallback<CardFilter> FilterChanged { get; set; }
+
+    public async Task FocusTextAsync() => await _text.FocusAsync();
+
+    private Task SetTextAsync(string? text) => FilterChanged.InvokeAsync(Filter with { Text = text ?? "" });
+}

@@ -1,0 +1,142 @@
+@* The labels of the card dialog. Choosing them waits for the card's save. Creating and renaming one is
+   LabelForm's, and takes effect at once. *@
+@inherits CardPart
+
+<section class="card-section" aria-labelledby="card-labels-heading">
+    <h3 id="card-labels-heading">Labels</h3>
+    <ul class="card-chosen-labels" aria-label="Labels on this card">
+        @foreach (var label in Draft.Labels)
+        {
+            <li @key="label.Id"><LabelChip Label="label" /></li>
+        }
+    </ul>
+    @* What is typed in a form stays for when the choices are opened again. *@
+    <CardPicker OpenId="card-labels-open" OpenText="Add a label" OptionsLabel="Labels of the board"
+                FirstOptionId="@(Draft.BoardLabels is [var first, ..] ? OptionId(first.Id) : null)"
+                HasUnsent="Draft.LabelEntry is { IsUnsent: true }" CloseInner="CloseOpenForm">
+        <Options>
+            @foreach (var label in Draft.BoardLabels)
+            {
+                <li @key="label.Id">
+                    @if (Draft.LabelEntry is RenameLabelEntry renaming && renaming.LabelId == label.Id)
+                    {
+                        @Form(renaming)
+                    }
+                    else
+                    {
+                        <FluentCheckbox Id="@OptionId(label.Id)" Value="Draft.HasLabel(label.Id)"
+                                        ValueChanged="on => Draft.SetLabel(label.Id, on)" Disabled="Off"
+                                        aria-label="@label.Name" />
+                        <label for="@OptionId(label.Id)"><LabelChip Label="label" /></label>
+                        <FluentButton Id="@RenameId(label.Id)" Class="card-option-action"
+                                      Appearance="ButtonAppearance.Transparent"
+                                      IconStart="new Icons.Regular.Size16.Edit()" Disabled="Off"
+                                      title="Rename label" aria-label="@($"Rename label {label.Name}")"
+                                      OnClick="() => OpenForm(new RenameLabelEntry(label.Id, label.Name, label.Name))" />
+                    }
+                </li>
+            }
+        </Options>
+        <Below>
+            @if (Draft.LabelEntry is NewLabelEntry made)
+            {
+                @Form(made)
+            }
+            @if (_outOfDate)
+            {
+                <p class="error-text" role="alert">
+                    The label is saved, but the labels could not be read again. Open the card again to see the change.
+                </p>
+            }
+        </Below>
+        <Actions>
+            @if (Draft.LabelEntry is not NewLabelEntry)
+            {
+                <FluentButton Id="@NewId" Disabled="Off" OnClick="() => OpenForm(new NewLabelEntry(string.Empty, default))">
+                    New label
+                </FluentButton>
+            }
+        </Actions>
+    </CardPicker>
+</section>
+
+@code {
+    private const string NewId = "card-label-new";
+
+    // Here, not in the form: it outlasts a form that is closed, or hidden with the choices.
+    private readonly RetryId _newId = new();
+
+    // A change was stored, and the labels listed here are still those from before it.
+    private bool _outOfDate;
+
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    /// <summary>
+    /// Sends a change to the board's labels under the dialog's lock, and reads the choices again. Reread says
+    /// whether that read worked.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public Func<HttpMethod, string, object, Task<(ApiResult Result, bool Reread)>> Change { get; set; } = default!;
+
+    private static string OptionId(Guid labelId) => $"label-option-{labelId:N}";
+
+    private static string RenameId(Guid labelId) => $"label-rename-{labelId:N}";
+
+    private RenderFragment Form(LabelEntry entry) =>
+        @<LabelForm Draft="Draft" Entry="entry" BoardId="BoardId" NewId="_newId" Send="SendAsync"
+                    OnCreated="Created" OnRenamed="Renamed" OnCancel="CloseForm" />;
+
+    private void OpenForm(LabelEntry entry)
+    {
+        FocusNext(LabelForm.NameId);
+        // One form at a time, and one with typed text is not thrown away for another.
+        if (Draft.LabelEntry is not { IsUnsent: true })
+        {
+            Draft.LabelEntry = entry;
+        }
+    }
+
+    private void CloseForm()
+    {
+        FocusNext(Draft.LabelEntry is RenameLabelEntry renaming ? RenameId(renaming.LabelId) : NewId);
+        Draft.LabelEntry = null;
+    }
+
+    private bool CloseOpenForm()
+    {
+        if (Draft.LabelEntry is null)
+        {
+            return false;
+        }
+
+        CloseForm();
+        return true;
+    }
+
+    private async Task<ApiResult> SendAsync(HttpMethod method, string route, object body)
+    {
+        var (result, reread) = await Change(method, route, body);
+        _outOfDate = !reread && (result.IsOk || _outOfDate);
+        return result;
+    }
+
+    private void Created(Guid labelId)
+    {
+        // Made from this card, so chosen for it. It is on the card once that is saved. One that is not listed,
+        // because the read failed, is not chosen: it would have no box to untick.
+        var listed = Draft.BoardLabels.Any(label => label.Id == labelId);
+        FocusNext(listed ? OptionId(labelId) : NewId);
+        Draft.LabelEntry = null;
+        if (listed)
+        {
+            Draft.SetLabel(labelId, true);
+        }
+    }
+
+    private void Renamed(Guid labelId)
+    {
+        FocusNext(RenameId(labelId));
+        Draft.LabelEntry = null;
+    }
+}

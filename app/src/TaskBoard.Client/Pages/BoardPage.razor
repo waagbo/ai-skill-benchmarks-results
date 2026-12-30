@@ -1,0 +1,288 @@
+@page "/boards/{BoardId:guid}"
+@inject ApiClient Api
+@inject IDialogService Dialogs
+@inject IJSRuntime Js
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+@* While a drag waits for the server, the page stays: reloading or closing it asks first, and leaving it for
+   another page waits, so that no board shows without the move and its failure has somewhere to show. *@
+<NavigationLock ConfirmExternalNavigation="_moves.IsWaiting" OnBeforeInternalNavigation="FinishMovesAsync" />
+
+<LoadView Data="_board" Context="loaded">
+    @{
+        // With the drags that the loaded board may not have yet.
+        var all = _moves.Shown(loaded);
+        // What the filter leaves of it: the lists and cards on the screen.
+        var filtered = _filtering.Filter.Apply(all);
+    }
+    <PageTitle>@filtered.Name · Task board</PageTitle>
+    <div class="board">
+        <BoardHeader @ref="_header" Board="all" Filter="_filtering.Filter" FilterChanged="_filtering.Narrow"
+                     OnMembers="OpenMembersAsync" OnArchivedCards="OpenArchivedCardsAsync" OnDelete="DeleteBoardAsync" />
+        <FilterSummary Board="all" Filter="_filtering.Filter" LastCardId="_filtering.LastCardId"
+                       OnClear="ClearFilterAsync" />
+        @if (_problem is not null)
+        {
+            <p class="board-problem error-text" role="alert">@_problem</p>
+        }
+        <div class="board-lists" data-drop-area>
+            @foreach (var (place, (list, removed)) in _forms.Shown(filtered).Index())
+            {
+                <BoardListView @key="list.Id" BoardId="filtered.Id" List="list" Removed="removed" Reload="ReloadAsync"
+                               Drag="_drag.Active"
+                               OnCardAdded="_filtering.Used"
+                               OnOpenCard="card => OpenCardAsync(list.Id, card.Id)"
+                               Adding="_forms.IsOpen(list.Id, ListForm.NewCard)"
+                               AddingChanged="open => _forms.Set(filtered, list, ListForm.NewCard, open)">
+                    <Header>
+                        <ListHeader BoardId="filtered.Id" List="list" Removed="removed" Place="place"
+                                    Reload="ReloadAsync"
+                                    IsFirst="list.Id == filtered.Lists.FirstOrDefault()?.Id"
+                                    IsLast="list.Id == filtered.Lists.LastOrDefault()?.Id"
+                                    Renaming="_forms.IsOpen(list.Id, ListForm.Rename)"
+                                    RenamingChanged="open => _forms.Set(filtered, list, ListForm.Rename, open)"
+                                    HasCards="() => HasCardsAsync(list.Id)"
+                                    OnRemoved="() => _forms.Close(list.Id)"
+                                    OnProblem="problem => _problem = problem" />
+                    </Header>
+                </BoardListView>
+            }
+            <div class="board-add-list">
+                @if (filtered.Lists.Length == 0)
+                {
+                    <p class="empty">This board has no lists yet.</p>
+                }
+                <AddForm OpenText="Add a list" OpenTestId="list-add" Label="List name" InputTestId="list-name-input"
+                         SubmitText="Add list" SubmitTestId="list-add-submit" ButtonClass="add-list"
+                         Save="AddListAsync" @bind-Open="_addingList" />
+            </div>
+        </div>
+    </div>
+</LoadView>
+
+@code {
+    private readonly OpenListForms _forms = new();
+    private readonly FilterState _filtering = new();
+    private readonly PendingMoves _moves;
+    private readonly CardDragging _drag;
+
+    private Guid _loaded;
+    private Loadable<BoardDetails> _board = default!;
+    private string? _problem;
+    private BoardHeader? _header;
+    private bool _addingList;
+    private bool _dialogOpen;
+
+    // Set while the user is on the way to another page: nothing more opens over it.
+    private bool _leaving;
+
+    public BoardPage()
+    {
+        _moves = new(() => _board.Value, ReloadAsync, SendMoveAsync, Redraw);
+        _drag = new(Drop, Redraw);
+    }
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (_board is not null && _loaded == BoardId)
+        {
+            return Task.CompletedTask;
+        }
+
+        _loaded = BoardId;
+        _forms.Clear();
+        _addingList = false;
+        _problem = null;
+        _filtering.Clear();
+        _board = new(() => Api.GetAsync<BoardDetails>(ApiRoutes.Board(_loaded)));
+        return _board.LoadAsync();
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender) =>
+        firstRender ? _drag.WatchAsync(Js) : Task.CompletedTask;
+
+    public ValueTask DisposeAsync()
+    {
+        _leaving = true;
+        return _drag.DisposeAsync();
+    }
+
+    private void Redraw() => InvokeAsync(StateHasChanged);
+
+    // A card dropped where it shows stays where it is, also when hidden cards are between the two places.
+    private void Drop(Guid cardId, Guid listId, Guid? afterCardId)
+    {
+        if (_board.Value is { } board
+            && !_filtering.Filter.KeepsPlace(_moves.Shown(board), cardId, listId, afterCardId))
+        {
+            _moves.Add(cardId, listId, afterCardId);
+        }
+    }
+
+    private Task ClearFilterAsync()
+    {
+        _filtering.Clear();
+        // The button goes with the filter: the focus goes to the field.
+        return _header!.FocusFilterAsync();
+    }
+
+    private async Task<bool> SendMoveAsync(PendingMove move, Func<Task> reload)
+    {
+        var result = await Api.ChangeAsync(
+            HttpMethod.Post, ApiRoutes.CardMove(move.BoardId, move.CardId), move.Request, reload);
+        if (!result.IsOk)
+        {
+            var later = _moves.IsWaiting ? " The moves you made after it were not made either." : "";
+            _problem = $"“{move.Title}” was not moved. {result.Message}{later}";
+        }
+
+        return result.IsOk;
+    }
+
+    // Before something that reads the cards as they are stored: a drag under way to the server must be there
+    // first. False when that should not happen any more, because a move was not made, which the page says
+    // then, or because the user is leaving.
+    private async Task<bool> MovesMadeAsync() => await _moves.AnsweredAsync() && !_leaving;
+
+    private async Task FinishMovesAsync(LocationChangingContext leaving)
+    {
+        _leaving = true;
+        try
+        {
+            if (!await _moves.AnsweredAsync())
+            {
+                leaving.PreventNavigation();
+            }
+        }
+        finally
+        {
+            _leaving = false;
+        }
+    }
+
+    private Task<ApiResult> AddListAsync(Guid id, string? name) =>
+        Api.ChangeAsync(HttpMethod.Post, ApiRoutes.Lists(BoardId), new NewListRequest(id, name), ReloadAsync);
+
+    // One dialog at a time: a second press can come before the first one covers the board.
+    private async Task OpenDialogAsync(Func<Task> show)
+    {
+        if (_dialogOpen || _leaving)
+        {
+            return;
+        }
+
+        _dialogOpen = true;
+        try
+        {
+            await show();
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+    }
+
+    private Task OpenCardAsync(Guid listId, Guid cardId) => OpenDialogAsync(async () =>
+    {
+        if (await MovesMadeAsync())
+        {
+            await CardDialog.ShowAsync(Dialogs, Js, BoardId, listId, cardId, ReloadAsync);
+            // It may have been saved so that the filter hides it now.
+            _filtering.Used(cardId);
+        }
+    });
+
+    // What the dialog changes, a move under way does not touch, so it does not wait for one.
+    private Task OpenMembersAsync() => OpenDialogAsync(() => MembersDialog.ShowAsync(Dialogs, BoardId, ReloadAsync));
+
+    // A restored card goes to the bottom of its list, so a move under way is not in its way either.
+    private Task OpenArchivedCardsAsync() => OpenDialogAsync(async () =>
+    {
+        await ArchivedCardsDialog.ShowAsync(Dialogs, BoardId, ReloadAsync, _filtering.Used);
+        await FocusMenuAsync();
+    });
+
+    // Waits for the moves first: one that found the board gone would keep the user on its page.
+    private Task DeleteBoardAsync() => OpenDialogAsync(async () =>
+    {
+        if (!await MovesMadeAsync() || _board.Value is not { } board)
+        {
+            return;
+        }
+
+        var deleted = false;
+        await ConfirmDialog.ShowAsync(
+            Dialogs, "Delete board?",
+            $"Delete the board “{board.Name}”? It disappears for everyone on it, and no screen brings it back.",
+            "Delete board",
+            async () =>
+            {
+                var result = await Api.ChangeAsync(
+                    HttpMethod.Delete, ApiRoutes.Board(board.Id), body: null, () => Task.CompletedTask);
+                // After a deletion the page is left. Otherwise it loads again, which also tells whether the
+                // board is gone all the same: the answer may have been lost.
+                if (!result.IsOk)
+                {
+                    await ReloadAsync();
+                }
+
+                deleted = result.IsOk || _board.Error == ApiStatus.NotFound;
+                return deleted ? new ApiResult(ApiStatus.Ok) : result;
+            });
+
+        if (deleted)
+        {
+            Navigation.NavigateTo("");
+        }
+        else
+        {
+            await FocusMenuAsync();
+        }
+    });
+
+    // Back to where the dialog was opened from, unless the board has gone from the screen.
+    private Task FocusMenuAsync() => _board.Value is not null && !_leaving && _header is not null
+        ? _header.FocusMenuAsync()
+        : Task.CompletedTask;
+
+    // A notice is about the change before: the next change takes it away.
+    private Task ReloadAsync()
+    {
+        _problem = null;
+        return _board.LoadAsync();
+    }
+
+    // Loads the board again, as what is on the screen may be old, and says what cards the list has now.
+    private async Task<ListCards> HasCardsAsync(Guid listId)
+    {
+        if (!await MovesMadeAsync())
+        {
+            return ListCards.Unknown;
+        }
+
+        await ReloadAsync();
+        if (_board.Error is { } error)
+        {
+            return error == ApiStatus.Failed ? ListCards.None : ListCards.Unknown;
+        }
+
+        var list = _board.Value is { } board ? _moves.Shown(board).Lists.FirstOrDefault(l => l.Id == listId) : null;
+        if (list is null)
+        {
+            _problem = "This list is not on the board any more.";
+            StateHasChanged();
+            return ListCards.Unknown;
+        }
+
+        return list.Cards switch
+        {
+            [] => ListCards.None,
+            var cards when cards.Any(_filtering.Filter.Matches) => ListCards.Shown,
+            _ => ListCards.AllHidden,
+        };
+    }
+}

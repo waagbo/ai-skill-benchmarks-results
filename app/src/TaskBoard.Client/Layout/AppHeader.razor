@@ -1,0 +1,65 @@
+@implements IDisposable
+@inject ApiClient Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<header class="app-header">
+    @* Not an empty Href: the library's link takes that as no link at all. *@
+    <FluentLink Href="./" Class="app-brand">
+        <FluentIcon Value="AppIcons.Board" Color="Color.Custom" CustomColor="currentColor" />
+        <span>Task board</span>
+    </FluentLink>
+
+    @if (Session.User is { } user)
+    {
+        <div class="app-user">
+            <UserAvatar Name="@user.Name" />
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="app-sign-out" Disabled="_signingOut"
+                          OnClick="SignOutAsync" data-testid="logout">Sign out</FluentButton>
+        </div>
+    }
+</header>
+
+@if (_error is not null && Session.User is not null)
+{
+    <p class="header-error error-text" role="alert">@_error</p>
+}
+
+@code {
+    private bool _signingOut;
+    private string? _error;
+
+    protected override void OnInitialized() => Session.Changed += Refresh;
+
+    public void Dispose() => Session.Changed -= Refresh;
+
+    private void Refresh() => InvokeAsync(() =>
+    {
+        // An error belongs to the user who saw it.
+        if (Session.User is null)
+        {
+            _error = null;
+        }
+
+        StateHasChanged();
+    });
+
+    private async Task SignOutAsync()
+    {
+        _signingOut = true;
+        _error = null;
+        var result = await Api.ChangeAsync(HttpMethod.Post, ApiRoutes.SignOut, body: null, Session.RefreshAsync);
+        _signingOut = false;
+
+        if (result.Status is ApiStatus.Ok or ApiStatus.SignedOut)
+        {
+            Session.Clear();
+            // The next user starts at their own boards, not where this one was.
+            Navigation.NavigateTo("");
+        }
+        else
+        {
+            _error = "Could not sign out. " + result.Message;
+        }
+    }
+}

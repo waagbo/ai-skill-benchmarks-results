@@ -1,0 +1,45 @@
+@* What the filter does to the board, said below its header: how many cards it leaves, and the card last added
+   or opened when it is one of the hidden ones, so that it does not look lost. *@
+
+<div class="board-filtered">
+    @* Always on the page: a screen reader reads out what changes in it. *@
+    <p role="status">
+        @if (Filter.IsActive)
+        {
+            var total = Count(Board);
+            var shown = Count(Filter.Apply(Board));
+            <span>
+                @(total > 0 && shown == 0 ? "No card matches the filter." : $"Showing {shown} of {total} {(total == 1 ? "card" : "cards")}.")
+            </span>
+            if (HiddenCard is { } card)
+            {
+                @(" ")<strong>The filter hides “@card.Title”.</strong>
+            }
+        }
+    </p>
+    @if (Filter.IsActive)
+    {
+        <FluentButton Appearance="ButtonAppearance.Transparent" OnClick="OnClear">Clear filter</FluentButton>
+    }
+</div>
+
+@code {
+    /// <summary>The board with all its cards.</summary>
+    [Parameter, EditorRequired]
+    public BoardDetails Board { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public CardFilter Filter { get; set; } = CardFilter.None;
+
+    /// <summary>The card that the user last added or opened, when there is one.</summary>
+    [Parameter]
+    public Guid? LastCardId { get; set; }
+
+    [Parameter, EditorRequired]
+    public EventCallback OnClear { get; set; }
+
+    private CardSummary? HiddenCard =>
+        Board.Lists.SelectMany(list => list.Cards).FirstOrDefault(c => c.Id == LastCardId && !Filter.Matches(c));
+
+    private static int Count(BoardDetails board) => board.Lists.Sum(list => list.Cards.Length);
+}

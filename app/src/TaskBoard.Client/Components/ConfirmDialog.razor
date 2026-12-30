@@ -1,0 +1,61 @@
+@* A question before something is taken away. It stays open, and locked, until the server has answered. Open
+   it with ShowAsync. Before the answer is awaited, Escape, Cancel and leaving the page all mean no. *@
+@inherits SessionDialog
+
+<NavigationLock OnBeforeInternalNavigation="leaving => LeaveWithPageAsync(leaving, _awaiting)" />
+
+<FluentDialogBody>
+    <ChildContent>
+        <LockableForm Save="ConfirmAsync" OnSaved="() => Dialog.CloseAsync()" Context="locked" Class="stack">
+            <p class="dialog-question" tabindex="-1" @ref="_question">@Question</p>
+            <div class="form-actions">
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="locked"
+                              Loading="locked">@ConfirmText</FluentButton>
+                <FluentButton Disabled="locked" OnClick="() => Dialog.CancelAsync()" Autofocus="true">Cancel</FluentButton>
+            </div>
+        </LockableForm>
+    </ChildContent>
+</FluentDialogBody>
+
+@code {
+    private ElementReference _question;
+    private bool _awaiting;
+
+    [Parameter, EditorRequired]
+    public string Question { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string ConfirmText { get; set; } = "";
+
+    /// <summary>Does it, usually with <see cref="ApiClient.ChangeAsync"/>.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task<ApiResult>> Confirm { get; set; } = default!;
+
+    public static Task ShowAsync(
+        IDialogService dialogs, string title, string question, string confirmText, Func<Task<ApiResult>> confirm) =>
+        dialogs.ShowDialogAsync<ConfirmDialog>(options =>
+        {
+            options.Header.Title = title;
+            options.Parameters.Add(nameof(Question), question);
+            options.Parameters.Add(nameof(ConfirmText), confirmText);
+            options.Parameters.Add(nameof(Confirm), confirm);
+        });
+
+    private async Task<ApiResult> ConfirmAsync()
+    {
+        // The buttons are about to be disabled, which would drop the focus out of the dialog, and Escape would
+        // then pass by the block.
+        await _question.FocusAsync();
+        await SetEscapeBlockedAsync(true);
+        _awaiting = true;
+        try
+        {
+            return await Confirm();
+        }
+        finally
+        {
+            _awaiting = false;
+            await SetEscapeBlockedAsync(false);
+        }
+    }
+}

@@ -1,0 +1,43 @@
+@implements IDisposable
+@inject SessionState Session
+
+<AppHeader />
+<main>
+    @if (!Session.IsKnown)
+    {
+        @if (Session.Failed)
+        {
+            <Failure Message="The server could not be reached." OnRetry="Session.RefreshAsync" />
+        }
+        else
+        {
+            <Loading />
+        }
+    }
+    else if (Session.User is null)
+    {
+        <SignInView />
+    }
+    else
+    {
+        <Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(NotFoundPage)">
+            <Found Context="route">
+                <RouteView RouteData="route" />
+                <FocusOnNavigate RouteData="route" Selector="h1" />
+            </Found>
+        </Router>
+    }
+</main>
+<FluentProviders />
+
+@code {
+    protected override Task OnInitializedAsync()
+    {
+        Session.Changed += Refresh;
+        return Session.RefreshAsync();
+    }
+
+    public void Dispose() => Session.Changed -= Refresh;
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+}

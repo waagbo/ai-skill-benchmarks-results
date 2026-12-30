@@ -1,0 +1,94 @@
+@* A list of the board with its cards and its form for a new card. Its head is given to it. *@
+@inject ApiClient Api
+
+<section class="board-list" data-testid="list" data-list-name="@List.Name" data-list-id="@(Removed ? null : List.Id)"
+         aria-labelledby="@ListHeader.HeadingId(List.Id)">
+    @Header
+    @if (Removed)
+    {
+        <p class="board-list-removed" role="status">Someone else removed this list.</p>
+    }
+    else
+    {
+        var spot = Drag?.Spot?.ListId == List.Id ? Drag.Spot : null;
+        <ul class="board-list-cards">
+            @if (spot is { AfterCardId: null })
+            {
+                @Placeholder
+            }
+            @foreach (var card in List.Cards)
+            {
+                <li @key="card.Id" class="@DragClass(card.Id)" draggable="true" data-card-id="@card.Id">
+                    <CardTile Card="card" OnOpen="OnOpenCard" />
+                </li>
+                @if (spot?.AfterCardId == card.Id)
+                {
+                    @Placeholder
+                }
+            }
+        </ul>
+    }
+    @if (!Removed || Adding)
+    {
+        <AddForm OpenText="Add a card" OpenTestId="card-add" Label="Card title" InputTestId="card-title-input"
+                 SubmitText="Add card" SubmitTestId="card-add-submit" ButtonClass="add-card"
+                 Save="AddCardAsync" Open="Adding" OpenChanged="AddingChanged" />
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    [Parameter, EditorRequired]
+    public ListSummary List { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public RenderFragment Header { get; set; } = default!;
+
+    /// <summary>The list is no longer on the board. It shows only for what was typed in its forms.</summary>
+    [Parameter]
+    public bool Removed { get; set; }
+
+    /// <summary>Whether the form for a new card is open.</summary>
+    [Parameter]
+    public bool Adding { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> AddingChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<CardSummary> OnOpenCard { get; set; }
+
+    /// <summary>This user has added a card, of that id.</summary>
+    [Parameter]
+    public EventCallback<Guid> OnCardAdded { get; set; }
+
+    /// <summary>Loads the board again.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task> Reload { get; set; } = default!;
+
+    /// <summary>The drag of a card, when there is one.</summary>
+    [Parameter]
+    public ActiveDrag? Drag { get; set; }
+
+    // The place kept free where the dragged card would land.
+    private RenderFragment Placeholder => @<li @key="nameof(Placeholder)" class="card-placeholder" aria-hidden="true"
+        style="@FormattableString.Invariant($"height: {Drag!.Height}px")"></li>;
+
+    // While there is a place for it elsewhere, the dragged card is lifted off the board.
+    private string? DragClass(Guid cardId) =>
+        cardId != Drag?.CardId ? null : Drag.Spot is null ? "drag-source" : "lifted";
+
+    private async Task<ApiResult> AddCardAsync(Guid id, string? title)
+    {
+        var result = await Api.ChangeAsync(
+            HttpMethod.Post, ApiRoutes.Cards(BoardId, List.Id), new NewCardRequest(id, title), Reload);
+        if (result.IsOk)
+        {
+            await OnCardAdded.InvokeAsync(id);
+        }
+
+        return result;
+    }
+}

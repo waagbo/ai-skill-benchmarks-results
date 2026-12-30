@@ -1,0 +1,84 @@
+@* The entry of a new checklist item. Text left in its field is saved with the card, so none is lost with
+   Save. *@
+@inherits CardPart
+
+@if (Draft.NewItemText is not { } typed)
+{
+    <FluentButton Id="@OpenId" Class="card-add-part" Appearance="ButtonAppearance.Transparent"
+                  IconStart="new Icons.Regular.Size16.Add()" Disabled="Off" OnClick="Open">
+        Add an item
+    </FluentButton>
+}
+else
+{
+    <div class="card-new-item" data-enter="@AddId" data-own-escape="@(typed.Trim().Length == 0 ? "" : null)"
+         @onkeydown="KeyDown">
+        @* A new field after each item: a Fluent field that was typed in keeps its text when it is given
+           another one. *@
+        <FluentTextInput @key="_added" Id="@FieldId" Value="@typed" ValueChanged="Type" Immediate="true" ImmediateDelay="0"
+                         Disabled="Off" Placeholder="New item" Class="hidden-label" Label="New item" />
+        @if (_problem is not null)
+        {
+            <p class="error-text" role="alert">@_problem</p>
+        }
+        <div class="form-actions">
+            <FluentButton Id="@AddId" Disabled="Off" OnClick="Add">Add</FluentButton>
+            <FluentButton Disabled="Off" OnClick="Close">Cancel</FluentButton>
+        </div>
+    </div>
+}
+
+@code {
+    internal const string OpenId = "card-item-open";
+    internal const string FieldId = "card-item-new";
+
+    /// <summary>What the checklist says about an item without text.</summary>
+    internal const string Blank = "Enter a checklist item.";
+
+    private const string AddId = "card-item-add";
+
+    private int _added;
+    private string? _problem;
+
+    private void Open()
+    {
+        _problem = null;
+        FocusNext(FieldId);
+        Draft.NewItemText = "";
+    }
+
+    private void Type(string? text)
+    {
+        _problem = null;
+        Draft.NewItemText = text ?? "";
+    }
+
+    private void Add()
+    {
+        FocusNext(FieldId);
+        // Only that there is something: how long it may be is the server's to say, when the card is saved.
+        if (TextRule.Check(Draft.NewItemText, int.MaxValue) == TextProblem.Blank)
+        {
+            _problem = Blank;
+            return;
+        }
+
+        _added++;
+        Draft.AddNewItem();
+    }
+
+    private void Close()
+    {
+        _problem = null;
+        FocusNext(OpenId);
+        Draft.NewItemText = null;
+    }
+
+    private void KeyDown(KeyboardEventArgs key)
+    {
+        if (key.Key == "Escape" && string.IsNullOrWhiteSpace(Draft.NewItemText))
+        {
+            Close();
+        }
+    }
+}

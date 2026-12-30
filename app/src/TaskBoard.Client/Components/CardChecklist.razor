@@ -1,0 +1,122 @@
+@* The checklist of the card dialog. An item's text is a button that turns it into a field. CardNewItem adds
+   one. *@
+@inherits CardPart
+
+@{
+    var progress = ChecklistProgress.Of([.. Draft.Items.Select(item => item.Done)]);
+}
+<section class="card-section" aria-labelledby="card-checklist-heading">
+    <div class="card-checklist-head">
+        <h3 id="card-checklist-heading">Checklist</h3>
+        @if (progress is not null)
+        {
+            <span class="@(progress.IsFinished ? "finished" : null)">@progress</span>
+        }
+    </div>
+    @if (progress is not null)
+    {
+        <FluentProgressBar Value="progress.Done" Max="progress.Total" Thickness="ProgressThickness.Large"
+                           aria-label="Checklist progress"
+                           aria-valuetext="@progress.ToString()" />
+    }
+    <ul class="card-items" aria-label="Checklist items">
+        @foreach (var item in Draft.Items)
+        {
+            <li @key="item.Id" class="card-item @(item.Done ? "done" : null)">
+                <FluentCheckbox Value="item.Done" ValueChanged="done => Draft.SetDone(item.Id, done)"
+                                Disabled="Off" aria-label="@($"Done: {item.Text}")" />
+                @if (_renaming == item.Id || string.IsNullOrWhiteSpace(item.Text))
+                {
+                    <div class="card-item-edit" data-enter="@DoneId(item.Id)"
+                         data-own-escape="@(string.IsNullOrWhiteSpace(item.Text) ? null : "")"
+                         @onkeydown="key => RenameKeyDown(key, item.Id)">
+                        <FluentTextInput Id="@InputId(item.Id)" Value="@item.Text"
+                                         ValueChanged="text => Type(item.Id, text)" Immediate="true"
+                                         ImmediateDelay="0" Disabled="Off" Class="hidden-label" Label="Item text" />
+                        <FluentButton Id="@DoneId(item.Id)" Appearance="ButtonAppearance.Transparent"
+                                      IconStart="new Icons.Regular.Size16.Checkmark()" Disabled="Off"
+                                      title="Done renaming" aria-label="Done renaming"
+                                      OnClick="() => EndRename(item.Id)" />
+                        @if (_blank == item.Id)
+                        {
+                            <p class="error-text" role="alert">@CardNewItem.Blank</p>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <FluentButton Id="@TextId(item.Id)" Class="card-item-text"
+                                  Appearance="ButtonAppearance.Transparent" Disabled="Off" title="Rename"
+                                  OnClick="() => Rename(item.Id)">@item.Text</FluentButton>
+                }
+                <FluentButton Class="card-item-remove" Appearance="ButtonAppearance.Transparent"
+                              IconStart="new Icons.Regular.Size16.Dismiss()" Disabled="Off" title="Remove item"
+                              aria-label="@($"Remove item {item.Text}")" OnClick="() => Remove(item.Id)" />
+            </li>
+        }
+    </ul>
+    <CardNewItem Draft="Draft" />
+</section>
+
+@code {
+    private Guid? _renaming;
+
+    // The emptied item whose renaming was to end.
+    private Guid? _blank;
+
+    private static string TextId(Guid itemId) => $"item-text-{itemId:N}";
+
+    private static string InputId(Guid itemId) => $"item-input-{itemId:N}";
+
+    private static string DoneId(Guid itemId) => $"item-done-{itemId:N}";
+
+    private void Rename(Guid itemId)
+    {
+        _renaming = itemId;
+        FocusNext(InputId(itemId));
+    }
+
+    private void Type(Guid itemId, string? text)
+    {
+        // The field stays while it is typed in, also in one that was left empty.
+        _renaming = itemId;
+        if (_blank == itemId)
+        {
+            _blank = null;
+        }
+
+        Draft.SetText(itemId, text ?? "");
+    }
+
+    private void EndRename(Guid itemId)
+    {
+        if (string.IsNullOrWhiteSpace(Draft.Items.FirstOrDefault(item => item.Id == itemId)?.Text))
+        {
+            _blank = itemId;
+            FocusNext(InputId(itemId));
+            return;
+        }
+
+        _renaming = null;
+        FocusNext(TextId(itemId));
+    }
+
+    private void RenameKeyDown(KeyboardEventArgs key, Guid itemId)
+    {
+        if (key.Key == "Escape")
+        {
+            EndRename(itemId);
+        }
+    }
+
+    private void Remove(Guid itemId)
+    {
+        // The focus goes to the item that takes its place, or else the one before it.
+        var rest = Draft.Items.Where(item => item.Id != itemId).ToList();
+        var index = Math.Min(Draft.Items.TakeWhile(item => item.Id != itemId).Count(), rest.Count - 1);
+        FocusNext(index < 0
+            ? [CardNewItem.OpenId, CardNewItem.FieldId]
+            : [TextId(rest[index].Id), InputId(rest[index].Id)]);
+        Draft.RemoveItem(itemId);
+    }
+}

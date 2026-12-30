@@ -1,0 +1,178 @@
+@* The members of a board. Every member sees them. Who may manage them also adds and removes them here, which the
+   server enforces. Open it with ShowAsync. A typed address is not lost to a stray key: while there is one,
+   Escape does nothing, and Close discards it. Escape does nothing either while an add is awaited. *@
+@inherits SessionDialog
+@inject ApiClient Api
+@inject IDialogService Dialogs
+
+<NavigationLock ConfirmExternalNavigation="HasTyped"
+                OnBeforeInternalNavigation="leaving => LeaveWithPageAsync(leaving, _asking || _form is { IsLocked: true })" />
+
+<FluentDialogBody>
+    <ChildContent>
+        <div class="members">
+            <LoadView Data="_members" Context="board">
+                <ul class="members-list" aria-label="Members of the board" tabindex="-1" @ref="_list">
+                    @foreach (var member in board.Members)
+                    {
+                        <li @key="member.UserId">
+                            <span aria-hidden="true"><UserAvatar Name="@member.Name" /></span>
+                            <span class="members-person">
+                                <span>@member.Name</span>
+                                @if (member.Email is not null)
+                                {
+                                    <span class="members-email">@member.Email</span>
+                                }
+                            </span>
+                            @if (member.Role == BoardRole.Owner)
+                            {
+                                <span class="members-role">Owner</span>
+                            }
+                            @if (board.Role.MayManageMembers() && member.Role.MayBeRemoved())
+                            {
+                                <FluentButton OnClick="() => RemoveAsync(member)"
+                                              aria-label="@($"Remove {member.Name}, {member.Email}")">
+                                    Remove
+                                </FluentButton>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (board.Role.MayManageMembers())
+                {
+                    <LockableForm @ref="_form" Save="AddAsync" OnSaved="() => _typed = null"
+                                  OnUnlocked="() => _focusAddress = true"
+                                  Class="stack">
+                        <ChildContent Context="locked">
+                            @* Not of the type email: the browser would then refuse what it takes for no address
+                                   itself, and the server's answer would not show. *@
+                            <FluentTextInput @ref="_address" @bind-Value="_typed" Label="Email address of a user to add"
+                                             InputMode="TextInputMode.Email" AutoComplete="off" Spellcheck="false"
+                                             Immediate="true" ImmediateDelay="0" Disabled="locked" />
+                        </ChildContent>
+                        <Actions Context="locked">
+                            <div class="form-actions">
+                                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary"
+                                              Disabled="locked" Loading="locked">
+                                    Add member
+                                </FluentButton>
+                                <FluentButton Disabled="locked" OnClick="CloseAsync">Close</FluentButton>
+                            </div>
+                        </Actions>
+                    </LockableForm>
+                }
+            </LoadView>
+            @* The form has its own, which is locked with it. *@
+            @if (_members.Value?.Role.MayManageMembers() != true)
+            {
+                <div class="form-actions">
+                    <FluentButton OnClick="CloseAsync">Close</FluentButton>
+                </div>
+            }
+        </div>
+    </ChildContent>
+</FluentDialogBody>
+
+@code {
+    private Loadable<BoardMembers> _members = default!;
+    private LockableForm? _form;
+    private FluentTextInput? _address;
+    private ElementReference _list;
+    private string? _typed;
+    private bool _focusAddress;
+    private bool _escapeBlocked;
+    private bool _asking;
+
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    /// <summary>Loads the board behind the dialog again.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task> Reload { get; set; } = default!;
+
+    private bool HasTyped => !string.IsNullOrEmpty(_typed);
+
+    public static Task ShowAsync(IDialogService dialogs, Guid boardId, Func<Task> reload) =>
+        dialogs.ShowDialogAsync<MembersDialog>(options =>
+        {
+            options.Header.Title = "Members";
+            options.Width = "480px";
+            options.Parameters.Add(nameof(BoardId), boardId);
+            options.Parameters.Add(nameof(Reload), reload);
+        });
+
+    protected override async Task OnInitializedAsync()
+    {
+        _members = new(() => Api.GetAsync<BoardMembers>(ApiRoutes.Members(BoardId)));
+        // The Close button below LoadView depends on what is loaded, and a retry tells only LoadView.
+        _members.Changed += () => InvokeAsync(StateHasChanged);
+        await _members.LoadAsync();
+
+        // Access is lost: the board behind must not go on showing.
+        if (_members.Error == ApiStatus.NotFound)
+        {
+            await Reload();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusAddress && _address is not null)
+        {
+            _focusAddress = false;
+            await _address.FocusAsync();
+        }
+
+        await GuardEscapeAsync();
+    }
+
+    private async Task GuardEscapeAsync()
+    {
+        var blocked = HasTyped || _form is { IsLocked: true };
+        if (_escapeBlocked != blocked)
+        {
+            _escapeBlocked = blocked;
+            await SetEscapeBlockedAsync(blocked);
+        }
+    }
+
+    private Task ReloadAsync() => Task.WhenAll(Reload(), _members.LoadAsync());
+
+    private async Task<ApiResult> AddAsync()
+    {
+        // The form is about to be disabled, which would drop the focus out of the dialog, and Escape would
+        // then pass by the block.
+        await _list.FocusAsync();
+        await GuardEscapeAsync();
+        return await Api.ChangeAsync(
+            HttpMethod.Post, ApiRoutes.Members(BoardId), new AddMemberRequest(_typed), ReloadAsync);
+    }
+
+    // Asks first: it shuts someone out of what they may be working on.
+    private async Task RemoveAsync(MemberSummary member)
+    {
+        var removed = false;
+        _asking = true;
+        await ConfirmDialog.ShowAsync(
+            Dialogs, "Remove member?",
+            $"Remove {member.Name} from this board? Their assignments stay hidden until they are added again.",
+            "Remove",
+            async () =>
+            {
+                var result = await Api.ChangeAsync(
+                    HttpMethod.Delete, ApiRoutes.Member(BoardId, member.UserId), body: null, ReloadAsync);
+                removed = result.IsOk;
+                return result;
+            });
+        _asking = false;
+
+        // The button went with its row: the focus goes to the field.
+        if (removed)
+        {
+            _focusAddress = true;
+            StateHasChanged();
+        }
+    }
+
+    private Task CloseAsync() => Dialog.CancelAsync();
+}

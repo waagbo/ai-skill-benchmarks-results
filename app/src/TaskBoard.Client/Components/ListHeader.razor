@@ -1,0 +1,160 @@
+@* The head of a list: its name, its number of cards on the screen, its "⋯" menu, and the form for a new name. *@
+@inject ApiClient Api
+@inject IDialogService Dialogs
+
+<div class="board-list-header">
+    <h2 id="@HeadingId(List.Id)" tabindex="-1">@List.Name</h2>
+    @if (!Removed)
+    {
+        <span class="board-list-count">@List.Cards.Length<span class="visually-hidden">@(List.Cards.Length == 1 ? " card" : " cards")</span></span>
+        @* The library's menu stops working when its element is moved in the page, and a list that changes
+           place may be moved. So the menu is made anew for each place. *@
+        <span class="board-list-actions" @key="Place">
+            <FluentButton @ref="_menuButton" Id="@MenuButtonId" Class="board-list-menu"
+                          Appearance="ButtonAppearance.Transparent" Disabled="_moving"
+                          IconStart="new Icons.Regular.Size20.MoreHorizontal()"
+                          title="List actions" aria-label="@($"Actions for {List.Name}")" />
+            <FluentMenu Trigger="@MenuButtonId">
+                <FluentMenuList>
+                    <FluentMenuItem OnClick="() => RenamingChanged.InvokeAsync(true)">Rename</FluentMenuItem>
+                    <FluentMenuItem Disabled="IsFirst" OnClick="() => MoveAsync(-1)">Move left</FluentMenuItem>
+                    <FluentMenuItem Disabled="IsLast" OnClick="() => MoveAsync(1)">Move right</FluentMenuItem>
+                    <FluentMenuItem OnClick="RemoveAsync">Remove list</FluentMenuItem>
+                </FluentMenuList>
+            </FluentMenu>
+        </span>
+    }
+</div>
+@if (Renaming)
+{
+    <InlineNameForm Label="New name" Initial="@List.Name" SubmitText="Rename" Save="(_, name) => RenameAsync(name)"
+                    OnClose="CloseRenameAsync" />
+}
+
+@code {
+    private FluentButton? _menuButton;
+    private bool _moving;
+    private bool _checking;
+    private bool _focusMenu;
+
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    [Parameter, EditorRequired]
+    public ListSummary List { get; set; } = default!;
+
+    /// <summary>The list is no longer on the board: it has no count and no menu.</summary>
+    [Parameter]
+    public bool Removed { get; set; }
+
+    /// <summary>Where the list is on the screen, from the left.</summary>
+    [Parameter]
+    public int Place { get; set; }
+
+    [Parameter]
+    public bool IsFirst { get; set; }
+
+    [Parameter]
+    public bool IsLast { get; set; }
+
+    /// <summary>Whether the form for a new name is open.</summary>
+    [Parameter]
+    public bool Renaming { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> RenamingChanged { get; set; }
+
+    /// <summary>Loads the board again.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task> Reload { get; set; } = default!;
+
+    /// <summary>Loads the board again and says what cards the list has now.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task<ListCards>> HasCards { get; set; } = default!;
+
+    /// <summary>This user has removed the list.</summary>
+    [Parameter]
+    public EventCallback OnRemoved { get; set; }
+
+    /// <summary>Why an action of the menu did not work, or null to take that back.</summary>
+    [Parameter]
+    public EventCallback<string?> OnProblem { get; set; }
+
+    private string MenuButtonId => $"list-menu-{List.Id:N}";
+
+    /// <summary>The id of the name, which labels the list.</summary>
+    public static string HeadingId(Guid listId) => $"list-{listId:N}";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusMenu && !_moving && !Removed && _menuButton is not null)
+        {
+            _focusMenu = false;
+            await _menuButton.FocusAsync();
+        }
+    }
+
+    private Task CloseRenameAsync()
+    {
+        _focusMenu = true;
+        return RenamingChanged.InvokeAsync(false);
+    }
+
+    private Task<ApiResult> RenameAsync(string? name) =>
+        Api.ChangeAsync(HttpMethod.Put, ApiRoutes.List(BoardId, List.Id), new NameRequest(name), Reload);
+
+    private async Task MoveAsync(int offset)
+    {
+        if (_moving)
+        {
+            return;
+        }
+
+        _moving = true;
+        await OnProblem.InvokeAsync(null);
+        var result = await Api.ChangeAsync(
+            HttpMethod.Post, ApiRoutes.ListMove(BoardId, List.Id), new MoveListRequest(offset), Reload);
+        _moving = false;
+        _focusMenu = true;
+        if (!result.IsOk)
+        {
+            await OnProblem.InvokeAsync($"“{List.Name}” was not moved. {result.Message}");
+        }
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (_checking)
+        {
+            return;
+        }
+
+        _checking = true;
+        await OnProblem.InvokeAsync(null);
+        var cards = await HasCards();
+        _checking = false;
+
+        if (cards is ListCards.Shown or ListCards.AllHidden)
+        {
+            var hidden = cards == ListCards.AllHidden ? " that the filter hides" : "";
+            await OnProblem.InvokeAsync($"“{List.Name}” still has cards{hidden}. Move or remove them first.");
+        }
+        else if (cards == ListCards.None)
+        {
+            await ConfirmDialog.ShowAsync(
+                Dialogs, "Remove list", $"Remove the list “{List.Name}”?", "Remove list", RemoveConfirmedAsync);
+        }
+    }
+
+    private async Task<ApiResult> RemoveConfirmedAsync()
+    {
+        var result = await Api.ChangeAsync(
+            HttpMethod.Delete, ApiRoutes.List(BoardId, List.Id), body: null, Reload);
+        if (result.IsOk)
+        {
+            await OnRemoved.InvokeAsync();
+        }
+
+        return result;
+    }
+}

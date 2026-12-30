@@ -1,0 +1,115 @@
+@* The form for a new label of the board, or for a new name of one. Sending it takes effect at once, apart
+   from the card's save, because a label belongs to the board. CardLabelsField places it and says what follows. *@
+@using System.Diagnostics
+@inherits CardPart
+
+<div class="card-label-form" data-enter="@SendId">
+    <FluentTextInput Id="@NameId" Label="Label name" Value="@Entry.Name"
+                     ValueChanged="name => Draft.LabelEntry = Entry with { Name = name ?? string.Empty }"
+                     Immediate="true" ImmediateDelay="0" Disabled="Off" />
+    @if (Entry is NewLabelEntry made)
+    {
+        <FluentSelect TOption="LabelColor" TValue="LabelColor" Label="Colour" Items="Enum.GetValues<LabelColor>()"
+                      OptionValue="@(color => color)" OptionText="@(color => color.ToString())"
+                      Value="made.Color"
+                      ValueChanged="color => Draft.LabelEntry = made with { Color = color }" Disabled="Off" />
+        @* How the label will look. *@
+        <LabelChip Label="new LabelSummary(Guid.Empty, Preview(made), made.Color)" />
+    }
+    @if (Entry.Problem is not null)
+    {
+        <p class="error-text" role="alert">@Entry.Problem</p>
+    }
+    <div class="form-actions">
+        <FluentButton Id="@SendId" Appearance="ButtonAppearance.Primary" Disabled="Off" Loading="_sending"
+                      OnClick="SendAsync">
+            @(Entry is NewLabelEntry ? "Create label" : "Rename")
+        </FluentButton>
+        <FluentButton Disabled="Off" OnClick="OnCancel">Cancel</FluentButton>
+    </div>
+</div>
+
+@code {
+    internal const string NameId = "card-label-name";
+    private const string SendId = "card-label-send";
+
+    private bool _sending;
+
+    [Parameter, EditorRequired]
+    public LabelEntry Entry { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    /// <summary>The id of a new label, the same when the same one is sent again.</summary>
+    [Parameter, EditorRequired]
+    public RetryId NewId { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public Func<HttpMethod, string, object, Task<ApiResult>> Send { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public EventCallback<Guid> OnCreated { get; set; }
+
+    [Parameter, EditorRequired]
+    public EventCallback<Guid> OnRenamed { get; set; }
+
+    [Parameter, EditorRequired]
+    public EventCallback OnCancel { get; set; }
+
+    private static string Preview(NewLabelEntry entry) =>
+        string.IsNullOrWhiteSpace(entry.Name) ? entry.Color.ToString() : entry.Name.Trim();
+
+    private Task SendAsync() => _sending
+        ? Task.CompletedTask
+        : Entry switch
+        {
+            NewLabelEntry made => CreateAsync(made),
+            RenameLabelEntry renaming => RenameAsync(renaming),
+            _ => throw new UnreachableException(),
+        };
+
+    private async Task CreateAsync(NewLabelEntry made)
+    {
+        var id = NewId.For($"{made.Color} {made.Name}");
+        var request = new NewLabelRequest(id, made.Name, made.Color);
+        if (await TrySendAsync(HttpMethod.Post, ApiRoutes.Labels(BoardId), request))
+        {
+            NewId.Spend();
+            await OnCreated.InvokeAsync(id);
+        }
+    }
+
+    private async Task RenameAsync(RenameLabelEntry renaming)
+    {
+        var route = ApiRoutes.Label(BoardId, renaming.LabelId);
+        if (await TrySendAsync(HttpMethod.Put, route, new NameRequest(renaming.Name)))
+        {
+            await OnRenamed.InvokeAsync(renaming.LabelId);
+        }
+    }
+
+    // Says in the form why it failed.
+    private async Task<bool> TrySendAsync(HttpMethod method, string route, object body)
+    {
+        _sending = true;
+        SetProblem(null);
+        var result = await Send(method, route, body);
+        _sending = false;
+        if (!result.IsOk)
+        {
+            FocusNext(NameId);
+            SetProblem(result.Message);
+        }
+
+        return result.IsOk;
+    }
+
+    private void SetProblem(string? problem)
+    {
+        if (Draft.LabelEntry is { } open)
+        {
+            Draft.LabelEntry = open with { Problem = problem };
+        }
+    }
+}

@@ -1,0 +1,337 @@
+@* The card dialog of reference/card.png. It reads the card fresh, holds what is typed in a CardDraft and sends
+   it whole with Save. It does not close on a click outside it, and Escape or leaving the page with unsaved
+   input asks first (DiscardQuestion). Open it with ShowAsync.
+
+   A further part of a card is a component of its own, in the main column for text or the side column for
+   choices. It inherits CardPart: it takes the draft, edits it, and disables its controls with Off. It reports
+   nothing back, so every edit goes through a member of CardDraft that raises Edited: the dialog must know at
+   once that there is unsaved input. A text field takes ImmediateDelay="0": with the library's delay, Escape
+   right after typing would not count it as unsaved.
+
+   The dialog is one form, so Enter in a text field saves the card. A field of a part that has its own button
+   stands in an element with data-enter naming that button. An element with data-own-escape handles Escape
+   itself instead of the dialog. card-dialog.js reads both. *@
+@inherits SessionDialog
+@implements IAsyncDisposable
+@inject ApiClient Api
+@inject IJSRuntime Js
+
+<NavigationLock ConfirmExternalNavigation="IsUnsaved" OnBeforeInternalNavigation="LeaveAsync" />
+
+<FluentDialogBody>
+    <ChildContent>
+        <div class="card-dialog" data-testid="card-dialog" @ref="_root">
+            @if (_state is Editing(var draft, var outdated))
+            {
+                <LockableForm @ref="_form" Save="() => SaveAsync(draft)" OnSaved="CloseAsync" Context="locked">
+                    <ChildContent>
+                        <CascadingValue Name="@CardPart.InputsOff" Value="@(locked || _discard is { IsOpen: true })">
+                            <div class="card-dialog-columns" @key="draft">
+                                <div class="card-dialog-main">
+                                    <CardTextFields Draft="draft" />
+                                    <CardChecklist Draft="draft" />
+                                </div>
+                                <div class="card-dialog-side">
+                                    <CardListField Draft="draft" />
+                                    <CardDueDateField Draft="draft" />
+                                    <CardLabelsField Draft="draft" BoardId="BoardId"
+                                                     Change="(method, route, body) => ChangeLabelAsync(draft, method, route, body)" />
+                                    <CardAssigneesField Draft="draft" />
+                                </div>
+                            </div>
+                        </CascadingValue>
+                    </ChildContent>
+                    <Actions Context="locked">
+                        <DiscardQuestion @ref="_discard" OnToggle="StateHasChanged">
+                            @if (outdated)
+                            {
+                                <div>
+                                    <FluentButton Disabled="locked" OnClick="() => _form!.RunAsync(ReloadCardAsync)">
+                                        Discard my changes and reload
+                                    </FluentButton>
+                                </div>
+                            }
+                            <div class="card-dialog-actions">
+                                <FluentButton Appearance="ButtonAppearance.Transparent" Class="card-dialog-remove"
+                                              Disabled="locked"
+                                              OnClick="() => _form!.RunAsync(() => RemoveAsync(draft), CloseAsync)"
+                                              data-testid="card-dialog-remove">
+                                    Remove card
+                                </FluentButton>
+                                <FluentButton Disabled="locked" OnClick="CloseAsync">Cancel</FluentButton>
+                                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary"
+                                              Disabled="locked" Loading="locked" data-testid="card-dialog-save">
+                                    Save
+                                </FluentButton>
+                            </div>
+                        </DiscardQuestion>
+                    </Actions>
+                </LockableForm>
+            }
+            else
+            {
+                <div class="state">
+                    @if (_state is Failed { Status: ApiStatus.NotFound })
+                    {
+                        <p role="alert">@Gone</p>
+                    }
+                    else if (_state is Failed)
+                    {
+                        <Failure Message="This card could not be loaded." OnRetry="LoadAsync" />
+                    }
+                    else
+                    {
+                        <Loading />
+                    }
+                    <FluentButton OnClick="CloseAsync">Close</FluentButton>
+                </div>
+            }
+        </div>
+    </ChildContent>
+</FluentDialogBody>
+
+@code {
+    private const string Gone = "This card is not there any more, or you no longer have access to it.";
+
+    private State _state = new Opening();
+
+    private ElementReference _root;
+
+    // Parts of the Editing state: what they say counts only while it lasts.
+    private LockableForm? _form;
+    private DiscardQuestion? _discard;
+
+    private IJSObjectReference? _watch;
+    private DotNetObjectReference<CardDialog>? _self;
+    private bool _closed;
+
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    [Parameter, EditorRequired]
+    public Guid CardId { get; set; }
+
+    /// <summary>Loads the board behind the dialog again.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task> Reload { get; set; } = default!;
+
+    private bool IsUnsaved => _state is Editing { Draft.IsUnsaved: true };
+
+    private bool IsLocked => _state is Editing && _form is { IsLocked: true };
+
+    private string Route => ApiRoutes.Card(BoardId, CardId);
+
+    /// <summary>Shows the dialog of a card, and returns when it has closed.</summary>
+    /// <param name="listId">The list the card was opened in: the focus goes there when the card is gone.</param>
+    public static async Task ShowAsync(
+        IDialogService dialogs, IJSRuntime js, Guid boardId, Guid listId, Guid cardId, Func<Task> reload)
+    {
+        await dialogs.ShowDialogAsync<CardDialog>(options =>
+        {
+            options.Width = "780px";
+            options.AdditionalAttributes = new Dictionary<string, object> { ["aria-label"] = "Card" };
+            options.Parameters.Add(nameof(BoardId), boardId);
+            options.Parameters.Add(nameof(CardId), cardId);
+            options.Parameters.Add(nameof(Reload), reload);
+        });
+
+        // A card that moved to another list is another element, which the library's return of the focus
+        // does not know.
+        try
+        {
+            await js.InvokeVoidAsync(
+                "cardDialog.focusFirst", CardTile.ElementId(cardId), ListHeader.HeadingId(listId));
+        }
+        catch (JSException)
+        {
+            // Without the script, when it did not arrive with the app, the focus stays where the library put it.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        // Blazor calls only this one of the two, so it does the base's part too.
+        Dispose();
+        if (_watch is not null)
+        {
+            await _watch.InvokeVoidAsync("stop");
+            await _watch.DisposeAsync();
+        }
+
+        _self?.Dispose();
+    }
+
+    /// <summary>Escape, or a phone's back gesture: the script leaves it to the dialog whether it closes.</summary>
+    [JSInvokable]
+    public async Task CloseRequestedAsync()
+    {
+        if (IsLocked)
+        {
+            return;
+        }
+
+        if (_discard is { IsOpen: true })
+        {
+            await _discard.AnswerAsync(discard: false);
+        }
+        else if (!IsUnsaved || await _discard!.AskAsync())
+        {
+            await CloseAsync();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private void Show(State state)
+    {
+        _state = state;
+        StateHasChanged();
+    }
+
+    private void Edit(CardDetails card)
+    {
+        var draft = new CardDraft(card);
+        draft.Edited += StateHasChanged;
+        Show(new Editing(draft, Outdated: false));
+    }
+
+    private async Task LoadAsync()
+    {
+        Show(new Opening());
+
+        // Before the card shows: nothing can be typed that Escape would take away without asking.
+        try
+        {
+            _self ??= DotNetObjectReference.Create(this);
+            _watch ??= await Js.InvokeAsync<IJSObjectReference>("cardDialog.watch", _root, _self);
+        }
+        catch (JSException)
+        {
+            Show(new Failed(ApiStatus.Failed));
+            return;
+        }
+
+        var result = await Api.GetAsync<CardDetails>(Route);
+        if (result.IsOk)
+        {
+            Edit(result.Value!);
+        }
+        else
+        {
+            Show(new Failed(result.Status));
+        }
+
+        if (result.Status == ApiStatus.NotFound)
+        {
+            await Reload();
+        }
+    }
+
+    private async Task<ApiResult> SaveAsync(CardDraft draft)
+    {
+        // The dialog closes after a save, and a label's form is not part of it.
+        if (draft.LabelEntry is { IsUnsent: true })
+        {
+            return new(
+                ApiStatus.Refused,
+                "Nothing was saved yet. A label name is typed under Labels: send it or cancel it first.");
+        }
+
+        var request = new SaveCardRequest(
+            draft.Version, draft.Content, [.. draft.Members.Select(member => member.UserId)]);
+        var result = await Api.ChangeAsync(HttpMethod.Put, Route, request, Reload);
+        Show(new Editing(draft, Outdated: result.Status is ApiStatus.Conflict or ApiStatus.NotFound));
+
+        // The refusal may be about a choice that is gone, such as a removed list.
+        if (result.Status == ApiStatus.Refused && await Api.GetAsync<CardDetails>(Route) is { IsOk: true } now)
+        {
+            draft.Offer(now.Value!);
+        }
+
+        return result.Status == ApiStatus.NotFound
+            ? result with { Message = "Nothing was saved. " + Gone }
+            : result;
+    }
+
+    // A label belongs to the board: it is made or renamed at once, and then the choices are read again. That
+    // read can fail by itself, which Reread tells.
+    private async Task<(ApiResult Result, bool Reread)> ChangeLabelAsync(
+        CardDraft draft, HttpMethod method, string route, object body)
+    {
+        var result = new ApiResult(ApiStatus.Failed);
+        var reread = false;
+        await _form!.LockAsync(async () => result = await Api.ChangeAsync(method, route, body, async () =>
+        {
+            await Reload();
+            if (await Api.GetAsync<CardDetails>(Route) is { IsOk: true } now)
+            {
+                draft.Offer(now.Value!);
+                reread = true;
+            }
+        }));
+        return (result, reread);
+    }
+
+    private async Task<ApiResult> RemoveAsync(CardDraft draft)
+    {
+        var result = await Api.ChangeAsync(HttpMethod.Delete, Route, body: null, Reload);
+        Show(new Editing(draft, Outdated: result.Status == ApiStatus.NotFound));
+        return result.Status == ApiStatus.NotFound
+            ? result with { Message = "The card was not removed. " + Gone }
+            : result;
+    }
+
+    // The typed text goes only when there is something to put in its place, or nothing to keep it for.
+    private async Task<ApiResult> ReloadCardAsync()
+    {
+        var result = await Api.GetAsync<CardDetails>(Route);
+        await Reload();
+        if (result.IsOk)
+        {
+            Edit(result.Value!);
+        }
+        else if (result.Status == ApiStatus.NotFound)
+        {
+            Show(new Failed(ApiStatus.NotFound));
+        }
+
+        return result;
+    }
+
+    // Back, forward or a link. The dialog belongs to the page that is left, so it closes with it.
+    private async Task LeaveAsync(LocationChangingContext leaving)
+    {
+        if (IsLocked || IsUnsaved && !await _discard!.AskAsync())
+        {
+            leaving.PreventNavigation();
+            return;
+        }
+
+        await CloseAsync();
+    }
+
+    private async Task CloseAsync()
+    {
+        if (!_closed)
+        {
+            _closed = true;
+            await Dialog.CancelAsync();
+        }
+    }
+
+    // What the dialog shows, one of three.
+    private abstract record State;
+
+    private sealed record Opening : State;
+
+    private sealed record Failed(ApiStatus Status) : State;
+
+    /// <param name="Outdated">A save found that the card here is no longer the stored one.</param>
+    private sealed record Editing(CardDraft Draft, bool Outdated) : State;
+}

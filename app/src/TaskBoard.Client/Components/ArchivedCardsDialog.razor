@@ -1,0 +1,142 @@
+@* The removed cards of a board. Any member restores one here, which the server enforces. Open it with
+   ShowAsync. From the press on Restore until the answer the dialog stays and takes no input. *@
+@inherits SessionDialog
+@inject ApiClient Api
+
+<NavigationLock OnBeforeInternalNavigation="leaving => LeaveWithPageAsync(leaving, _restoring)" />
+
+<FluentDialogBody>
+    <ChildContent>
+        <div class="archive">
+            @if (_problem is not null)
+            {
+                <p class="error-text" role="alert">@_problem</p>
+            }
+            <LoadView Data="_cards" Context="cards">
+                <div class="archive-cards" tabindex="-1" @ref="_content">
+                    @if (cards.Length == 0)
+                    {
+                        <p class="empty">No archived cards.</p>
+                    }
+                    else
+                    {
+                        @if (cards.Any(card => card.ReturnsTo is null))
+                        {
+                            <p>This board has no lists. Add a list first, then restore.</p>
+                        }
+                        <ul class="archive-list" aria-label="Archived cards">
+                            @foreach (var card in cards)
+                            {
+                                <li @key="card.Id">
+                                    <span class="archive-card">
+                                        <span>@card.Title</span>
+                                        @if (card.ReturnsTo is not null)
+                                        {
+                                            <span class="archive-card-list">Restores to “@card.ReturnsTo”</span>
+                                        }
+                                    </span>
+                                    <FluentButton Disabled="@(_restoring || card.ReturnsTo is null)"
+                                                  OnClick="() => RestoreAsync(card)"
+                                                  aria-label="@($"Restore {card.Title}")">
+                                        Restore
+                                    </FluentButton>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            </LoadView>
+            <div class="form-actions">
+                <FluentButton @ref="_close" Id="archive-close" Disabled="_restoring" OnClick="CloseAsync">
+                    Close
+                </FluentButton>
+            </div>
+        </div>
+    </ChildContent>
+</FluentDialogBody>
+
+@code {
+    private Loadable<ArchivedCard[]> _cards = default!;
+    private FluentButton _close = default!;
+    private ElementReference _content;
+    private bool _restoring;
+    private bool _focusClose;
+    private string? _problem;
+
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    /// <summary>Loads the board behind the dialog again.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task> Reload { get; set; } = default!;
+
+    /// <summary>This user has restored the card of that id.</summary>
+    [Parameter, EditorRequired]
+    public Action<Guid> Restored { get; set; } = default!;
+
+    public static Task ShowAsync(IDialogService dialogs, Guid boardId, Func<Task> reload, Action<Guid> restored) =>
+        dialogs.ShowDialogAsync<ArchivedCardsDialog>(options =>
+        {
+            options.Header.Title = "Archived cards";
+            options.Width = "480px";
+            options.Parameters.Add(nameof(BoardId), boardId);
+            options.Parameters.Add(nameof(Reload), reload);
+            options.Parameters.Add(nameof(Restored), restored);
+        });
+
+    protected override async Task OnInitializedAsync()
+    {
+        _cards = new(() => Api.GetAsync<ArchivedCard[]>(ApiRoutes.ArchivedCards(BoardId)));
+        await _cards.LoadAsync();
+
+        // Access is lost: the board behind must not go on showing.
+        if (_cards.Error == ApiStatus.NotFound)
+        {
+            await Reload();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The pressed button went with its row, and a disabled one cannot take the focus back.
+        if (_focusClose && !_restoring)
+        {
+            _focusClose = false;
+            await _close.FocusAsync();
+        }
+    }
+
+    private Task ReloadAsync() => Task.WhenAll(Reload(), _cards.LoadAsync());
+
+    private async Task RestoreAsync(ArchivedCard card)
+    {
+        if (_restoring)
+        {
+            return;
+        }
+
+        _restoring = true;
+        _problem = null;
+        // The buttons are about to be disabled, which would drop the focus out of the dialog, and Escape would
+        // then pass by the block.
+        await _content.FocusAsync();
+        await SetEscapeBlockedAsync(true);
+        var result = await Api.ChangeAsync(
+            HttpMethod.Post, ApiRoutes.CardRestore(BoardId, card.Id), body: null, ReloadAsync);
+        await SetEscapeBlockedAsync(false);
+        _restoring = false;
+        _focusClose = true;
+
+        // The loaded list tells whether the card is back, also when the answer was lost.
+        if (result.IsOk || _cards.Value?.Any(c => c.Id == card.Id) == false)
+        {
+            Restored(card.Id);
+        }
+        else
+        {
+            _problem = $"“{card.Title}” was not restored. {result.Message}";
+        }
+    }
+
+    private Task CloseAsync() => Dialog.CancelAsync();
+}

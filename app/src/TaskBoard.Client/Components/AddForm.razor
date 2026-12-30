@@ -1,0 +1,67 @@
+@* A button that opens a form for a new board, list or card. Whoever uses it holds whether it is open. *@
+
+@if (Open)
+{
+    <InlineNameForm Label="@Label" InputTestId="@InputTestId" SubmitText="@SubmitText" SubmitTestId="@SubmitTestId"
+                    Save="Save" OnClose="CloseAsync" />
+}
+else
+{
+    <FluentButton @ref="_opener" Id="@_openerId" Class="@ButtonClass" Appearance="ButtonAppearance.Transparent"
+                  IconStart="new Icons.Regular.Size16.Add()" OnClick="() => OpenChanged.InvokeAsync(true)"
+                  data-testid="@OpenTestId">@OpenText</FluentButton>
+}
+
+@code {
+    // The library can put the focus only on an element with an id.
+    private readonly string _openerId = $"add-{Guid.NewGuid():N}";
+    private FluentButton _opener = default!;
+    private bool _takeFocus;
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OpenChanged { get; set; }
+
+    [Parameter, EditorRequired]
+    public string OpenText { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string OpenTestId { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string InputTestId { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string SubmitText { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string SubmitTestId { get; set; } = "";
+
+    [Parameter]
+    public string? ButtonClass { get; set; }
+
+    /// <summary>Sends the new item, under the id it is given.</summary>
+    [Parameter, EditorRequired]
+    public Func<Guid, string?, Task<ApiResult>> Save { get; set; } = default!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Back to the button when the form closes, so that the keyboard stays where it was.
+        if (_takeFocus && !Open)
+        {
+            _takeFocus = false;
+            await _opener.FocusAsync();
+        }
+    }
+
+    private Task CloseAsync()
+    {
+        _takeFocus = true;
+        return OpenChanged.InvokeAsync(false);
+    }
+}

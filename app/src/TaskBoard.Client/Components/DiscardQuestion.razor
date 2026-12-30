@@ -1,0 +1,86 @@
+@* Asks whether to discard what was typed in the card dialog. While it asks, the question stands in place of
+   its ChildContent, the buttons of the dialog. *@
+@implements IAsyncDisposable
+@inject IJSRuntime Js
+
+@if (IsOpen)
+{
+    <div class="card-dialog-actions" role="alertdialog" aria-labelledby="card-dialog-question">
+        <p id="card-dialog-question">Discard your unsaved changes?</p>
+        <FluentButton @ref="_keep" Id="card-dialog-keep" OnClick="() => AnswerAsync(discard: false)">
+            Keep editing
+        </FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="() => AnswerAsync(discard: true)">
+            Discard changes
+        </FluentButton>
+    </div>
+}
+else
+{
+    @ChildContent
+}
+
+@code {
+    private FluentButton? _keep;
+    private TaskCompletionSource<bool>? _answer;
+    private IJSObjectReference? _focused;
+    private bool _focusKeep;
+    private bool _focusBack;
+
+    [Parameter, EditorRequired]
+    public RenderFragment ChildContent { get; set; } = default!;
+
+    /// <summary>Raised when the question opens and when it is answered, as <see cref="IsOpen"/> changed.</summary>
+    [Parameter, EditorRequired]
+    public EventCallback OnToggle { get; set; }
+
+    public bool IsOpen => _answer is not null;
+
+    /// <summary>Whether to discard what was typed. Asked once, however many are waiting for the answer.</summary>
+    public async Task<bool> AskAsync()
+    {
+        if (_answer is not { } answer)
+        {
+            answer = _answer = new TaskCompletionSource<bool>();
+            // Before the question shows, which takes the focus.
+            _focused = await Js.InvokeAsync<IJSObjectReference>("cardDialog.rememberFocus");
+            _focusKeep = true;
+            await OnToggle.InvokeAsync();
+        }
+
+        return await answer.Task;
+    }
+
+    /// <summary>Answers the open question. Keeping puts the focus back where it was.</summary>
+    public Task AnswerAsync(bool discard)
+    {
+        var answer = _answer;
+        _answer = null;
+        _focusBack = !discard;
+        answer?.SetResult(discard);
+        return OnToggle.InvokeAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusKeep && _keep is not null)
+        {
+            _focusKeep = false;
+            await _keep.FocusAsync();
+        }
+
+        if (_focusBack && _focused is not null)
+        {
+            _focusBack = false;
+            await _focused.InvokeVoidAsync("restore");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_focused is not null)
+        {
+            await _focused.DisposeAsync();
+        }
+    }
+}

@@ -1,0 +1,58 @@
+@* The loading, failed, not found and loaded states of a screen's data. *@
+@typeparam T
+@implements IDisposable
+
+@if (Data.Value is { } value)
+{
+    @if (Data.Error is not null)
+    {
+        <Failure Message="This page could not be brought up to date." OnRetry="Data.LoadAsync" />
+    }
+    @ChildContent(value)
+}
+else if (Data.Error == ApiStatus.NotFound)
+{
+    <NotFound />
+}
+else if (Data.Error is not null)
+{
+    <Failure Message="This page could not be loaded." OnRetry="Data.LoadAsync" />
+}
+else
+{
+    <Loading />
+}
+
+@code {
+    private Loadable<T>? _watched;
+
+    [Parameter, EditorRequired]
+    public Loadable<T> Data { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public RenderFragment<T> ChildContent { get; set; } = default!;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_watched, Data))
+        {
+            return;
+        }
+
+        Unwatch();
+        _watched = Data;
+        _watched.Changed += Refresh;
+    }
+
+    public void Dispose() => Unwatch();
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private void Unwatch()
+    {
+        if (_watched is not null)
+        {
+            _watched.Changed -= Refresh;
+        }
+    }
+}

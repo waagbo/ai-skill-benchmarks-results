@@ -1,0 +1,69 @@
+@* A form for one name or title: of a new board, list or card, and the new name of a list. *@
+
+<div class="name-form" @onkeydown="KeyDownAsync">
+    <LockableForm Save="SaveAsync" OnSaved="SavedAsync" OnUnlocked="() => _takeFocus = true"
+                  Context="locked" Class="stack">
+        <FluentTextInput @ref="_input" @bind-Value="_value" Label="@Label" Immediate="true" ImmediateDelay="0" Disabled="locked"
+                         data-testid="@InputTestId" />
+        <div class="form-actions">
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="locked"
+                          Loading="locked" data-testid="@SubmitTestId">@SubmitText</FluentButton>
+            <FluentButton Disabled="locked" OnClick="() => OnClose.InvokeAsync()">Cancel</FluentButton>
+        </div>
+    </LockableForm>
+</div>
+
+@code {
+    private readonly RetryId _newId = new();
+    private FluentTextInput _input = default!;
+    private string? _value;
+    private bool _takeFocus = true;
+
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string SubmitText { get; set; } = "";
+
+    /// <summary>What the field holds when the form opens.</summary>
+    [Parameter]
+    public string? Initial { get; set; }
+
+    [Parameter]
+    public string? InputTestId { get; set; }
+
+    [Parameter]
+    public string? SubmitTestId { get; set; }
+
+    /// <summary>Sends what was typed. The id is for what is new: the same for the same text.</summary>
+    [Parameter, EditorRequired]
+    public Func<Guid, string?, Task<ApiResult>> Save { get; set; } = default!;
+
+    /// <summary>The form is done with: saved or cancelled.</summary>
+    [Parameter, EditorRequired]
+    public EventCallback OnClose { get; set; }
+
+    protected override void OnInitialized() => _value = Initial;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_takeFocus)
+        {
+            _takeFocus = false;
+            await _input.FocusAsync();
+        }
+    }
+
+    private Task<ApiResult> SaveAsync() => Save(_newId.For(_value), _value);
+
+    private Task SavedAsync()
+    {
+        _newId.Spend();
+        return OnClose.InvokeAsync();
+    }
+
+    // Escape closes only a form that nothing was typed in: typed text goes with Cancel, not with a stray key.
+    // ImmediateDelay="0": with the library's delay, text typed just before Escape would not count yet.
+    private Task KeyDownAsync(KeyboardEventArgs key) =>
+        key.Key == "Escape" && (_value ?? "") == (Initial ?? "") ? OnClose.InvokeAsync() : Task.CompletedTask;
+}

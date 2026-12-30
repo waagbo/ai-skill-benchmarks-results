@@ -1,0 +1,64 @@
+@* A card as it shows on the board. *@
+@using System.Globalization
+
+<FluentButton Id="@ElementId(Card.Id)" Class="card-tile" OnClick="() => OnOpen.InvokeAsync(Card)" data-testid="card" data-card-title="@Card.Title">
+    <span class="card-content">
+        @if (Card.Labels.Length > 0)
+        {
+            <span class="card-labels">
+                @foreach (var label in Card.Labels)
+                {
+                    <LabelChip @key="label.Id" Label="label" />
+                }
+            </span>
+        }
+        <span class="card-title">@Card.Title</span>
+        @if (Card.DueDate is not null || Card.Checklist is not null || Card.Assignees.Length > 0)
+        {
+            <span class="card-details">
+                @if (Card.DueDate is { } due)
+                {
+                    var overdue = DueDate.IsOverdue(due, DateOnly.FromDateTime(DateTime.Now));
+                    <span class="card-due @(overdue ? "overdue" : null)">
+                        <FluentIcon Value="new Icons.Regular.Size16.CalendarEmpty()" Color="Color.Custom" CustomColor="currentColor" />
+                        <span class="visually-hidden">Due </span>
+                        <time datetime="@due.ToString("O")">@due.ToString("d MMM", CultureInfo.InvariantCulture)</time>
+                        @if (overdue)
+                        {
+                            <span>overdue</span>
+                        }
+                    </span>
+                }
+                @if (Card.Checklist is { } checklist)
+                {
+                    <span class="card-checklist @(checklist.IsFinished ? "finished" : null)">
+                        <FluentIcon Value="new Icons.Regular.Size16.CheckboxChecked()" Color="Color.Custom" CustomColor="currentColor" />
+                        <span class="visually-hidden">Checklist </span>
+                        <span>@checklist</span>
+                    </span>
+                }
+                @if (Card.Assignees.Length > 0)
+                {
+                    <span class="card-assignees">
+                        <span class="visually-hidden">Assigned to </span>
+                        @foreach (var assignee in Card.Assignees)
+                        {
+                            <UserAvatar @key="assignee.UserId" Name="@assignee.Name" Size="AvatarSize.Size20" />
+                        }
+                    </span>
+                }
+            </span>
+        }
+    </span>
+</FluentButton>
+
+@code {
+    [Parameter, EditorRequired]
+    public CardSummary Card { get; set; } = default!;
+
+    /// <summary>The card was pressed, by pointer or keyboard.</summary>
+    [Parameter]
+    public EventCallback<CardSummary> OnOpen { get; set; }
+
+    public static string ElementId(Guid cardId) => $"card-{cardId:N}";
+}

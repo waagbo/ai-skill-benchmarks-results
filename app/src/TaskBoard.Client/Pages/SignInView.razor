@@ -1,0 +1,38 @@
+@* Not a page of its own: it stands in for every page while nobody is signed in, so the address stays. *@
+@inject ApiClient Api
+@inject SessionState Session
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<div class="sign-in">
+    <h1>Sign in</h1>
+    <LockableForm Save="SignInAsync" Context="locked" Class="stack">
+        <FluentTextInput @bind-Value="_email" Label="Email" TextInputType="TextInputType.Email" AutoComplete="username"
+                         Immediate="true" Disabled="locked" Autofocus="true" data-testid="login-email" />
+        <FluentTextInput @bind-Value="_password" Label="Password" TextInputType="TextInputType.Password"
+                         AutoComplete="current-password" Immediate="true" Disabled="locked" data-testid="login-password" />
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="locked" Loading="locked"
+                      data-testid="login-submit">Sign in</FluentButton>
+    </LockableForm>
+</div>
+
+@code {
+    private string? _email;
+    private string? _password;
+
+    private async Task<ApiResult> SignInAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrEmpty(_password))
+        {
+            return new ApiResult(ApiStatus.Refused, "Enter your email address and your password.");
+        }
+
+        var result = await Api.ChangeAsync(
+            HttpMethod.Post, ApiRoutes.SignIn, new SignInRequest(_email, _password), Session.RefreshAsync);
+
+        // Signed in, but the question who that is got no answer: this view stays, so it has to say so.
+        return result.IsOk && Session.Failed
+            ? new ApiResult(ApiStatus.Failed, "The server did not answer. Try again.")
+            : result;
+    }
+}
