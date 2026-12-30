@@ -1,0 +1,48 @@
+@* A removed card, read-only. *@
+<h2>@Card.Title</h2>
+<dl>
+  <dt>List</dt>
+  <dd>@Archived.ListName@(Archived.ListRemoved ? " (removed)" : "")</dd>
+  <dt>Description</dt>
+  <dd class="description">@(Card.Description.Length > 0 ? Card.Description : "None")</dd>
+  <dt>Due date</dt>
+  <dd>@(Card.DueDate is { } due ? DueDates.Format(due, DateOnly.FromDateTime(DateTime.Now)) : "None")</dd>
+  <dt>Labels</dt>
+  <dd class="chips">
+    @foreach (var label in Board.Labels.Where(l => Card.LabelIds.Contains(l.Id)))
+    {
+      <LabelChip Label="label" />
+    }
+    @if (Card.LabelIds.Count == 0)
+    {
+      <span>None</span>
+    }
+  </dd>
+  <dt>Checklist</dt>
+  <dd>
+    @if (Card.Checklist.Count == 0)
+    {
+      <span>None</span>
+    }
+    else
+    {
+      <ul class="plain">
+        @foreach (var item in Card.Checklist)
+        {
+          <li><FluentCheckbox Value="item.Done" Disabled="true" Label="@item.Text" /></li>
+        }
+      </ul>
+    }
+  </dd>
+  <dt>Assigned to</dt>
+  <dd>
+    @(Card.AssigneeIds.Count == 0 ? "None" : string.Join(", ", Board.Members.Where(m => Card.AssigneeIds.Contains(m.Id)).Select(m => m.Name)))
+  </dd>
+</dl>
+
+@code {
+  [Parameter, EditorRequired] public ArchivedCardDto Archived { get; set; } = null!;
+  [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+
+  private CardDto Card => Archived.Card;
+}

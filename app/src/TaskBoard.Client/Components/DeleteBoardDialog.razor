@@ -1,0 +1,48 @@
+@inject Api Api
+@inject NavigationManager Navigation
+
+<FluentDialog @ref="_dialog" Style="width: 440px; max-width: 96vw;" OnStateChange="StateChangedAsync">
+  <div class="card-dialog archive">
+    <h2>Delete “@Board.Name”?</h2>
+    <p>The board and everything on it will disappear for all members. It cannot be restored in the application.</p>
+    @if (_error is not null)
+    {
+      <p class="error" role="alert">@_error</p>
+    }
+    <div class="dialog-actions">
+      <span class="spacer"></span>
+      <FluentButton OnClick="CloseAsync">Cancel</FluentButton>
+      <FluentButton Class="delete-confirm" OnClick="DeleteAsync">Delete board</FluentButton>
+    </div>
+  </div>
+</FluentDialog>
+
+@code {
+  [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+  [Parameter] public EventCallback OnClosed { get; set; }
+
+  private FluentDialog? _dialog;
+  private string? _error;
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender)
+      await _dialog!.ShowAsync();
+  }
+
+  private async Task DeleteAsync()
+  {
+    var result = await Api.DeleteAsync($"api/boards/{Board.Id}");
+    _error = result.Error;
+    if (result.Ok)
+      Navigation.NavigateTo("");
+  }
+
+  private Task CloseAsync() => _dialog!.HideAsync();
+
+  private async Task StateChangedAsync(DialogEventArgs e)
+  {
+    if (e.State == DialogState.Closed)
+      await OnClosed.InvokeAsync();
+  }
+}

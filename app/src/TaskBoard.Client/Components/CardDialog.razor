@@ -1,0 +1,136 @@
+@inject Api Api
+
+<FluentDialog @ref="_dialog" Class="card-dialog-host" Style="width: 780px; max-width: 96vw;" OnStateChange="StateChangedAsync">
+  @if (_draft is not null)
+  {
+    <div class="card-dialog" data-testid="card-dialog" role="group" aria-label="@_draft.Original.Title">
+      @if (_conflict is not null)
+      {
+        <ConflictNotice Message="@_conflict" OnReload="ReloadAsync" />
+      }
+      <div class="dialog-columns" @key="_draft">
+        <div class="dialog-main">
+          <FluentTextInput @bind-Value="_draft.Title" Immediate="true" MaxLength="200" Class="dialog-title" AriaLabel="Title"
+                           data-testid="card-dialog-title" />
+          <FluentTextArea @bind-Value="_draft.Description" Immediate="true" MaxLength="10000" Label="Description" Height="86px"
+                          Resize="TextAreaResize.Vertical" data-testid="card-dialog-description" />
+          <ChecklistEditor Draft="_draft" />
+        </div>
+        <div class="dialog-side">
+          <FluentSelect TOption="ListDto" TValue="Guid" Label="List" Items="Board.Lists" OptionValue="l => l.Id" OptionText="l => l.Name"
+                        Value="_draft.ListId" ValueChanged="ChooseList" data-testid="card-dialog-list" />
+          <FluentSelect @key="_draft.ListId" TOption="int" TValue="int" Label="Position" Items="Positions" OptionValue="p => p"
+                        OptionText="p => p.ToString()" @bind-Value="_draft.Position" />
+          <FluentDatePicker TValue="DateOnly?" @bind-Value="_draft.DueDate" Label="Due date" RenderStyle="DatePickerRenderStyle.Native" />
+          <LabelPicker Board="Board" Selected="_draft.LabelIds" Refresh="Refresh" />
+          <AssigneePicker Board="Board" Selected="_draft.AssigneeIds" />
+        </div>
+      </div>
+      @if (_error is not null)
+      {
+        <p class="error" role="alert">@_error</p>
+      }
+      <div class="dialog-actions">
+        <FluentButton Appearance="ButtonAppearance.Transparent" Class="danger" OnClick="RemoveAsync" data-testid="card-dialog-remove">Remove card</FluentButton>
+        <span class="spacer"></span>
+        <FluentButton OnClick="CloseAsync">Cancel</FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Primary" Disabled="_busy" OnClick="SaveAsync" data-testid="card-dialog-save">Save</FluentButton>
+      </div>
+    </div>
+  }
+</FluentDialog>
+
+@code {
+  [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+  [Parameter, EditorRequired] public Guid CardId { get; set; }
+  /// <summary>Asks the page to fetch the board again.</summary>
+  [Parameter, EditorRequired] public Func<Task> Refresh { get; set; } = null!;
+  [Parameter] public EventCallback OnClosed { get; set; }
+
+  private FluentDialog? _dialog;
+  private CardDraft? _draft;
+  private string? _conflict;
+  private string? _error;
+
+  private IEnumerable<int> Positions =>
+    Enumerable.Range(1, Board.Lists.FirstOrDefault(l => l.Id == _draft!.ListId) is { } list ? _draft!.Places(list) : 0);
+
+  protected override void OnInitialized() => _draft = NewDraft();
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender)
+      await _dialog!.ShowAsync();
+  }
+
+  private CardDraft? NewDraft()
+  {
+    var list = Board.Lists.FirstOrDefault(l => l.Cards.Any(c => c.Id == CardId));
+    return list is null ? null : new CardDraft(list.Cards.First(c => c.Id == CardId), list);
+  }
+
+  private void ChooseList(Guid listId) => _draft!.ChooseList(Board.Lists.First(l => l.Id == listId));
+
+  private bool _busy;
+
+  private Task SaveAsync() => OnceAsync(() => Api.PutAsync($"api/boards/{Board.Id}/cards/{CardId}", _draft!.ToRequest()));
+
+  // No confirmation: the card can be restored from the archived cards.
+  private Task RemoveAsync() => OnceAsync(() =>
+    Api.PostAsync($"api/boards/{Board.Id}/cards/{CardId}/archive", new ArchiveCardRequest(_draft!.Original.Version)));
+
+  // A second click while the first is on its way would look like someone else's change.
+  private async Task OnceAsync(Func<Task<ApiResult>> send)
+  {
+    if (_busy)
+      return;
+
+    _busy = true;
+    try
+    {
+      await FinishAsync(await send());
+    }
+    finally
+    {
+      _busy = false;
+    }
+  }
+
+  private async Task FinishAsync(ApiResult result)
+  {
+    if (result.Ok)
+    {
+      await Refresh();
+      await CloseAsync();
+    }
+    else if (result.Status == System.Net.HttpStatusCode.Conflict)
+    {
+      // The input stays on screen until the user reloads, so it can be copied.
+      _conflict = result.Error;
+    }
+    else
+    {
+      _error = result.Error;
+    }
+  }
+
+  private async Task ReloadAsync()
+  {
+    await Refresh();
+    (_conflict, _error) = (null, null);
+    // The parameter is updated by the parent's render, which Refresh has requested.
+    await Task.Yield();
+    _draft = NewDraft();
+    if (_draft is null)
+      await CloseAsync();
+  }
+
+  private Task CloseAsync() => _dialog!.HideAsync();
+
+  // Also reached through Escape.
+  private async Task StateChangedAsync(DialogEventArgs e)
+  {
+    if (e.State == DialogState.Closed)
+      await OnClosed.InvokeAsync();
+  }
+}

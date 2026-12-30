@@ -1,0 +1,51 @@
+<FluentCard Class="card-tile" Role="button" tabindex="0" OnClick="() => OnOpen.InvokeAsync(Card)" @onkeydown="KeyDownAsync"
+            data-testid="card" data-card-title="@Card.Title">
+  @if (Card.LabelIds.Count > 0)
+  {
+    <div class="chips">
+      @foreach (var id in Card.LabelIds)
+      {
+        <LabelChip Label="Board.Labels.First(l => l.Id == id)" />
+      }
+    </div>
+  }
+  <div class="card-title">@Card.Title</div>
+  @if (Card.DueDate is not null || Card.Checklist.Count > 0 || Card.AssigneeIds.Count > 0)
+  {
+    <div class="card-meta">
+      @if (Card.DueDate is { } due)
+      {
+        var overdue = DueDates.IsOverdue(due, Today);
+        <span class="due @(overdue ? "overdue" : "")">
+          <FluentIcon Value="@(new Icons.Regular.Size16.CalendarLtr())" Color="Color.Custom" CustomColor="currentColor" />
+          @DueDates.Format(due, Today) @(overdue ? "overdue" : "")
+        </span>
+      }
+      @if (Card.Checklist.Count > 0)
+      {
+        var done = Card.Checklist.Count(i => i.Done);
+        <span class="progress @(done == Card.Checklist.Count ? "complete" : "")">
+          <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+          @done of @Card.Checklist.Count
+        </span>
+      }
+      <span class="avatars">
+        @foreach (var id in Card.AssigneeIds)
+        {
+          <Avatar Name="@Board.Members.First(m => m.Id == id).Name" />
+        }
+      </span>
+    </div>
+  }
+</FluentCard>
+
+@code {
+  [Parameter, EditorRequired] public CardDto Card { get; set; } = null!;
+  [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+  [Parameter] public EventCallback<CardDto> OnOpen { get; set; }
+
+  // The user's local date: the browser's time zone applies in WebAssembly.
+  private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+
+  private Task KeyDownAsync(KeyboardEventArgs e) => e.Key is "Enter" or " " ? OnOpen.InvokeAsync(Card) : Task.CompletedTask;
+}

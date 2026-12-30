@@ -1,0 +1,73 @@
+@inject Api Api
+
+@* A button that opens a one-field form, used for new boards, lists and cards. *@
+@if (_open)
+{
+  <form class="add-form" @onsubmit="SubmitAsync" @onsubmit:preventDefault @onkeydown="KeyDown">
+    <FluentTextInput @bind-Value="_name" Immediate="true" AriaLabel="@Placeholder" Placeholder="@Placeholder" MaxLength="@MaxLength"
+                     Autofocus="true" data-testid="@InputTestId" />
+    @if (_error is not null)
+    {
+      <p class="error" role="alert">@_error</p>
+    }
+    <div class="add-actions">
+      <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="@SubmitTestId">@SubmitText</FluentButton>
+      <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Close">Cancel</FluentButton>
+    </div>
+  </form>
+}
+else
+{
+  <FluentButton Class="add-button" Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size20.Add())"
+                OnClick="() => _open = true" data-testid="@OpenTestId">@OpenText</FluentButton>
+}
+
+@code {
+  [Parameter, EditorRequired] public string OpenText { get; set; } = "";
+  [Parameter, EditorRequired] public string OpenTestId { get; set; } = "";
+  [Parameter, EditorRequired] public string Placeholder { get; set; } = "";
+  [Parameter, EditorRequired] public string InputTestId { get; set; } = "";
+  [Parameter, EditorRequired] public string SubmitText { get; set; } = "";
+  [Parameter, EditorRequired] public string SubmitTestId { get; set; } = "";
+  [Parameter] public int MaxLength { get; set; } = 100;
+  /// <summary>Returns a message if the server refused.</summary>
+  [Parameter, EditorRequired] public Func<string, Task<string?>> Submit { get; set; } = null!;
+  /// <summary>Raised after success. Being an EventCallback, it also re-renders the parent.</summary>
+  [Parameter, EditorRequired] public EventCallback OnAdded { get; set; }
+
+  private bool _open;
+  private string? _name;
+  private string? _error;
+
+  private bool _busy;
+
+  private async Task SubmitAsync()
+  {
+    if (_busy)
+      return;
+
+    _busy = true;
+    try
+    {
+      _error = await Submit(_name ?? "");
+    }
+    finally
+    {
+      _busy = false;
+    }
+
+    if (_error is not null)
+      return;
+
+    Close();
+    await OnAdded.InvokeAsync();
+  }
+
+  private void KeyDown(KeyboardEventArgs e)
+  {
+    if (e.Key == "Escape")
+      Close();
+  }
+
+  private void Close() => (_open, _name, _error) = (false, null, null);
+}

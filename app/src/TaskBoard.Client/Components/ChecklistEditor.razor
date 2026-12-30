@@ -1,0 +1,68 @@
+<section class="checklist" aria-label="Checklist">
+  <div class="checklist-head">
+    <h3>Checklist</h3>
+    <span class="spacer"></span>
+    @if (Draft.Checklist.Count > 0)
+    {
+      <span>@Done of @Draft.Checklist.Count</span>
+    }
+  </div>
+  @if (Draft.Checklist.Count > 0)
+  {
+    <FluentProgressBar Min="0" Max="@Draft.Checklist.Count" Value="@Done" />
+  }
+  <ul>
+    @foreach (var item in Draft.Checklist)
+    {
+      <li @key="item" class="@(item.Done ? "done" : "")">
+        <FluentCheckbox @bind-Value="item.Done" AriaLabel="@item.Text" />
+        @if (_renaming == item)
+        {
+          <FluentTextInput @bind-Value="item.Text" Immediate="true" MaxLength="200" AriaLabel="Item text" Autofocus="true"
+                           Class="item-input" @onfocusout="() => _renaming = null" @onkeydown="RenameKeyDown" />
+        }
+        else
+        {
+          <FluentButton Appearance="ButtonAppearance.Transparent" Class="item-text" Title="Rename"
+                        OnClick="() => _renaming = item">@item.Text</FluentButton>
+        }
+        <FluentButton Appearance="ButtonAppearance.Subtle" Class="item-remove" IconOnly="true" Title="@($"Remove {item.Text}")"
+                      IconStart="@(new Icons.Regular.Size16.Dismiss())" OnClick="() => Draft.Checklist.Remove(item)" />
+      </li>
+    }
+  </ul>
+  @if (_adding)
+  {
+    <div class="item-add">
+      <FluentTextInput @bind-Value="Draft.PendingItem" Immediate="true" MaxLength="200" AriaLabel="New item" Placeholder="New item"
+                       Autofocus="true" @onkeydown="AddKeyDown" />
+      <FluentButton OnClick="Draft.AddPendingItem">Add</FluentButton>
+    </div>
+  }
+  else
+  {
+    <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button" IconStart="@(new Icons.Regular.Size20.Add())"
+                  OnClick="() => _adding = true">Add an item</FluentButton>
+  }
+</section>
+
+@code {
+  [Parameter, EditorRequired] public CardDraft Draft { get; set; } = null!;
+
+  private DraftItem? _renaming;
+  private bool _adding;
+
+  private int Done => Draft.Checklist.Count(i => i.Done);
+
+  private void AddKeyDown(KeyboardEventArgs e)
+  {
+    if (e.Key == "Enter")
+      Draft.AddPendingItem();
+  }
+
+  private void RenameKeyDown(KeyboardEventArgs e)
+  {
+    if (e.Key == "Enter")
+      _renaming = null;
+  }
+}

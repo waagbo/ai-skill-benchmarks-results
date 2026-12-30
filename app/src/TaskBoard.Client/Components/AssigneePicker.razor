@@ -1,0 +1,43 @@
+<section aria-label="Assigned to">
+  <h3>Assigned to</h3>
+  @foreach (var id in Selected)
+  {
+    @if (Board.Members.FirstOrDefault(m => m.Id == id) is { } member)
+    {
+      <div class="picker-row">
+        <Avatar Name="@member.Name" Large="true" />
+        <span>@member.Name</span>
+      </div>
+    }
+  }
+  <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button" IconStart="@(new Icons.Regular.Size20.Add())"
+                aria-expanded="@(_open ? "true" : "false")" OnClick="() => _open = !_open">Assign a member</FluentButton>
+  @if (_open)
+  {
+    <div class="picker">
+      @foreach (var member in Board.Members)
+      {
+        <div class="picker-row" @key="member.Id">
+          <FluentCheckbox Value="Selected.Contains(member.Id)" ValueChanged="on => Set(member.Id, on)" AriaLabel="@member.Name" />
+          <span>@member.Name</span>
+        </div>
+      }
+    </div>
+  }
+</section>
+
+@code {
+  [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+  /// <summary>The assignees of the card being edited.</summary>
+  [Parameter, EditorRequired] public List<Guid> Selected { get; set; } = null!;
+
+  private bool _open;
+
+  private void Set(Guid id, bool on)
+  {
+    if (!on)
+      Selected.Remove(id);
+    else if (!Selected.Contains(id))
+      Selected.Add(id);
+  }
+}

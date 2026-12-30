@@ -1,0 +1,159 @@
+@page "/boards/{BoardId:guid}"
+@inject Api Api
+
+<PageTitle>@(_board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (_board is not null)
+{
+  <div class="board-header">
+    <h1 data-testid="board-title">@_board.Name</h1>
+    <span class="avatars">
+      @foreach (var member in _board.Members)
+      {
+        <Avatar @key="member.Id" Name="@member.Name" Large="true" />
+      }
+    </span>
+    <FluentButton IconStart="@(new Icons.Regular.Size20.Person())" OnClick="() => _showMembers = true">Members</FluentButton>
+    <FluentButton IconStart="@(new Icons.Regular.Size20.Archive())" OnClick="() => _showArchive = true">Archived cards</FluentButton>
+    @if (_board.IsOwner)
+    {
+      <FluentButton IconOnly="true" Title="Delete board" IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="() => _confirmDelete = true" />
+    }
+    <span class="spacer"></span>
+    <div class="label-filter" role="group" aria-label="Filter by label">
+      @foreach (var label in _board.Labels)
+      {
+        var on = _filterLabels.Contains(label.Id);
+        <FluentToggleButton @key="label.Id" Class="@($"label-toggle label-{label.Color.ToString().ToLowerInvariant()}")"
+                            Pressed="on" aria-pressed="@(on ? "true" : "false")" OnClick="() => Toggle(label.Id)">
+          @if (on)
+          {
+            <span aria-hidden="true">✓</span>
+          }
+          @label.Name
+        </FluentToggleButton>
+      }
+    </div>
+    <FluentTextInput @bind-Value="_filterText" Immediate="true" Class="filter-text" AriaLabel="Filter cards" Placeholder="Filter cards" data-testid="filter-text">
+      <StartTemplate>
+        <FluentIcon Value="@(new Icons.Regular.Size20.Search())" Slot="start" />
+      </StartTemplate>
+    </FluentTextInput>
+  </div>
+  @if (_conflict is not null)
+  {
+    <ConflictNotice Message="@_conflict" OnReload="ReloadAsync" />
+  }
+  <FluentDragContainer TItem="DragItem" OnDragOver="DragOver" OnDragEnd="DragEnd" OnDropEnd="DropAsync">
+  <div class="board">
+    @foreach (var list in _board.Lists)
+    {
+      <ListColumn @key="list.Id" List="list" Board="_board" Over="_over" Visible="IsVisible" OnChanged="LoadAsync" OnOpen="card => _openCardId = card.Id" />
+    }
+    <div class="new-list">
+      <AddForm OpenText="Add a list" OpenTestId="list-add" Placeholder="List name" InputTestId="list-name-input"
+               SubmitText="Add list" SubmitTestId="list-add-submit" Submit="AddListAsync" OnAdded="LoadAsync" />
+    </div>
+  </div>
+  </FluentDragContainer>
+  @if (_confirmDelete)
+  {
+    <DeleteBoardDialog Board="_board" OnClosed="() => _confirmDelete = false" />
+  }
+  @if (_showMembers)
+  {
+    <MembersDialog Board="_board" Refresh="RefreshAsync" OnClosed="() => _showMembers = false" />
+  }
+  @if (_showArchive)
+  {
+    <ArchivedCards Board="_board" Refresh="RefreshAsync" OnClosed="() => _showArchive = false" />
+  }
+  @if (_openCardId is { } cardId)
+  {
+    <CardDialog @key="cardId" Board="_board" CardId="cardId" Refresh="RefreshAsync" OnClosed="() => _openCardId = null" />
+  }
+}
+else if (_conflict is not null)
+{
+  <ConflictNotice Message="@_conflict" OnReload="ReloadAsync" />
+}
+else if (_loaded)
+{
+  <div class="overview">
+    <p>This board does not exist or you do not have access to it.</p>
+    <p><FluentLink Href="">Back to your boards</FluentLink></p>
+  </div>
+}
+
+@code {
+  [Parameter] public Guid BoardId { get; set; }
+
+  private BoardDto? _board;
+  private bool _loaded;
+  private string? _conflict;
+  private DragItem? _source;
+  private DragItem? _over;
+  private Guid? _openCardId;
+  private bool _showArchive;
+  private bool _showMembers;
+  private bool _confirmDelete;
+  private string? _filterText;
+  private readonly HashSet<Guid> _filterLabels = [];
+
+  protected override Task OnParametersSetAsync() => LoadAsync();
+
+  private bool IsVisible(CardDto card) => CardFilter.Matches(card, _filterText, _filterLabels);
+
+  private void Toggle(Guid labelId)
+  {
+    if (!_filterLabels.Remove(labelId))
+      _filterLabels.Add(labelId);
+  }
+
+  private async Task LoadAsync()
+  {
+    var fetched = await Api.GetAsync<BoardDto>($"api/boards/{BoardId}");
+    // After a failed request the board on screen, and any open dialog, stay as they are.
+    if (fetched.Error is null)
+      _board = fetched.Value;
+    _conflict = fetched.Error;
+    _loaded = true;
+  }
+
+  private async Task RefreshAsync()
+  {
+    await LoadAsync();
+    StateHasChanged();
+  }
+
+  private Task ReloadAsync() => LoadAsync();
+
+  private void DragOver(FluentDragEventArgs<DragItem> e)
+  {
+    _source = e.Source.Item;
+    // Over itself means "stay", so no placeholder.
+    _over = e.Target.Item == _source ? null : e.Target.Item;
+  }
+
+  private void DragEnd(FluentDragEventArgs<DragItem> e) => _over = null;
+
+  private async Task DropAsync(FluentDragEventArgs<DragItem> e)
+  {
+    _over = null;
+    var (card, target) = (e.Source.Item?.Card, e.Target.Item);
+    if (card is null || target is null || target.Card?.Id == card.Id)
+      return;
+
+    var result = await Api.PutAsync(
+      $"api/boards/{BoardId}/cards/{card.Id}/position",
+      new MoveCardRequest(card.Version, target.ListId, target.Card?.Id));
+    // After a refusal the board stays as the user saw it until they reload.
+    if (result.Ok)
+      await LoadAsync();
+    else
+      _conflict = result.Error;
+  }
+
+  private async Task<string?> AddListAsync(string name) =>
+    (await Api.PostAsync($"api/boards/{BoardId}/lists", new NameRequest(name))).Error;
+}

@@ -1,0 +1,96 @@
+@inject Api Api
+
+<section aria-label="Labels">
+  <h3>Labels</h3>
+  <div class="chips">
+    @foreach (var id in Selected)
+    {
+      @if (Board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+      {
+        <LabelChip Label="label" />
+      }
+    }
+  </div>
+  <FluentButton Appearance="ButtonAppearance.Transparent" Class="link-button" IconStart="@(new Icons.Regular.Size20.Add())"
+                aria-expanded="@(_open ? "true" : "false")" OnClick="Toggle">Add a label</FluentButton>
+  @if (_open)
+  {
+    <div class="picker">
+      @foreach (var label in Board.Labels)
+      {
+        <div class="picker-row" @key="label.Id">
+          @if (_renaming == label.Id)
+          {
+            <FluentTextInput @bind-Value="_newName" Immediate="true" MaxLength="100" AriaLabel="Label name" Autofocus="true" />
+            <FluentButton OnClick="() => RenameAsync(label.Id)">Rename</FluentButton>
+          }
+          else
+          {
+            <FluentCheckbox Value="Selected.Contains(label.Id)" ValueChanged="on => Set(label.Id, on)" AriaLabel="@label.Name" />
+            <LabelChip Label="label" />
+            <span class="spacer"></span>
+            <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" Title="@($"Rename {label.Name}")"
+                          IconStart="@(new Icons.Regular.Size16.Edit())" OnClick="() => StartRename(label)" />
+          }
+        </div>
+      }
+      <FluentTextInput @bind-Value="_name" Immediate="true" MaxLength="100" AriaLabel="New label name" Placeholder="New label" />
+      <FluentSelect TOption="LabelColor" TValue="LabelColor" AriaLabel="Colour" Items="Enum.GetValues<LabelColor>()"
+                    OptionValue="c => c" OptionText="c => c.ToString()" @bind-Value="_colour" />
+      <FluentButton OnClick="CreateAsync">Create label</FluentButton>
+      <p class="hint">New and renamed labels are saved at once.</p>
+      @if (_error is not null)
+      {
+        <p class="error" role="alert">@_error</p>
+      }
+    </div>
+  }
+</section>
+
+@code {
+  [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+  /// <summary>The labels of the card being edited.</summary>
+  [Parameter, EditorRequired] public List<Guid> Selected { get; set; } = null!;
+  [Parameter, EditorRequired] public Func<Task> Refresh { get; set; } = null!;
+
+  private bool _open;
+  private string? _name;
+  private string? _newName;
+  private Guid? _renaming;
+  private LabelColor _colour;
+  private string? _error;
+
+  private void Toggle() => _open = !_open;
+
+  private void Set(Guid id, bool on)
+  {
+    if (!on)
+      Selected.Remove(id);
+    else if (!Selected.Contains(id))
+      Selected.Add(id);
+  }
+
+  private void StartRename(LabelDto label) => (_renaming, _newName, _error) = (label.Id, label.Name, null);
+
+  private async Task CreateAsync()
+  {
+    var result = await Api.PostAsync($"api/boards/{Board.Id}/labels", new CreateLabelRequest(_name ?? "", _colour));
+    _error = result.Error;
+    if (!result.Ok)
+      return;
+
+    _name = null;
+    await Refresh();
+  }
+
+  private async Task RenameAsync(Guid id)
+  {
+    var result = await Api.PutAsync($"api/boards/{Board.Id}/labels/{id}", new NameRequest(_newName ?? ""));
+    _error = result.Error;
+    if (!result.Ok)
+      return;
+
+    _renaming = null;
+    await Refresh();
+  }
+}

@@ -1,0 +1,109 @@
+@inject Api Api
+
+@* Anywhere in the column that is not a card means "at the end". *@
+<FluentDropZone TItem="DragItem" Item="new DragItem(List.Id, null)" Droppable="true" Class="list-drop">
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+  @* A new header after a move: the menu web component stops responding if its elements are only moved. *@
+  <header class="list-header" @key="Index">
+    @if (_renaming)
+    {
+      <FluentTextInput @bind-Value="_name" Immediate="true" MaxLength="100" AriaLabel="List name" Autofocus="true" @onkeydown="RenameKeyDown" />
+      <FluentButton Appearance="ButtonAppearance.Primary" OnClick="RenameAsync">Rename</FluentButton>
+    }
+    else
+    {
+      <h2>@List.Name</h2>
+      <span class="count">@Cards.Count()</span>
+      <span class="spacer"></span>
+      <FluentButton Id="@MenuButtonId" Appearance="ButtonAppearance.Subtle" IconOnly="true" Title="@($"Actions for {List.Name}")"
+                    IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" />
+      <FluentMenu Trigger="@MenuButtonId">
+        <FluentMenuList>
+          <FluentMenuItem OnClick="StartRename">Rename</FluentMenuItem>
+          <FluentMenuItem Disabled="Index == 0" OnClick="() => ShiftAsync(-1)">Move left</FluentMenuItem>
+          <FluentMenuItem Disabled="Index == Board.Lists.Count - 1" OnClick="() => ShiftAsync(1)">Move right</FluentMenuItem>
+          <FluentMenuItem OnClick="RemoveAsync">Remove list</FluentMenuItem>
+        </FluentMenuList>
+      </FluentMenu>
+    }
+  </header>
+  @if (_error is not null)
+  {
+    <p class="error list-error" role="alert">@_error</p>
+  }
+  <div class="cards">
+    @foreach (var card in Cards)
+    {
+      <FluentDropZone TItem="DragItem" @key="card.Id" Item="new DragItem(List.Id, card)" Draggable="true" Droppable="true" StopPropagation="true" Class="card-slot">
+        @if (IsOver(card.Id))
+        {
+          <div class="placeholder" aria-hidden="true"></div>
+        }
+        <CardTile Card="card" Board="Board" OnOpen="OnOpen" />
+      </FluentDropZone>
+    }
+  </div>
+  <div class="list-end">
+    @if (IsOver(null))
+    {
+      <div class="placeholder" aria-hidden="true"></div>
+    }
+    <AddForm OpenText="Add a card" OpenTestId="card-add" Placeholder="Card title" InputTestId="card-title-input" MaxLength="200"
+             SubmitText="Add card" SubmitTestId="card-add-submit" Submit="AddCardAsync" OnAdded="OnChanged" />
+  </div>
+</section>
+</FluentDropZone>
+
+@code {
+  [Parameter, EditorRequired] public ListDto List { get; set; } = null!;
+  [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+  /// <summary>Raised when the board on the server has changed.</summary>
+  [Parameter] public EventCallback OnChanged { get; set; }
+  /// <summary>Where a card being dragged would land.</summary>
+  [Parameter] public DragItem? Over { get; set; }
+  /// <summary>Which cards the filter lets through. The others are not rendered.</summary>
+  [Parameter] public Func<CardDto, bool> Visible { get; set; } = _ => true;
+  [Parameter] public EventCallback<CardDto> OnOpen { get; set; }
+
+  private IEnumerable<CardDto> Cards => List.Cards.Where(Visible);
+
+  private bool _renaming;
+  private string? _name;
+  private string? _error;
+
+  private string MenuButtonId => $"list-menu-{List.Id:N}";
+  private string Url => $"api/boards/{Board.Id}/lists/{List.Id}";
+  private int Index => Board.Lists.Select(l => l.Id).ToList().IndexOf(List.Id);
+
+  private void StartRename() => (_renaming, _name, _error) = (true, List.Name, null);
+
+  private Task RenameKeyDown(KeyboardEventArgs e)
+  {
+    if (e.Key == "Escape")
+      _renaming = false;
+    return e.Key == "Enter" ? RenameAsync() : Task.CompletedTask;
+  }
+
+  private async Task RenameAsync()
+  {
+    if (await ApplyAsync(await Api.PutAsync(Url, new NameRequest(_name ?? ""))))
+      _renaming = false;
+  }
+
+  private async Task ShiftAsync(int offset) => await ApplyAsync(await Api.PutAsync($"{Url}/position", new ShiftListRequest(offset)));
+
+  private async Task RemoveAsync() => await ApplyAsync(await Api.DeleteAsync(Url));
+
+  private async Task<bool> ApplyAsync(ApiResult result)
+  {
+    _error = result.Error;
+    if (result.Ok)
+      await OnChanged.InvokeAsync();
+    return result.Ok;
+  }
+
+  private bool IsOver(Guid? cardId) => Over is not null && Over.ListId == List.Id && Over.Card?.Id == cardId;
+
+  private async Task<string?> AddCardAsync(string title) =>
+    (await Api.PostAsync($"api/boards/{Board.Id}/lists/{List.Id}/cards", new AddCardRequest(title))).Error;
+}

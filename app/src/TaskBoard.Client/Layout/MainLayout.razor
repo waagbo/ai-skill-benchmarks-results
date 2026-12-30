@@ -1,0 +1,47 @@
+@inherits LayoutComponentBase
+@inject Session Session
+@inject Api Api
+@inject NavigationManager Navigation
+
+<header class="app-bar">
+  <FluentIcon Value="@(new Icons.Regular.Size20.LayoutColumnThree())" Color="Color.Custom" CustomColor="#fff" />
+  <FluentLink Class="app-name" Href="">Task board</FluentLink>
+  @if (Session.User is not null && !OnSignInPage)
+  {
+    <span class="spacer"></span>
+    <Avatar Name="@Session.User.Name" Large="true" />
+    <FluentButton Appearance="ButtonAppearance.Subtle" Class="on-bar" OnClick="SignOutAsync" data-testid="logout">Sign out</FluentButton>
+  }
+</header>
+<main>
+  @if (OnSignInPage || Session.User is not null)
+  {
+    @Body
+  }
+  else if (Session.Error is not null)
+  {
+    <p class="overview error" role="alert">@Session.Error <FluentButton OnClick="() => Navigation.Refresh(true)">Reload</FluentButton></p>
+  }
+</main>
+<FluentProviders />
+
+@code {
+  private bool OnSignInPage => Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("login", StringComparison.Ordinal);
+
+  // Runs on every navigation, because the body changes.
+  protected override async Task OnParametersSetAsync()
+  {
+    if (!OnSignInPage)
+      await Session.LoadAsync();
+  }
+
+  private async Task SignOutAsync()
+  {
+    // If the server did not hear it, the session is still open: do not pretend otherwise.
+    if (!(await Api.PostAsync("api/auth/logout")).Ok)
+      return;
+
+    Session.Clear();
+    Navigation.NavigateTo("login");
+  }
+}

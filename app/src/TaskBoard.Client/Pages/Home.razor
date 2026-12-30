@@ -1,0 +1,46 @@
+@page "/"
+@inject Api Api
+
+<PageTitle>Boards · Task board</PageTitle>
+
+<div class="overview">
+  <h1>Your boards</h1>
+  @if (_error is not null)
+  {
+    <p class="error" role="alert">@_error</p>
+  }
+  @if (_boards is not null)
+  {
+    @if (_boards.Count == 0)
+    {
+      <p>You have no boards yet. Create one to get started.</p>
+    }
+    <div class="tiles">
+      @foreach (var board in _boards)
+      {
+        <FluentAnchorButton Class="board-tile" Href="@($"boards/{board.Id}")" data-testid="board-tile">@board.Name</FluentAnchorButton>
+      }
+    </div>
+    <div class="new-board">
+      <AddForm OpenText="Create a board" OpenTestId="board-create" Placeholder="Board name" InputTestId="board-name-input"
+               SubmitText="Create" SubmitTestId="board-create-submit" Submit="CreateAsync" OnAdded="LoadAsync" />
+    </div>
+  }
+</div>
+
+@code {
+  private List<BoardSummaryDto>? _boards;
+
+  protected override Task OnInitializedAsync() => LoadAsync();
+
+  private string? _error;
+
+  private async Task LoadAsync()
+  {
+    var fetched = await Api.GetAsync<List<BoardSummaryDto>>("api/boards");
+    (_boards, _error) = (fetched.Value ?? _boards, fetched.Error);
+  }
+
+  private async Task<string?> CreateAsync(string name) =>
+    (await Api.PostAsync("api/boards", new NameRequest(name))).Error;
+}

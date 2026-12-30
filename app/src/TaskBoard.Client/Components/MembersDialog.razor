@@ -1,0 +1,82 @@
+@inject Api Api
+
+<FluentDialog @ref="_dialog" Style="width: 480px; max-width: 96vw;" OnStateChange="StateChangedAsync">
+  <div class="card-dialog archive">
+    <h2>Members</h2>
+    <ul>
+      @foreach (var member in Board.Members)
+      {
+        <li @key="member.Id">
+          <Avatar Name="@member.Name" Large="true" />
+          <span>@member.Name<br /><span class="hint">@member.Email</span></span>
+          <span class="spacer"></span>
+          @if (member.IsOwner)
+          {
+            <span class="owner">Owner</span>
+          }
+          else if (Board.IsOwner)
+          {
+            <FluentButton Title="@($"Remove {member.Name}")" OnClick="() => RemoveAsync(member.Id)">Remove</FluentButton>
+          }
+        </li>
+      }
+    </ul>
+    @if (Board.IsOwner)
+    {
+      <form class="add-member" @onsubmit="AddAsync" @onsubmit:preventDefault>
+        <FluentTextInput @bind-Value="_email" Immediate="true" Label="Add by email" TextInputType="TextInputType.Email" />
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Add member</FluentButton>
+      </form>
+    }
+    @if (_error is not null)
+    {
+      <p class="error" role="alert">@_error</p>
+    }
+    <div class="dialog-actions">
+      <span class="spacer"></span>
+      <FluentButton OnClick="CloseAsync">Close</FluentButton>
+    </div>
+  </div>
+</FluentDialog>
+
+@code {
+  [Parameter, EditorRequired] public BoardDto Board { get; set; } = null!;
+  [Parameter, EditorRequired] public Func<Task> Refresh { get; set; } = null!;
+  [Parameter] public EventCallback OnClosed { get; set; }
+
+  private FluentDialog? _dialog;
+  private string? _email;
+  private string? _error;
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender)
+      await _dialog!.ShowAsync();
+  }
+
+  private async Task AddAsync()
+  {
+    var result = await Api.PostAsync($"api/boards/{Board.Id}/members", new AddMemberRequest(_email ?? ""));
+    _error = result.Error;
+    if (!result.Ok)
+      return;
+
+    _email = null;
+    await Refresh();
+  }
+
+  private async Task RemoveAsync(Guid userId)
+  {
+    var result = await Api.DeleteAsync($"api/boards/{Board.Id}/members/{userId}");
+    _error = result.Error;
+    await Refresh();
+  }
+
+  private Task CloseAsync() => _dialog!.HideAsync();
+
+  private async Task StateChangedAsync(DialogEventArgs e)
+  {
+    if (e.State == DialogState.Closed)
+      await OnClosed.InvokeAsync();
+  }
+}
