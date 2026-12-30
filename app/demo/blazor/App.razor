@@ -1,0 +1,49 @@
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<h1>Orders</h1>
+
+@if (fromServer)
+{
+    <DataTable TRow="Order" Label="Orders" Columns="OrderTable.Columns" Nested="OrderTable.Shipments"
+               Source="LoadPage" />
+}
+else
+{
+    <DataTable TRow="Order" Label="Orders" Columns="OrderTable.Columns" Nested="OrderTable.Shipments"
+               Rows="orders" Loading="@(orders is null && !failed)" Error="failed" OnRetry="LoadAll" />
+}
+
+@code {
+    private bool fromServer;
+    private bool failed;
+    private List<Order>? orders;
+
+    protected override async Task OnInitializedAsync()
+    {
+        fromServer = new Uri(Navigation.Uri).Query.TrimStart('?').Split('&').Contains("source=server");
+        if (!fromServer) await LoadAll();
+    }
+
+    // All orders, for a table that does the sorting, filtering and paging in the browser.
+    private async Task LoadAll()
+    {
+        failed = false;
+        try
+        {
+            orders = await Http.GetFromJsonAsync("/data/orders.json", OrderJson.Default.ListOrder);
+        }
+        catch (HttpRequestException)
+        {
+            failed = true;
+        }
+    }
+
+    // One page of orders, for a table that leaves the work to the server.
+    private async Task<DataTableResult<Order>> LoadPage(DataTableQuery query, CancellationToken cancellationToken)
+    {
+        var response = await Http.PostAsJsonAsync("/api/orders", query, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<DataTableResult<Order>>(cancellationToken))!;
+    }
+}

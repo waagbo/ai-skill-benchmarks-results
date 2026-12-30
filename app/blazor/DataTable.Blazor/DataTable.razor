@@ -1,0 +1,183 @@
+@typeparam TRow
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<data-table @ref="element" @attributes="AdditionalAttributes"></data-table>
+
+@code {
+    /// <summary>The columns.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<DataTableColumn> Columns { get; set; } = [];
+
+    /// <summary>
+    /// All rows. The table searches, filters, sorts and pages them in the browser.
+    /// Pass a new list, or call <see cref="ReloadAsync"/>, after the rows have changed.
+    /// </summary>
+    [Parameter] public IReadOnlyList<TRow>? Rows { get; set; }
+
+    /// <summary>
+    /// Gives one page at a time, usually from a server. Throw when the server cannot be reached.
+    /// Use a method rather than a lambda: a new delegate loads the rows again.
+    /// </summary>
+    [Parameter] public Func<DataTableQuery, CancellationToken, Task<DataTableResult<TRow>>>? Source { get; set; }
+
+    /// <summary>The table that opens below a row.</summary>
+    [Parameter] public DataTableNested? Nested { get; set; }
+
+    /// <summary>The property that identifies a row. Default: <c>id</c>.</summary>
+    [Parameter] public string? RowId { get; set; }
+
+    /// <summary>The rows per page to start with: "10", "25", "50", "100" or "all". Default: 25.</summary>
+    [Parameter] public string? PageSize { get; set; }
+
+    /// <summary>The accessible name of the table.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    /// <summary>With <see cref="Rows"/>: they are still being fetched.</summary>
+    [Parameter] public bool Loading { get; set; }
+
+    /// <summary>With <see cref="Rows"/>: they could not be fetched.</summary>
+    [Parameter] public bool Error { get; set; }
+
+    /// <summary>The user has changed the search, a filter, the sort order or the page.</summary>
+    [Parameter] public EventCallback<DataTableQuery> OnQueryChange { get; set; }
+
+    /// <summary>The user wants to try again after an error.</summary>
+    [Parameter] public EventCallback OnRetry { get; set; }
+
+    /// <summary>Attributes such as <c>class</c>, <c>style</c> and <c>id</c>.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private ElementReference element;
+    private IJSObjectReference? module;
+    private IJSObjectReference? table;
+    private DotNetObjectReference<Bridge>? bridge;
+    private readonly Dictionary<int, CancellationTokenSource> loads = [];
+    private bool disposed;
+
+    // What the element has been given, so that only changes are sent to it.
+    private string sentColumns = "[]";
+    private string sentNested = "null";
+    private string? sentRowId;
+    private string? sentPageSize;
+    private string? sentLabel;
+    private bool sentLoading;
+    private bool sentError;
+    private bool sentListening;
+    private IReadOnlyList<TRow>? sentRows;
+    private Delegate? sentSource;
+
+    // Rows can be many. As UTF-8 bytes they reach JavaScript several times faster than
+    // as arguments, which Blazor parses value by value.
+    private static byte[] ToBytes<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, JsonSerializerOptions.Web);
+
+    /// <inheritdoc/>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/DataTable.Blazor/data-table.blazor.js");
+            if (disposed) return;
+            bridge = DotNetObjectReference.Create(new Bridge(this));
+            table = await module.InvokeAsync<IJSObjectReference>("attach", element, bridge);
+        }
+
+        await SendChangesAsync();
+    }
+
+    /// <summary>Loads the current page again, or reads <see cref="Rows"/> again after they were changed.</summary>
+    public async Task ReloadAsync()
+    {
+        if (table is null) return;
+        if (Source is null)
+            await table.InvokeVoidAsync("update", new Dictionary<string, object?>(), ToBytes(Rows));
+        else
+            await table.InvokeVoidAsync("reload");
+    }
+
+    private async Task SendChangesAsync()
+    {
+        if (table is null || disposed) return;
+
+        var changes = new Dictionary<string, object?>();
+
+        var columns = JsonSerializer.Serialize(Columns);
+        if (columns != sentColumns) (changes["columns"], sentColumns) = (Columns, columns);
+
+        var nested = JsonSerializer.Serialize(Nested);
+        if (nested != sentNested) (changes["nested"], sentNested) = (Nested, nested);
+
+        if (RowId != sentRowId) changes["rowId"] = sentRowId = RowId;
+        if (Label != sentLabel) changes["label"] = sentLabel = Label;
+        if (PageSize != sentPageSize) changes["pageSize"] = sentPageSize = PageSize;
+        if (Loading != sentLoading) changes["loading"] = sentLoading = Loading;
+        if (Error != sentError) changes["error"] = sentError = Error;
+        if (OnQueryChange.HasDelegate != sentListening) changes["listening"] = sentListening = OnQueryChange.HasDelegate;
+
+        if (!Equals(Source, sentSource))
+        {
+            sentSource = Source;
+            changes["hasSource"] = Source is not null;
+        }
+
+        // Rows are large, so they are sent only when the list is another one.
+        byte[]? rows = null;
+        if (!ReferenceEquals(Rows, sentRows)) rows = ToBytes(sentRows = Rows);
+
+        if (changes.Count > 0 || rows is not null) await table.InvokeVoidAsync("update", changes, rows);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        foreach (var load in loads.Values.ToArray()) load.Cancel();
+        try
+        {
+            if (table is not null)
+            {
+                await table.InvokeVoidAsync("dispose");
+                await table.DisposeAsync();
+            }
+            if (module is not null) await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone, and the element with it.
+        }
+        bridge?.Dispose();
+    }
+
+    /// <summary>What JavaScript calls. Kept apart so it is not part of the component's API.</summary>
+    private sealed class Bridge(DataTable<TRow> owner)
+    {
+        [JSInvokable]
+        public async Task<byte[]> LoadRows(int id, DataTableQuery query)
+        {
+            var source = owner.Source ?? throw new InvalidOperationException("The table has no Source.");
+            using var cancellation = new CancellationTokenSource();
+            owner.loads[id] = cancellation;
+            try
+            {
+                return ToBytes(await source(query, cancellation.Token));
+            }
+            finally
+            {
+                owner.loads.Remove(id);
+            }
+        }
+
+        [JSInvokable]
+        public void CancelLoad(int id)
+        {
+            if (owner.loads.TryGetValue(id, out var cancellation)) cancellation.Cancel();
+        }
+
+        [JSInvokable]
+        public Task NotifyQueryChanged(DataTableQuery query) =>
+            owner.InvokeAsync(() => owner.OnQueryChange.InvokeAsync(query));
+
+        [JSInvokable]
+        public Task NotifyRetry() => owner.InvokeAsync(() => owner.OnRetry.InvokeAsync());
+    }
+}
