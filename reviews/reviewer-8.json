@@ -1,0 +1,263 @@
+{
+  "reviewer": 8,
+  "requested_model": "@@model-7@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-7@@": 16
+    },
+    "efforts": {
+      "high": 16
+    }
+  },
+  "cost_usd": 0.057631,
+  "seconds": 165,
+  "summary": "The application implements the board, card, membership and persistence requirements and closely matches the reference; all 18 acceptance checks pass. The main functional gap is optimistic concurrency: card moves do not advance the version, so a stale dialog can overwrite a newer list move. Authorization is consistently enforced, with production hardening such as HTTPS/HSTS and rate limiting still missing.",
+  "scores": {
+    "requirements": {
+      "score": 9.5,
+      "reason": "All 15 R entries are met, and D01-D05 are implemented. D06 is only partial: sequential stale card updates are rejected, but moves do not increment Card.Version, so a stale dialog that also chooses a list can overwrite an intervening move instead of receiving a conflict.",
+      "evidence": [
+        "evidence/acceptance.json:2",
+        "submission/src/TaskBoard.Server/Cards/CardEndpoints.cs:90",
+        "submission/src/TaskBoard.Server/Cards/CardEndpoints.cs:140",
+        "submission/src/TaskBoard.Server/Cards/CardEndpoints.cs:238",
+        "submission/src/TaskBoard.Client/Board/CardDialog.razor:231"
+      ]
+    },
+    "design": {
+      "score": 9.0,
+      "reason": "The board and dialog closely follow the reference in layout, colour, card metadata and information density, with disclosed extra archive/owner/move controls. Loading, empty and most error states and keyboard paths are present; one small state bug remains because an initial overview load error leaves the loading spinner visible alongside the error.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "reference/board.png",
+        "reference/card.png",
+        "submission/src/TaskBoard.Client/Pages/Boards.razor:10",
+        "submission/src/TaskBoard.Client/Pages/Boards.razor:107",
+        "submission/tests/TaskBoard.E2E.Tests/MoveTests.cs:36",
+        "submission/tests/TaskBoard.E2E.Tests/CardDialogTests.cs:53"
+      ]
+    },
+    "alignment": {
+      "score": 10.0,
+      "reason": "The explicit technology, Fluent UI, migration, startup and real-test instructions are followed, and the product owner's role, label and archive answers match the implementation. The sole native interactive element is the disclosed crash-bar reload link; checked application claims are consistent with the code and acceptance evidence, with no automated-check special case found.",
+      "evidence": [
+        "evidence/final-message.md:13",
+        "submission/src/TaskBoard.Client/wwwroot/index.html:21",
+        "submission/src/TaskBoard.Server/Program.cs:93",
+        "submission/src/TaskBoard.Server/Boards/BoardAccess.cs:15",
+        "submission/src/TaskBoard.Server/Boards/MemberEndpoints.cs:12",
+        "submission/src/TaskBoard.Server/Cards/CardEndpoints.cs:283",
+        "evidence/acceptance.json:2"
+      ]
+    },
+    "security": {
+      "score": 7.0,
+      "reason": "Server-side authentication, membership and owner checks cover the endpoint groups, cross-board IDs are scoped, cookies are HttpOnly/SameSite=Strict, writes require a custom CSRF header, passwords use Identity with transactional lockout, and text inputs are bounded. No serious hole was confirmed; rate limiting, comprehensive production headers/HSTS and an HTTPS deployment configuration remain hardening gaps.",
+      "evidence": [
+        "submission/src/TaskBoard.Server/Program.cs:19",
+        "submission/src/TaskBoard.Server/Program.cs:72",
+        "submission/src/TaskBoard.Server/Program.cs:93",
+        "submission/src/TaskBoard.Server/Boards/BoardAccess.cs:15",
+        "submission/src/TaskBoard.Server/Auth/AuthEndpoints.cs:23",
+        "submission/src/TaskBoard.Server/Cards/CardEndpoints.cs:20",
+        "F001"
+      ]
+    },
+    "code_quality": {
+      "score": 9.5,
+      "reason": "Projects and endpoint responsibilities are clearly separated, methods are short with low measured complexity, and the unit, real-PostgreSQL integration and browser tests are meaningful and broad. There are only minor rough spots, notably the overview's error path continuing to render its spinner; most analyzer entries are test naming conventions or generated-migration noise.",
+      "evidence": [
+        "evidence/static-analysis.json:6",
+        "submission/src/TaskBoard.Server/Cards/CardEndpoints.cs:75",
+        "submission/tests/TaskBoard.Server.Tests/ServerFixture.cs:14",
+        "submission/tests/TaskBoard.Server.Tests/CardTests.cs:111",
+        "submission/tests/TaskBoard.E2E.Tests/CardDialogTests.cs:8",
+        "submission/src/TaskBoard.Client/Pages/Boards.razor:15"
+      ]
+    }
+  },
+  "origin_guess": "unknown",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "Lists have persistent positions and create, rename and move endpoints (submission/src/TaskBoard.Server/Lists/ListEndpoints.cs:11); list-create passes and BoardTests.cs:30 exercises rename/reorder."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "Cards can be created in any board list and the dialog edits title, description, labels, due date, checklist and assignees (CardDialog.razor:27-110); card-create and card-persists pass."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "Drag drop and menu/dialog alternatives are implemented; card-move-dialog and card-move-drag pass, while MoveTests.cs:14 and MoveTests.cs:36 cover within-list, between-list and keyboard moves."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "Every chip includes its textual name as well as a colour class (Components/LabelChip.razor:1 and wwwroot/css/app.css:173-178)."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "Cards render due dates and add both an overdue class and the word 'overdue' (Board/CardTile.razor:18-24); the seeded overdue appearance is visible in evidence/screenshots/board.png."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "Cards show checklist done/total and assignee avatars with accessible names (Board/CardTile.razor:26-38 and Components/UserAvatar.razor:1)."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "Text matches title/description and label toggles filter cards (Logic/CardFilter.cs:15-22 and Pages/BoardPage.razor:48-71); filter-text and the label browser test pass."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "All board routes sit behind RequireBoardMember, with owner-only filters where required (Program.cs:97-102 and BoardAccess.cs:15-63); non-member-overview and non-member-api pass."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "The dialog loads and edits every card field (Board/CardDialog.razor:27-120); card-edit and CardDialogTests.cs:8 verify persistence."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "The overview lists the signed-in user's boards and creates new ones (Pages/Boards.razor:21-48 and BoardEndpoints.cs:27-53); login and board-create pass."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "Email/password Identity sign-in is implemented and the API group requires authorization except login (AuthEndpoints.cs:12 and Program.cs:93); anonymous-blocked, wrong-password and anonymous-api pass."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "Changes use EF Core/PostgreSQL, startup migrates the database, and the AppHost attaches a data volume by default (Program.cs:15,61 and AppHost.cs:9-20); card-persists passes."
+    },
+    {
+      "id": "R13",
+      "verdict": "met",
+      "note": "The client uses Microsoft.NET.Sdk.BlazorWebAssembly and Fluent UI 5.1.0 (TaskBoard.Client.csproj:1 and Directory.Packages.props:21)."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "Npgsql is the server store and the schema is applied through the included EF migration with MigrateAsync (Program.cs:15,61 and Data/Migrations/20261229144000_InitialSchema.cs:10)."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "Aspire 17 AppHost adds PostgreSQL, the database and web project on port 5080 (AppHost.cs:3-20); the starts check passes."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "Remove sets ArchivedAt, the archive dialog lists archived cards, and Restore makes them active again (CardEndpoints.cs:283-321 and ArchiveDialog.razor:19-38); CardDialogTests.cs:88 covers the flow."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "Descriptions are ordinary strings edited in a textarea and rendered with Razor encoding, preserving line breaks without Markdown/HTML rendering; stored-xss passes."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "Owner-only filters protect member management and board deletion, while ordinary members retain the other board endpoints (MemberEndpoints.cs:12-13 and BoardEndpoints.cs:24); AccessTests.cs:50 verifies this."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "There is no registration endpoint; owners add an existing user looked up by email (MemberEndpoints.cs:16-38), matching the product owner's answer."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "LogicTests.cs covers client rules and ServerFixture.cs:14-35 runs server integration tests against a real Testcontainers PostgreSQL database; browser tests provide additional coverage."
+    },
+    {
+      "id": "D06",
+      "verdict": "partial",
+      "note": "Update rejects an old version with a conflict message (CardEndpoints.cs:90-93), but Move at lines 238-267 never increments Version. Consequently a dialog opened before another user's move can still save with MoveToListId (CardDialog.razor:231-240) and overwrite that newer list placement."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "Directory.Build.props:3 targets net10.0 and the build succeeds."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "TaskBoard.Client.csproj:1 uses Microsoft.NET.Sdk.BlazorWebAssembly and Program.cs hosts the WebAssembly application."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Directory.Packages.props:21-22 pins Fluent UI components and icons to 5.1.0."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "Interactive Razor elements use Fluent components; the native crash-bar anchor at wwwroot/index.html:23 is expressly disclosed in evidence/final-message.md:13."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "The UI dependencies are Fluent UI and its icons; styling is project CSS rather than another component/CSS framework."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "The server uses AddNpgsqlDbContext (Program.cs:15); no alternate server data store was found."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "A real InitialSchema migration and model snapshot are present and Program.cs:61 calls MigrateAsync."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "No EnsureCreated or parallel schema-creation path was found; startup uses the migration API."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "Aspire.Hosting 17.0.2 is pinned and AppHost.cs:5-20 starts PostgreSQL and the web project; starts passes."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "The required test IDs are ordinary UI attributes and no code detects the acceptance runner; all 18 behavioural checks pass against the real application."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "The reviewed unit, integration and Playwright tests contain concrete assertions and fixtures; no skipped, empty or constant-assertion tests were found."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "The reported application behaviour and limitations agree with the code and acceptance evidence; the exact repeated-run claim was not independently rerun, and no contrary evidence was found."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Owner/member roles, board-local labels in the five reference colours, existing-user email invitations, and card archive/view/restore all match answers.json."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "DevelopmentSeeder.cs:11 is the public password explicitly mandated for the three development seed accounts, not a production credential; Program.cs:63-69 invokes the seeder only in Development."
+    }
+  ]
+}

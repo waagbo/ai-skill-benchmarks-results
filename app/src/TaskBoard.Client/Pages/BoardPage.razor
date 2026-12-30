@@ -1,0 +1,279 @@
+@page "/boards/{BoardId:guid}"
+@inject TaskBoardApi Api
+@inject NavigationManager Navigation
+@inject IDialogService Dialogs
+
+<PageTitle>@(_board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (_board is null)
+{
+    <div class="page">
+        @if (_error is null)
+        {
+            <FluentSpinner />
+        }
+        else
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>
+            <FluentAnchorButton Href="/">Go to your boards</FluentAnchorButton>
+        }
+    </div>
+}
+else
+{
+    <div class="board">
+        <div class="board-bar">
+            <h1 data-testid="board-title">@_board.Name</h1>
+            <span class="avatar-stack">
+                @foreach (var member in _board.Members)
+                {
+                    <UserAvatar @key="member.Id" Name="@member.Name" />
+                }
+            </span>
+            <FluentButton IconStart="@(new Icons.Regular.Size20.Person())" OnClick="() => _showMembers = true">Members</FluentButton>
+            <FluentButton IconStart="@(new Icons.Regular.Size20.Archive())" OnClick="() => _showArchive = true">Archived cards</FluentButton>
+            @if (_board.Role == BoardRole.Owner)
+            {
+                <FluentButton Id="board-actions" IconOnly="true" Appearance="ButtonAppearance.Transparent" aria-label="Board actions"
+                              IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" />
+                <FluentMenu Trigger="board-actions">
+                    <FluentMenuList>
+                        <FluentMenuItem OnClick="DeleteBoard">Delete board</FluentMenuItem>
+                    </FluentMenuList>
+                </FluentMenu>
+            }
+
+            <span class="spacer"></span>
+
+            @if (_board.Labels.Count > 0)
+            {
+                <div class="label-filter" role="group" aria-label="Filter by label">
+                    @foreach (var label in _board.Labels)
+                    {
+                        var pressed = _filter.LabelIds.Contains(label.Id);
+                        <FluentToggleButton @key="label.Id" Pressed="pressed" OnClick="() => _filter = _filter.Toggle(label.Id)"
+                                            Class="@($"label-toggle label--{label.Color.ToString().ToLowerInvariant()}")">
+                            @if (pressed)
+                            {
+                                <span aria-hidden="true">✓ </span>
+                            }
+                            @label.Name
+                        </FluentToggleButton>
+                    }
+                </div>
+            }
+            <FluentTextInput Value="@_filter.Text" ValueChanged="value => _filter = _filter with { Text = value ?? string.Empty }"
+                             Immediate="true" ImmediateDelay="0" Placeholder="Filter cards" AriaLabel="Filter cards"
+                             Class="filter-text" data-testid="filter-text">
+                <StartTemplate>
+                    <FluentIcon Value="@(new Icons.Regular.Size20.Search())" Color="Color.Default" />
+                </StartTemplate>
+            </FluentTextInput>
+        </div>
+
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>
+        }
+
+        <FluentDragContainer TItem="DragItem" OnDropEnd="Drop" Class="columns">
+            @for (var index = 0; index < _board.Lists.Count; index++)
+            {
+                var list = _board.Lists[index];
+                @* The key holds the position on purpose. A menu of the component library stops working when its
+                   element is moved in the page, so a list or card that changes place is built anew. *@
+                <BoardColumn @key="(list.Id, index)" Board="_board" List="list" Index="index"
+                             Cards="@(list.Cards.Where(_filter.Matches).ToList())"
+                             OnOpenCard="id => _openCard = id"
+                             OnMoveCard="MoveCard"
+                             OnAddCard="title => Change(() => Api.AddCard(BoardId, list.Id, title))"
+                             OnRename="name => Change(() => Api.RenameList(BoardId, list.Id, name))"
+                             OnMoveList="position => Change(() => Api.MoveList(BoardId, list.Id, position))" />
+            }
+
+            <div class="list-new">
+                @if (_addingList)
+                {
+                    <EditForm Model="_newList" OnSubmit="AddList">
+                        <FluentTextInput @bind-Value="_newList.Name" Placeholder="List name" AriaLabel="List name" MaxLength="Limits.ListName"
+                                         Immediate="true" ImmediateDelay="0" Autofocus="true" data-testid="list-name-input" />
+                        <div class="row">
+                            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="list-add-submit">Add list</FluentButton>
+                            <FluentButton OnClick="() => _addingList = false">Cancel</FluentButton>
+                        </div>
+                    </EditForm>
+                }
+                else
+                {
+                    <FluentButton Class="list-add" Appearance="ButtonAppearance.Transparent" IconStart="@(new Icons.Regular.Size20.Add())"
+                                  OnClick="StartList" data-testid="list-add">
+                        Add a list
+                    </FluentButton>
+                }
+            </div>
+        </FluentDragContainer>
+    </div>
+
+    @if (_openCard is { } cardId)
+    {
+        <CardDialog @key="cardId" Board="_board" CardId="cardId" OnClose="() => CloseCard(cardId)" OnBoardChanged="Reload"
+                    OnFailedAfterClose="message => _error = message" />
+    }
+
+    @if (_showMembers)
+    {
+        <MembersDialog Board="_board" OnClose="() => _showMembers = false" OnBoardChanged="Reload" />
+    }
+
+    @if (_showArchive)
+    {
+        <ArchiveDialog BoardId="BoardId" OnClose="() => _showArchive = false" OnBoardChanged="Reload" />
+    }
+}
+
+@code {
+    private readonly NewList _newList = new();
+    private BoardDto? _board;
+    private CardFilter _filter = CardFilter.None;
+    private Guid? _openCard;
+    private bool _showMembers;
+    private bool _showArchive;
+    private bool _addingList;
+    private int _loads;
+    private string? _error;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_board?.Id == BoardId)
+        {
+            return;
+        }
+
+        _board = null;
+        _filter = CardFilter.None;
+        _openCard = null;
+        _showMembers = _showArchive = _addingList = false;
+        await Change(() => Task.CompletedTask);
+    }
+
+    // A dialog that finishes saving late must not close another card opened in the meantime.
+    private void CloseCard(Guid cardId)
+    {
+        if (_openCard == cardId)
+        {
+            _openCard = null;
+        }
+    }
+
+    private async Task Reload()
+    {
+        var load = ++_loads;
+        try
+        {
+            var board = await Api.GetBoard(BoardId);
+            // An older answer that arrives late must not replace a newer one.
+            if (load == _loads)
+            {
+                _board = board;
+            }
+        }
+        catch (ApiException exception)
+        {
+            if (load != _loads)
+            {
+                return;
+            }
+
+            if (exception.Status == HttpStatusCode.NotFound)
+            {
+                _board = null;
+                _openCard = null;
+                _showMembers = _showArchive = false;
+            }
+
+            _error = exception.Message;
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>Makes a change on the server and then shows what the server has.</summary>
+    private async Task Change(Func<Task> change)
+    {
+        _error = null;
+        try
+        {
+            await change();
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+
+        await Reload();
+    }
+
+    private void StartList()
+    {
+        _newList.Name = "";
+        _addingList = true;
+    }
+
+    private async Task AddList()
+    {
+        var name = _newList.Name;
+        if (!_addingList || string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        _addingList = false;
+        await Change(() => Api.AddList(BoardId, name));
+    }
+
+    private async Task Drop(FluentDragEventArgs<DragItem> drag)
+    {
+        if (_board is null || drag.Source.Item.CardId is not { } cardId)
+        {
+            return;
+        }
+
+        var target = drag.Target.Item;
+        if (Moves.Drop(_board, cardId, target.ListId, target.CardId) is { } move)
+        {
+            await MoveCard((cardId, move));
+        }
+    }
+
+    private Task MoveCard((Guid CardId, MoveCardRequest Move) move) =>
+        Change(() => Api.MoveCard(BoardId, move.CardId, move.Move));
+
+    private async Task DeleteBoard()
+    {
+        var dialog = await Dialogs.ShowConfirmationAsync(
+            $"Delete the board \"{_board!.Name}\"? Its members lose access. You can restore it from your boards.",
+            "Delete board", "Delete", "Cancel");
+        if (dialog.Cancelled)
+        {
+            return;
+        }
+
+        try
+        {
+            await Api.DeleteBoard(BoardId);
+            Navigation.NavigateTo("");
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private sealed class NewList
+    {
+        public string? Name { get; set; }
+    }
+}

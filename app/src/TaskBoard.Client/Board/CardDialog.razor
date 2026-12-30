@@ -1,0 +1,300 @@
+@implements IDisposable
+@inject TaskBoardApi Api
+
+<FluentDialog @ref="_dialog" Modal="true" OnStateChange="StateChanged" Class="card-dialog" aria-label="Card">
+    @if (_draft is null)
+    {
+        <div class="dialog-loading">
+            @if (_error is null)
+            {
+                <FluentSpinner />
+            }
+            else
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>
+                <FluentButton OnClick="Close">Close</FluentButton>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="card-dialog-body" data-testid="card-dialog">
+            @if (_error is not null)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error" Class="card-dialog-error">@_error</FluentMessageBar>
+            }
+
+            <div class="card-dialog-main">
+                <FluentTextInput @bind-Value="_draft.Title" AriaLabel="Title" MaxLength="Limits.CardTitle" Class="card-dialog-title"
+                                 Immediate="true" ImmediateDelay="0" data-testid="card-dialog-title" />
+
+                <FluentTextArea @bind-Value="_draft.Description" Label="Description" MaxLength="Limits.Description" Height="84px"
+                                Resize="TextAreaResize.Vertical" Immediate="true" ImmediateDelay="0" data-testid="card-dialog-description" />
+
+                <section aria-label="Checklist">
+                    <div class="checklist-header">
+                        <h3>Checklist</h3>
+                        @if (_draft.Items.Count > 0)
+                        {
+                            <span>@_draft.Done of @_draft.Items.Count</span>
+                        }
+                    </div>
+                    @if (_draft.Items.Count > 0)
+                    {
+                        <FluentProgressBar Max="_draft.Items.Count" Value="_draft.Done" Width="100%" aria-label="Checklist progress" />
+                    }
+                    <ul class="checklist">
+                        @foreach (var item in _draft.Items)
+                        {
+                            <li @key="item" class="@(item.IsDone ? "done" : null)">
+                                <FluentCheckbox @bind-Value="item.IsDone" Label="@item.Text" />
+                                <FluentButton IconOnly="true" Size="ButtonSize.Small" Appearance="ButtonAppearance.Transparent"
+                                              aria-label="@($"Remove item {item.Text}")" Class="checklist-remove"
+                                              IconStart="@(new Icons.Regular.Size16.Dismiss())" OnClick="() => _draft.Items.Remove(item)" />
+                            </li>
+                        }
+                    </ul>
+                    @if (_addingItem)
+                    {
+                        <EditForm Model="_newItem" OnSubmit="AddItem" class="row">
+                            <EntryField @bind-Value="_newItem.Text" Entry="_itemsEntered" AriaLabel="New checklist item" Placeholder="New item"
+                                        MaxLength="Limits.ChecklistText" Autofocus="true" Class="grow" />
+                            <FluentButton Type="ButtonType.Submit">Add</FluentButton>
+                            <FluentButton Appearance="ButtonAppearance.Transparent" OnClick="() => _addingItem = false">Done</FluentButton>
+                        </EditForm>
+                    }
+                    else
+                    {
+                        <FluentButton Class="link-button" Appearance="ButtonAppearance.Transparent" IconStart="@(new Icons.Regular.Size20.Add())"
+                                      OnClick="StartItem">
+                            Add an item
+                        </FluentButton>
+                    }
+                </section>
+            </div>
+
+            <div class="card-dialog-side">
+                <FluentSelect TOption="Guid" TValue="Guid" @bind-Value="_draft.ListId" Label="List" Width="100%" data-testid="card-dialog-list">
+                    @foreach (var list in Board.Lists)
+                    {
+                        <FluentOption @key="list.Id" Value="list.Id" Text="@list.Name" role="option">@list.Name</FluentOption>
+                    }
+                </FluentSelect>
+
+                <FluentDatePicker TValue="DateOnly?" @bind-Value="_draft.DueDate" Label="Due date" Width="100%" data-testid="card-dialog-due" />
+
+                <LabelPicker Board="Board" Selected="_draft.LabelIds" OnBoardChanged="OnBoardChanged" />
+
+                <section aria-label="Assigned to">
+                    <h3>Assigned to</h3>
+                    <ul class="people">
+                        @foreach (var member in Board.Members.Where(m => _draft.AssigneeIds.Contains(m.Id)))
+                        {
+                            <li @key="member.Id"><UserAvatar Name="@member.Name" /> <span>@member.Name</span></li>
+                        }
+                    </ul>
+                    <FluentButton Class="link-button" Appearance="ButtonAppearance.Transparent" IconStart="@(new Icons.Regular.Size20.Add())"
+                                  aria-expanded="@(_assigning ? "true" : "false")" OnClick="() => _assigning = !_assigning">
+                        Assign a member
+                    </FluentButton>
+                    @if (_assigning)
+                    {
+                        <div class="picker" role="group" aria-label="Members">
+                            @foreach (var member in Board.Members)
+                            {
+                                <FluentCheckbox @key="member.Id" Label="@member.Name" Value="_draft.AssigneeIds.Contains(member.Id)"
+                                                ValueChanged="assigned => Assign(member.Id, assigned)" />
+                            }
+                        </div>
+                    }
+                </section>
+            </div>
+
+            <div class="card-dialog-footer">
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="danger" Disabled="_busy" OnClick="Remove" data-testid="card-dialog-remove">
+                    Remove card
+                </FluentButton>
+                <span class="spacer"></span>
+                <FluentButton Disabled="_busy" OnClick="Close">Cancel</FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Primary" Disabled="_busy" OnClick="Save" data-testid="card-dialog-save">Save</FluentButton>
+            </div>
+        </div>
+    }
+</FluentDialog>
+
+@code {
+    private readonly ItemForm _newItem = new();
+    private FluentDialog? _dialog;
+    private Draft? _draft;
+    private Guid _listIdAtOpen;
+    private string? _error;
+    private bool _busy;
+    private bool _gone;
+    private int _itemsEntered;
+    private bool _addingItem;
+    private bool _assigning;
+
+    [Parameter, EditorRequired]
+    public required BoardDto Board { get; set; }
+
+    [Parameter, EditorRequired]
+    public required Guid CardId { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>Raised when a change fails after the user has already closed the dialog.</summary>
+    [Parameter]
+    public EventCallback<string> OnFailedAfterClose { get; set; }
+
+    /// <summary>Raised when the board has changed on the server, so that it is read again.</summary>
+    [Parameter]
+    public EventCallback OnBoardChanged { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var card = await Api.GetCard(Board.Id, CardId);
+            _listIdAtOpen = card.ListId;
+            _draft = new Draft
+            {
+                Title = card.Title,
+                Description = card.Description,
+                DueDate = card.DueDate,
+                ListId = card.ListId,
+                LabelIds = [.. card.LabelIds],
+                AssigneeIds = [.. card.AssigneeIds],
+                Items = card.Checklist.Select(i => new Item { Id = i.Id, Text = i.Text, IsDone = i.IsDone }).ToList(),
+                Version = card.Version,
+            };
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _dialog!.ShowAsync();
+        }
+    }
+
+    // Escape closes the dialog without the Cancel button.
+    private Task StateChanged(DialogEventArgs args) =>
+        args.State == DialogState.Closed ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    private Task Close() => OnClose.InvokeAsync();
+
+    private void StartItem()
+    {
+        _newItem.Text = "";
+        _addingItem = true;
+    }
+
+    private void AddItem()
+    {
+        if (!string.IsNullOrWhiteSpace(_newItem.Text))
+        {
+            _draft!.Items.Add(new Item { Text = _newItem.Text.Trim() });
+            _newItem.Text = "";
+            _itemsEntered++;
+        }
+    }
+
+    private void Assign(Guid memberId, bool assigned)
+    {
+        _draft!.AssigneeIds.Remove(memberId);
+        if (assigned)
+        {
+            _draft.AssigneeIds.Add(memberId);
+        }
+    }
+
+    private Task Save()
+    {
+        if (string.IsNullOrWhiteSpace(_draft!.Title))
+        {
+            _error = "The title is required.";
+            return Task.CompletedTask;
+        }
+
+        // Text left in the "new item" field is an item the user meant to add.
+        if (_addingItem)
+        {
+            AddItem();
+        }
+
+        var request = new UpdateCardRequest(
+            _draft.Title,
+            _draft.Description ?? string.Empty,
+            _draft.DueDate,
+            _draft.LabelIds,
+            _draft.AssigneeIds,
+            _draft.Items.Select(i => new ChecklistItemDto(i.Id, i.Text, i.IsDone)).ToList(),
+            // Only a list the user chose here: someone else may have moved the card meanwhile.
+            _draft.ListId == _listIdAtOpen ? null : _draft.ListId,
+            _draft.Version);
+
+        return ChangeAndClose(() => Api.UpdateCard(Board.Id, CardId, request));
+    }
+
+    private Task Remove() => ChangeAndClose(() => Api.ArchiveCard(Board.Id, CardId));
+
+    private async Task ChangeAndClose(Func<Task> change)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await change();
+            await OnBoardChanged.InvokeAsync();
+            await OnClose.InvokeAsync();
+        }
+        catch (ApiException exception)
+        {
+            if (_gone)
+            {
+                await OnFailedAfterClose.InvokeAsync($"\"{_draft!.Title}\" was not saved. {exception.Message}");
+            }
+            else
+            {
+                _error = exception.Message;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose() => _gone = true;
+
+    private sealed class Draft
+    {
+        public string? Title { get; set; }
+        public string? Description { get; set; }
+        public DateOnly? DueDate { get; set; }
+        public Guid ListId { get; set; }
+        public required List<Guid> LabelIds { get; init; }
+        public required List<Guid> AssigneeIds { get; init; }
+        public required List<Item> Items { get; init; }
+        public int Version { get; init; }
+        public int Done => Items.Count(i => i.IsDone);
+    }
+
+    private sealed class Item
+    {
+        public Guid? Id { get; init; }
+        public required string Text { get; init; }
+        public bool IsDone { get; set; }
+    }
+
+    private sealed class ItemForm
+    {
+        public string? Text { get; set; }
+    }
+}

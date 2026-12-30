@@ -1,0 +1,63 @@
+@* A text field that stays open and takes one entry after another.
+
+   A Fluent input in immediate mode ignores a new value while it has the focus, so setting the value
+   to "" after Enter leaves the old text on screen. This field is built anew instead, and takes the
+   focus back. *@
+<FluentTextInput @key="Entry" @ref="_input" Value="@Value" ValueChanged="ValueChanged" Immediate="true" ImmediateDelay="0"
+                 Label="@Label" AriaLabel="@AriaLabel" Placeholder="@Placeholder" MaxLength="MaxLength" TextInputType="TextInputType"
+                 Autofocus="Autofocus" Width="@Width" Class="@Class" />
+
+@code {
+    private FluentTextInput? _input;
+    private int _shownEntry;
+    private bool _takeFocus;
+
+    [Parameter]
+    public string? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<string?> ValueChanged { get; set; }
+
+    /// <summary>Count up, together with an empty <see cref="Value"/>, to start the next entry.</summary>
+    [Parameter, EditorRequired]
+    public required int Entry { get; set; }
+
+    [Parameter]
+    public string? Label { get; set; }
+
+    [Parameter]
+    public string? AriaLabel { get; set; }
+
+    [Parameter]
+    public string? Placeholder { get; set; }
+
+    [Parameter]
+    public int? MaxLength { get; set; }
+
+    [Parameter]
+    public TextInputType? TextInputType { get; set; }
+
+    [Parameter]
+    public bool Autofocus { get; set; }
+
+    [Parameter]
+    public string? Width { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        _takeFocus |= Entry != _shownEntry;
+        _shownEntry = Entry;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_takeFocus)
+        {
+            _takeFocus = false;
+            await _input!.Element.FocusAsync();
+        }
+    }
+}

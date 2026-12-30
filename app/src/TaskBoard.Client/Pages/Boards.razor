@@ -1,0 +1,124 @@
+@page "/"
+@inject TaskBoardApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>Your boards · Task board</PageTitle>
+
+<div class="page">
+    <h1>Your boards</h1>
+
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>
+    }
+
+    @if (_boards is null)
+    {
+        <FluentSpinner />
+    }
+    else
+    {
+        <div class="board-tiles">
+            @foreach (var board in _boards)
+            {
+                <FluentAnchorButton @key="board.Id" Href="@($"boards/{board.Id}")" Class="board-tile" data-testid="board-tile">
+                    <span class="board-tile-name">@board.Name</span>
+                </FluentAnchorButton>
+            }
+
+            @if (_creating)
+            {
+                <EditForm Model="_form" OnSubmit="Create" class="board-new">
+                    <FluentTextInput @bind-Value="_form.Name" Label="Board name" MaxLength="Limits.BoardName"
+                                     Immediate="true" ImmediateDelay="0" Autofocus="true" data-testid="board-name-input" />
+                    <div class="row">
+                        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="board-create-submit">
+                            Create
+                        </FluentButton>
+                        <FluentButton OnClick="() => _creating = false">Cancel</FluentButton>
+                    </div>
+                </EditForm>
+            }
+            else
+            {
+                <FluentButton Class="board-create" IconStart="@(new Icons.Regular.Size20.Add())" OnClick="StartCreate" data-testid="board-create">
+                    Create a board
+                </FluentButton>
+            }
+        </div>
+
+        @if (_deleted.Count > 0)
+        {
+            <section class="deleted-boards">
+                <h2>Deleted boards</h2>
+                <ul>
+                    @foreach (var board in _deleted)
+                    {
+                        <li @key="board.Id">
+                            <span>@board.Name</span>
+                            <FluentButton OnClick="() => Restore(board.Id)" aria-label="@($"Restore {board.Name}")">Restore</FluentButton>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+    }
+</div>
+
+@code {
+    private readonly Form _form = new();
+    private List<BoardSummaryDto>? _boards;
+    private List<DeletedBoardDto> _deleted = [];
+    private bool _creating;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => Run(Load);
+
+    private async Task Load()
+    {
+        _boards = await Api.GetBoards();
+        _deleted = await Api.GetDeletedBoards();
+    }
+
+    private void StartCreate()
+    {
+        _form.Name = "";
+        _creating = true;
+    }
+
+    private Task Create() => Run(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(_form.Name) || !_creating)
+        {
+            return;
+        }
+
+        _creating = false;
+        var board = await Api.CreateBoard(_form.Name);
+        Navigation.NavigateTo($"boards/{board.Id}");
+    });
+
+    private Task Restore(Guid boardId) => Run(async () =>
+    {
+        await Api.RestoreBoard(boardId);
+        await Load();
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        _error = null;
+        try
+        {
+            await action();
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private sealed class Form
+    {
+        public string? Name { get; set; }
+    }
+}

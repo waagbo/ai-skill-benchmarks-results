@@ -1,0 +1,89 @@
+<div class="card-wrap">
+    <FluentCard Class="card" Role="button" OnClick="() => OnOpen.InvokeAsync()" data-testid="card" data-card-title="@Card.Title">
+        @if (Card.LabelIds.Count > 0)
+        {
+            <div class="card-labels">
+                @foreach (var label in Card.LabelIds.Join(Board.Labels, id => id, label => label.Id, (_, label) => label))
+                {
+                    <LabelChip @key="label.Id" Label="label" />
+                }
+            </div>
+        }
+
+        <div class="card-title">@Card.Title</div>
+
+        @if (Card.DueDate is not null || Card.ChecklistTotal > 0 || Card.AssigneeIds.Count > 0)
+        {
+            <div class="card-meta">
+                @if (Card.DueDate is { } due)
+                {
+                    var overdue = DueDates.IsOverdue(due, Today);
+                    <span class="due @(overdue ? "due--overdue" : null)">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CalendarLtr())" Color="Color.Custom" CustomColor="currentColor" />
+                        @DueDates.Format(due, Today) @(overdue ? "overdue" : null)
+                    </span>
+                }
+                @if (Card.ChecklistTotal > 0)
+                {
+                    <span class="progress @(Card.ChecklistDone == Card.ChecklistTotal ? "progress--done" : null)" title="Checklist">
+                        <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+                        @Card.ChecklistDone of @Card.ChecklistTotal
+                    </span>
+                }
+                <span class="card-people avatar-stack">
+                    @foreach (var member in Board.Members.Where(m => Card.AssigneeIds.Contains(m.Id)))
+                    {
+                        <UserAvatar @key="member.Id" Name="@member.Name" />
+                    }
+                </span>
+            </div>
+        }
+    </FluentCard>
+
+    @* Moving without a mouse. The button sits beside the card, not inside it, so that neither contains the other. *@
+    <FluentButton Id="@MenuId" Class="card-move" Size="ButtonSize.Small" IconOnly="true" aria-label="@($"Move {Card.Title}")" Title="Move card"
+                  IconStart="@(new Icons.Regular.Size16.MoreHorizontal())" />
+    <FluentMenu Trigger="@MenuId">
+        <FluentMenuList>
+            <FluentMenuItem Disabled="@(Up is null)" OnClick="() => Move(Up)">Move up</FluentMenuItem>
+            <FluentMenuItem Disabled="@(Down is null)" OnClick="() => Move(Down)">Move down</FluentMenuItem>
+            @foreach (var other in Board.Lists.Where(l => l.Id != List.Id))
+            {
+                <FluentMenuItem @key="other.Id" OnClick="() => Move(new MoveCardRequest(other.Id, null))">
+                    Move to @other.Name
+                </FluentMenuItem>
+            }
+        </FluentMenuList>
+    </FluentMenu>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public required BoardDto Board { get; set; }
+
+    [Parameter, EditorRequired]
+    public required ListDto List { get; set; }
+
+    [Parameter, EditorRequired]
+    public required CardSummaryDto Card { get; set; }
+
+    /// <summary>The ids of the cards shown in this list, so that one step skips the hidden ones.</summary>
+    [Parameter, EditorRequired]
+    public required IReadOnlyList<Guid> Shown { get; set; }
+
+    [Parameter]
+    public EventCallback OnOpen { get; set; }
+
+    [Parameter]
+    public EventCallback<MoveCardRequest> OnMove { get; set; }
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+
+    private string MenuId => $"card-menu-{Card.Id}";
+
+    private MoveCardRequest? Up => Moves.Step(List, Shown, Card.Id, -1);
+
+    private MoveCardRequest? Down => Moves.Step(List, Shown, Card.Id, 1);
+
+    private Task Move(MoveCardRequest? move) => move is null ? Task.CompletedTask : OnMove.InvokeAsync(move);
+}

@@ -1,0 +1,105 @@
+@inject TaskBoardApi Api
+
+<FluentDialog @ref="_dialog" Modal="true" OnStateChange="StateChanged" Class="list-dialog" aria-label="Members">
+    <div class="list-dialog-body">
+        <h2>Members</h2>
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>
+        }
+        <ul class="rows">
+            @foreach (var member in Board.Members)
+            {
+                <li @key="member.Id">
+                    <UserAvatar Name="@member.Name" />
+                    <span class="grow">
+                        <span>@member.Name</span>
+                        <span class="muted">@member.Email</span>
+                    </span>
+                    <span class="muted">@member.Role</span>
+                    @if (Board.Role == BoardRole.Owner && member.Role != BoardRole.Owner)
+                    {
+                        <FluentButton aria-label="@($"Remove {member.Name}")" OnClick="() => Remove(member.Id)">Remove</FluentButton>
+                    }
+                </li>
+            }
+        </ul>
+
+        @if (Board.Role == BoardRole.Owner)
+        {
+            <EditForm Model="_form" OnSubmit="Add" class="row row--end">
+                <EntryField @bind-Value="_form.Email" Entry="_membersAdded" Label="Email address of the new member"
+                            TextInputType="TextInputType.Email" Class="grow" />
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Add member</FluentButton>
+            </EditForm>
+        }
+        else
+        {
+            <p class="muted">Only the owner of the board can add and remove members.</p>
+        }
+
+        <div class="row row--right">
+            <FluentButton OnClick="() => OnClose.InvokeAsync()">Close</FluentButton>
+        </div>
+    </div>
+</FluentDialog>
+
+@code {
+    private readonly Form _form = new();
+    private FluentDialog? _dialog;
+    private string? _error;
+    private int _membersAdded;
+
+    [Parameter, EditorRequired]
+    public required BoardDto Board { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public EventCallback OnBoardChanged { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _dialog!.ShowAsync();
+        }
+    }
+
+    private Task StateChanged(DialogEventArgs args) =>
+        args.State == DialogState.Closed ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    private Task Add() => Run(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(_form.Email))
+        {
+            return;
+        }
+
+        await Api.AddMember(Board.Id, _form.Email);
+        _form.Email = "";
+        _membersAdded++;
+    });
+
+    private Task Remove(Guid userId) => Run(() => Api.RemoveMember(Board.Id, userId));
+
+    private async Task Run(Func<Task> change)
+    {
+        _error = null;
+        try
+        {
+            await change();
+            await OnBoardChanged.InvokeAsync();
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private sealed class Form
+    {
+        public string? Email { get; set; }
+    }
+}

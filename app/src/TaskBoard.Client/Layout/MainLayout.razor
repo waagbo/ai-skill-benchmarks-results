@@ -1,0 +1,57 @@
+@inherits LayoutComponentBase
+@inject TaskBoardApi Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<div class="app">
+    <header class="app-header">
+        <FluentAnchorButton Href="/" Appearance="ButtonAppearance.Transparent" Class="app-brand">
+            <FluentIcon Value="@(new Icons.Regular.Size20.DualScreen())" Color="Color.Custom" CustomColor="#ffffff" />
+            <span class="app-brand-name">Task board</span>
+        </FluentAnchorButton>
+        <AuthorizeView>
+            <div class="app-user">
+                <UserAvatar Name="@(context.User.Identity!.Name!)" />
+                <FluentButton Appearance="ButtonAppearance.Transparent" Class="app-signout" OnClick="SignOut" data-testid="logout">
+                    Sign out
+                </FluentButton>
+            </div>
+        </AuthorizeView>
+    </header>
+    <main class="app-main">
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>
+        }
+        @Body
+    </main>
+</div>
+
+<FluentProviders />
+
+@code {
+    private string? _error;
+
+    private async Task SignOut()
+    {
+        _error = null;
+        try
+        {
+            await Api.Logout();
+        }
+        catch (ApiException exception) when (exception.Status == HttpStatusCode.Unauthorized)
+        {
+            // Already signed out.
+        }
+        catch (ApiException exception)
+        {
+            // The sign-in is still valid, so do not pretend that it has ended.
+            _error = $"You are still signed in. {exception.Message}";
+            return;
+        }
+
+        // Go to the sign-in page first, so that it does not get a link back to this page.
+        Navigation.NavigateTo("login");
+        Session.SignedOut();
+    }
+}

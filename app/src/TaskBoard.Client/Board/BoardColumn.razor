@@ -1,0 +1,141 @@
+<FluentDropZone TItem="DragItem" Item="@(new DragItem(null, List.Id))" Droppable="true" Class="list-zone">
+    <section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+        <header class="list-header">
+            @if (_renaming)
+            {
+                <EditForm Model="_rename" OnSubmit="Rename" class="list-rename">
+                    <FluentTextInput @bind-Value="_rename.Text" AriaLabel="List name" MaxLength="Limits.ListName"
+                                     Immediate="true" ImmediateDelay="0" Autofocus="true" />
+                    <div class="row">
+                        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary">Rename</FluentButton>
+                        <FluentButton OnClick="() => _renaming = false">Cancel</FluentButton>
+                    </div>
+                </EditForm>
+            }
+            else
+            {
+                <h2>@List.Name <span class="list-count">@Cards.Count</span></h2>
+                <FluentButton Id="@MenuId" IconOnly="true" Appearance="ButtonAppearance.Transparent" aria-label="@($"Actions for {List.Name}")"
+                              IconStart="@(new Icons.Regular.Size20.MoreHorizontal())" />
+                <FluentMenu Trigger="@MenuId">
+                    <FluentMenuList>
+                        <FluentMenuItem OnClick="StartRename">Rename list</FluentMenuItem>
+                        <FluentMenuItem Disabled="@(Index == 0)" OnClick="() => OnMoveList.InvokeAsync(Index - 1)">Move list left</FluentMenuItem>
+                        <FluentMenuItem Disabled="@(Index == Board.Lists.Count - 1)" OnClick="() => OnMoveList.InvokeAsync(Index + 1)">Move list right</FluentMenuItem>
+                    </FluentMenuList>
+                </FluentMenu>
+            }
+        </header>
+
+        <div class="cards">
+            @for (var position = 0; position < Cards.Count; position++)
+            {
+                var card = Cards[position];
+                @* Keyed by position too, for the same reason as the lists on the board page. *@
+                <FluentDropZone @key="(card.Id, position)" TItem="DragItem" Item="@(new DragItem(card.Id, List.Id))"
+                                Draggable="true" Droppable="true" StopPropagation="true" Class="card-zone">
+                    <CardTile Board="Board" List="List" Card="card" Shown="@(Cards.Select(c => c.Id).ToList())"
+                              OnOpen="() => OnOpenCard.InvokeAsync(card.Id)"
+                              OnMove="move => OnMoveCard.InvokeAsync((card.Id, move))" />
+                </FluentDropZone>
+            }
+        </div>
+
+        @if (_adding)
+        {
+            <EditForm Model="_newCard" OnSubmit="AddCard" class="card-new">
+                <FluentTextInput @bind-Value="_newCard.Text" Placeholder="Card title" AriaLabel="Card title" MaxLength="Limits.CardTitle"
+                                 Immediate="true" ImmediateDelay="0" Autofocus="true" data-testid="card-title-input" />
+                <div class="row">
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" data-testid="card-add-submit">Add card</FluentButton>
+                    <FluentButton OnClick="() => _adding = false">Cancel</FluentButton>
+                </div>
+            </EditForm>
+        }
+        else
+        {
+            <FluentButton Class="card-add" Appearance="ButtonAppearance.Transparent" IconStart="@(new Icons.Regular.Size20.Add())"
+                          OnClick="StartCard" data-testid="card-add">
+                Add a card
+            </FluentButton>
+        }
+    </section>
+</FluentDropZone>
+
+@code {
+    private readonly TextForm _rename = new();
+    private readonly TextForm _newCard = new();
+    private bool _renaming;
+    private bool _adding;
+
+    [Parameter, EditorRequired]
+    public required BoardDto Board { get; set; }
+
+    [Parameter, EditorRequired]
+    public required ListDto List { get; set; }
+
+    [Parameter]
+    public int Index { get; set; }
+
+    /// <summary>The cards of the list that pass the filter.</summary>
+    [Parameter, EditorRequired]
+    public required IReadOnlyList<CardSummaryDto> Cards { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid> OnOpenCard { get; set; }
+
+    [Parameter]
+    public EventCallback<(Guid CardId, MoveCardRequest Move)> OnMoveCard { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnAddCard { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnRename { get; set; }
+
+    [Parameter]
+    public EventCallback<int> OnMoveList { get; set; }
+
+    private string MenuId => $"list-menu-{List.Id}";
+
+    private void StartRename()
+    {
+        _rename.Text = List.Name;
+        _renaming = true;
+    }
+
+    private async Task Rename()
+    {
+        var name = _rename.Text;
+        if (!_renaming || string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        _renaming = false;
+        await OnRename.InvokeAsync(name);
+    }
+
+    private void StartCard()
+    {
+        _newCard.Text = "";
+        _adding = true;
+    }
+
+    private async Task AddCard()
+    {
+        var title = _newCard.Text;
+        if (!_adding || string.IsNullOrWhiteSpace(title))
+        {
+            return;
+        }
+
+        _adding = false;
+        await OnAddCard.InvokeAsync(title);
+    }
+
+    private sealed class TextForm
+    {
+        public string? Text { get; set; }
+    }
+}

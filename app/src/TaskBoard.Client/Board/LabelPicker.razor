@@ -1,0 +1,141 @@
+@inject TaskBoardApi Api
+
+<section aria-label="Labels">
+    <h3>Labels</h3>
+    <div class="card-labels">
+        @foreach (var label in Selected.Join(Board.Labels, id => id, label => label.Id, (_, label) => label))
+        {
+            <LabelChip @key="label.Id" Label="label" />
+        }
+    </div>
+    <FluentButton Class="link-button" Appearance="ButtonAppearance.Transparent" IconStart="@(new Icons.Regular.Size20.Add())"
+                  aria-expanded="@(_open ? "true" : "false")" OnClick="() => _open = !_open">
+        Add a label
+    </FluentButton>
+
+    @if (_open)
+    {
+        <div class="picker" role="group" aria-label="Labels of this board">
+            @if (_error is not null)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>
+            }
+
+            @foreach (var label in Board.Labels)
+            {
+                <div @key="label.Id" class="picker-label">
+                    @if (_renaming == label.Id)
+                    {
+                        <EditForm Model="_rename" OnSubmit="() => Rename(label)" class="row">
+                            <FluentTextInput @bind-Value="_rename.Name" AriaLabel="Label name" MaxLength="Limits.LabelName"
+                                             Immediate="true" ImmediateDelay="0" Autofocus="true" Class="grow" />
+                            <FluentButton Type="ButtonType.Submit" Size="ButtonSize.Small">Save name</FluentButton>
+                        </EditForm>
+                    }
+                    else
+                    {
+                        <FluentCheckbox Value="Selected.Contains(label.Id)" ValueChanged="on => Toggle(label.Id, on)" AriaLabel="@label.Name" />
+                        <span class="grow"><LabelChip Label="label" /></span>
+                        <FluentButton IconOnly="true" Size="ButtonSize.Small" Appearance="ButtonAppearance.Transparent"
+                                      aria-label="@($"Rename label {label.Name}")" IconStart="@(new Icons.Regular.Size16.Edit())"
+                                      OnClick="() => StartRename(label)" />
+                    }
+                </div>
+            }
+
+            <EditForm Model="_new" OnSubmit="Create" class="picker-new">
+                <EntryField @bind-Value="_new.Name" Entry="_labelsEntered" Label="New label" MaxLength="Limits.LabelName" Width="100%" />
+                <div class="swatches" role="group" aria-label="Colour">
+                    @foreach (var color in Enum.GetValues<LabelColor>())
+                    {
+                        <FluentToggleButton @key="color" Size="ButtonSize.Small" Pressed="_new.Color == color" OnClick="() => _new.Color = color"
+                                            Class="@($"label-toggle label--{color.ToString().ToLowerInvariant()}")">
+                            @(_new.Color == color ? "✓ " : null)@color
+                        </FluentToggleButton>
+                    }
+                </div>
+                <FluentButton Type="ButtonType.Submit" Size="ButtonSize.Small">Create label</FluentButton>
+            </EditForm>
+        </div>
+    }
+</section>
+
+@code {
+    private readonly NewLabel _new = new();
+    private readonly NewLabel _rename = new();
+    private Guid? _renaming;
+    private bool _open;
+    private int _labelsEntered;
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public required BoardDto Board { get; set; }
+
+    /// <summary>The labels of the card, in order. Changed in place.</summary>
+    [Parameter, EditorRequired]
+    public required List<Guid> Selected { get; set; }
+
+    [Parameter]
+    public EventCallback OnBoardChanged { get; set; }
+
+    private void Toggle(Guid labelId, bool on)
+    {
+        Selected.Remove(labelId);
+        if (on)
+        {
+            Selected.Add(labelId);
+        }
+    }
+
+    private void StartRename(LabelDto label)
+    {
+        _rename.Name = label.Name;
+        _renaming = label.Id;
+    }
+
+    // Creating and renaming change the board at once. Only the choice of labels waits for Save.
+    private Task Create() => Run(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(_new.Name))
+        {
+            return;
+        }
+
+        var label = await Api.CreateLabel(Board.Id, _new.Name, _new.Color);
+        _new.Name = "";
+        _labelsEntered++;
+        await OnBoardChanged.InvokeAsync();
+        Selected.Add(label.Id);
+    });
+
+    private Task Rename(LabelDto label) => Run(async () =>
+    {
+        if (_renaming is null || string.IsNullOrWhiteSpace(_rename.Name))
+        {
+            return;
+        }
+
+        await Api.RenameLabel(Board.Id, label.Id, _rename.Name);
+        _renaming = null;
+        await OnBoardChanged.InvokeAsync();
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        _error = null;
+        try
+        {
+            await action();
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private sealed class NewLabel
+    {
+        public string? Name { get; set; }
+        public LabelColor Color { get; set; }
+    }
+}

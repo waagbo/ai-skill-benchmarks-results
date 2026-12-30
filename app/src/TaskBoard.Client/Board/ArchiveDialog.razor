@@ -1,0 +1,93 @@
+@using System.Globalization
+@inject TaskBoardApi Api
+
+<FluentDialog @ref="_dialog" Modal="true" OnStateChange="StateChanged" Class="list-dialog" aria-label="Archived cards">
+    <div class="list-dialog-body">
+        <h2>Archived cards</h2>
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>
+        }
+
+        @if (_cards is null)
+        {
+            @if (_error is null)
+            {
+                <FluentSpinner />
+            }
+        }
+        else if (_cards.Count == 0)
+        {
+            <p class="muted">No card is archived.</p>
+        }
+        else
+        {
+            <ul class="rows">
+                @foreach (var card in _cards)
+                {
+                    <li @key="card.Id">
+                        <span class="grow">
+                            <span>@card.Title</span>
+                            <span class="muted">
+                                From @card.ListName, removed @card.ArchivedAt.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture)
+                            </span>
+                        </span>
+                        <FluentButton aria-label="@($"Restore {card.Title}")" OnClick="() => Restore(card.Id)">Restore</FluentButton>
+                    </li>
+                }
+            </ul>
+        }
+
+        <div class="row row--right">
+            <FluentButton OnClick="() => OnClose.InvokeAsync()">Close</FluentButton>
+        </div>
+    </div>
+</FluentDialog>
+
+@code {
+    private FluentDialog? _dialog;
+    private List<ArchivedCardDto>? _cards;
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public required Guid BoardId { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public EventCallback OnBoardChanged { get; set; }
+
+    protected override Task OnInitializedAsync() => Run(() => Task.CompletedTask);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await _dialog!.ShowAsync();
+        }
+    }
+
+    private Task StateChanged(DialogEventArgs args) =>
+        args.State == DialogState.Closed ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    private Task Restore(Guid cardId) => Run(async () =>
+    {
+        await Api.RestoreCard(BoardId, cardId);
+        await OnBoardChanged.InvokeAsync();
+    });
+
+    private async Task Run(Func<Task> change)
+    {
+        _error = null;
+        try
+        {
+            await change();
+            _cards = await Api.GetArchivedCards(BoardId);
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+    }
+}

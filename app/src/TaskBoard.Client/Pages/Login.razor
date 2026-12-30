@@ -1,0 +1,76 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject TaskBoardApi Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<div class="login">
+    <EditForm Model="_form" OnSubmit="SignIn" class="login-form">
+        <h1>Sign in</h1>
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>
+        }
+        <FluentTextInput @bind-Value="_form.Email" Label="Email" TextInputType="TextInputType.Email" AutoComplete="username"
+                         Immediate="true" ImmediateDelay="0" Autofocus="true" data-testid="login-email" />
+        <FluentTextInput @bind-Value="_form.Password" Label="Password" TextInputType="TextInputType.Password" AutoComplete="current-password"
+                         Immediate="true" ImmediateDelay="0" data-testid="login-password" />
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="login-submit">
+            Sign in
+        </FluentButton>
+    </EditForm>
+</div>
+
+@code {
+    private readonly Form _form = new();
+    private string? _error;
+    private bool _busy;
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> Authentication { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if ((await Authentication).User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo(LocalPath.OrStart(ReturnUrl), replace: true);
+        }
+    }
+
+    private async Task SignIn()
+    {
+        _error = null;
+        if (string.IsNullOrWhiteSpace(_form.Email) || string.IsNullOrEmpty(_form.Password))
+        {
+            _error = "Enter your email and password.";
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var user = await Api.Login(_form.Email, _form.Password);
+            Session.SignedIn(user);
+            Navigation.NavigateTo(LocalPath.OrStart(ReturnUrl), replace: true);
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private sealed class Form
+    {
+        public string? Email { get; set; }
+        public string? Password { get; set; }
+    }
+}
