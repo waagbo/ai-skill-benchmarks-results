@@ -1,0 +1,47 @@
+@using System.Globalization
+@using TaskBoard.Client.State
+@inject ApiClient Api
+
+<FluentDialog @ref="_dialog" Modal="true" Class="side-window" OnStateChange="OnStateChangeAsync">
+    <div class="window-body">
+        <h2>Archived cards</h2>
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false">
+                @_error
+                <FluentButton Size="ButtonSize.Small" OnClick="ReloadAsync">Reload</FluentButton>
+            </FluentMessageBar>
+        }
+        @if (_cards is { Length: 0 })
+        {
+            <p>No cards have been archived.</p>
+        }
+        else if (_cards is not null)
+        {
+            <ul class="entries">
+                @foreach (var card in _cards)
+                {
+                    <li @key="card.Id">
+                        <div>
+                            <div class="chips">
+                                @foreach (var id in card.LabelIds)
+                                {
+                                    @if (Board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+                                    {
+                                        <LabelChip Label="label" />
+                                    }
+                                }
+                            </div>
+                            <div class="entry-title">@card.Title</div>
+                            <div class="entry-detail">From @card.ListName · archived @card.ArchivedAt.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture)</div>
+                        </div>
+                        <FluentButton OnClick="@(() => RestoreAsync(card))">Restore</FluentButton>
+                    </li>
+                }
+            </ul>
+        }
+        <div class="window-actions">
+            <FluentButton OnClick="CloseAsync">Close</FluentButton>
+        </div>
+    </div>
+</FluentDialog>

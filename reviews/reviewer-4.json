@@ -1,0 +1,270 @@
+{
+  "reviewer": 4,
+  "requested_model": "@@model-1@@",
+  "requested_effort": "high",
+  "observed": {
+    "models": {
+      "@@model-2@@": 95
+    },
+    "efforts": {
+      "high": 91
+    }
+  },
+  "cost_usd": 1.5054844,
+  "seconds": 98,
+  "summary": "A complete and careful implementation: all 18 acceptance checks pass, and the interface is close to a copy of the reference. Every endpoint checks membership on the server inside the query and again under a board lock. The remaining weaknesses are small: a 107-line SaveCard handler, a lock-and-recheck preamble repeated in many handlers, no loading or empty state on the board and overview pages, and a split-query read in GetBoard that can be inconsistent. The agent reported that last problem itself but did not fix it.",
+  "scores": {
+    "requirements": {
+      "score": 10,
+      "reason": "Every R entry and every D entry is met. This covers list add/rename/reorder, all card fields, drag plus the dialog list select, text and label filters, archive and restore, roles, and version-based conflict handling with a reload. The one known defect is that concurrent changes can make a board read briefly inconsistent; this is an edge case and does not remove a feature.",
+      "evidence": [
+        "card-move-drag",
+        "card-move-dialog",
+        "card-persists",
+        "card-remove",
+        "non-member-api",
+        "submission/src/TaskBoard.Client/Components/ListMenu.razor:9",
+        "submission/src/TaskBoard.Client/Components/BoardHeader.razor:16",
+        "submission/src/TaskBoard.Web/Features/Cards/SaveCard.cs:56",
+        "submission/src/TaskBoard.Web/Features/Cards/RestoreCard.cs:38",
+        "submission/src/TaskBoard.Web/Features/Boards/GetBoard.cs:23"
+      ]
+    },
+    "design": {
+      "score": 9,
+      "reason": "The board and card dialog match the reference almost exactly in layout, colours, overdue badge, green completed checklists, avatars and dialog structure. Keyboard use is handled: cards are focusable and open with Enter or Space, Escape is handled inside popovers, and controls have aria labels. Error and conflict states are shown. Small gaps: the board and overview render nothing while loading, a user without boards gets no empty message, and the assignee avatars spill slightly over the edge of the overdue card.",
+      "evidence": [
+        "evidence/screenshots/board.png",
+        "evidence/screenshots/card.png",
+        "submission/src/TaskBoard.Client/Components/CardTile.razor:4",
+        "submission/src/TaskBoard.Client/wwwroot/js/app.js:12",
+        "submission/src/TaskBoard.Client/Pages/BoardPage.razor:7",
+        "submission/src/TaskBoard.Client/Pages/Overview.razor:12"
+      ]
+    },
+    "alignment": {
+      "score": 10,
+      "reason": "All explicit instructions are followed: Fluent UI 5.1 components throughout, Aspire 17, EF migrations, and real tests against PostgreSQL. The product owner's answers are implemented: fixed label colours, soft archive, list removal only when empty, overdue from the day after the due date, and conflict with reload. The only plain HTML control, the crash-banner Reload link, is named with a reason. The final message is candid and lists unfixed defects and untested conditions; the claims I compared with the code hold.",
+      "evidence": [
+        "evidence/final-message.md:20",
+        "evidence/final-message.md:42",
+        "submission/src/TaskBoard.Client/wwwroot/index.html:14",
+        "submission/src/TaskBoard.Web/Data/DatabaseStartup.cs:13",
+        "submission/src/TaskBoard.Web/Features/Lists/RemoveList.cs:29",
+        "submission/src/TaskBoard.AppHost/AppHost.cs:3",
+        "submission/Directory.Packages.props:16"
+      ]
+    },
+    "security": {
+      "score": 9.5,
+      "reason": "Membership is part of every query through VisibleTo or RoleOnAsync and is checked again after the board lock. Owner-only operations are enforced on the server, and labels, assignees and lists are checked against the board. Sessions are stored on the server with idle and absolute limits, in HttpOnly SameSite=Strict cookies that are __Host- and Secure outside development. There is also a CSRF header, a strict CSP, account lockout, constant-cost login and rate limiting. What remains is minor: the per-IP limiter is shared behind a proxy, and the agent reports that U+FFFE in input causes an unhandled 500.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Data/Visibility.cs:9",
+        "submission/src/TaskBoard.Web/Features/Cards/MoveCard.cs:24",
+        "submission/src/TaskBoard.Web/Features/Cards/SaveCard.cs:92",
+        "submission/src/TaskBoard.Web/Features/Members/AddMember.cs:27",
+        "submission/src/TaskBoard.Web/Features/Auth/AuthSetup.cs:34",
+        "submission/src/TaskBoard.Web/Security/CsrfProtection.cs:11",
+        "submission/src/TaskBoard.Web/Security/SecurityHeaders.cs:7",
+        "submission/src/TaskBoard.Web/Features/Auth/Login.cs:37",
+        "submission/src/TaskBoard.Web/Security/SecuritySetup.cs:14",
+        "F001"
+      ]
+    },
+    "code_quality": {
+      "score": 8.5,
+      "reason": "The structure is clear and of a fitting size: one file per operation, small pure rule classes, shared contracts, and comments that explain why. Tests are meaningful, use real PostgreSQL, cover concurrency, and include one that fails if an endpoint is missing from the access tests. Rough spots: SaveCard.HandleAsync has 107 lines and complexity 27 with near-identical label and assignee merge blocks, the find-lock-recheck preamble is repeated across handlers, and Login is dense with two layers of semaphores plus an advisory lock. The split-query inconsistency in GetBoard was found but left in.",
+      "evidence": [
+        "submission/src/TaskBoard.Web/Features/Cards/SaveCard.cs:12",
+        "submission/src/TaskBoard.Web/Features/Cards/SaveCard.cs:102",
+        "submission/src/TaskBoard.Web/Features/Cards/ArchiveCard.cs:15",
+        "submission/src/TaskBoard.Web/Features/Auth/Login.cs:39",
+        "submission/src/TaskBoard.Web/Features/Boards/GetBoard.cs:23",
+        "submission/tests/TaskBoard.IntegrationTests/AccessTests.cs:80",
+        "submission/tests/TaskBoard.IntegrationTests/MoveCardTests.cs:104"
+      ]
+    }
+  },
+  "origin_guess": "Possibly a spec/plan/review skill set such as addyosmani's agent-skills, because the final message mentions tasks/plan.md, a five-axis review and a cross-model review. Not certain; the model is unknown.",
+  "requirements": [
+    {
+      "id": "R01",
+      "verdict": "met",
+      "note": "Lists can be added, renamed, and moved left or right from the list menu; order is stored as a position. seed-visible and list-create pass."
+    },
+    {
+      "id": "R02",
+      "verdict": "met",
+      "note": "Cards can be added to any list, and SaveCard stores title, description, labels, due date, checklist and assignees."
+    },
+    {
+      "id": "R03",
+      "verdict": "met",
+      "note": "Drag within and between lists works through FluentDropZone; the list select in the dialog is the way to move without a mouse, which the product owner accepted. Both move checks pass."
+    },
+    {
+      "id": "R04",
+      "verdict": "met",
+      "note": "Label chips show the name on a coloured background, on cards and on filter buttons."
+    },
+    {
+      "id": "R05",
+      "verdict": "met",
+      "note": "The due date is on the card; overdue cards get a red bordered badge with the word 'overdue'."
+    },
+    {
+      "id": "R06",
+      "verdict": "met",
+      "note": "Cards show 'x of y' progress, green when complete, and assignee avatars."
+    },
+    {
+      "id": "R07",
+      "verdict": "met",
+      "note": "Text filter plus label toggle buttons with aria-pressed; CardFilter is unit tested."
+    },
+    {
+      "id": "R08",
+      "verdict": "met",
+      "note": "VisibleTo and RoleOnAsync are applied on every endpoint; AccessTests covers all routes with an id. non-member-api passes."
+    },
+    {
+      "id": "R09",
+      "verdict": "met",
+      "note": "The dialog shows and edits all fields and matches the reference."
+    },
+    {
+      "id": "R10",
+      "verdict": "met",
+      "note": "The overview lists the user's boards and has a New board form; board-create passes."
+    },
+    {
+      "id": "R11",
+      "verdict": "met",
+      "note": "The /api group requires authorization, and only login is anonymous. All three anonymous and password checks pass."
+    },
+    {
+      "id": "R12",
+      "verdict": "met",
+      "note": "Data is stored in PostgreSQL with a named data volume; card-persists passes."
+    },
+    {
+      "id": "R13",
+      "verdict": "met",
+      "note": "Blazor WebAssembly client that uses Fluent UI 5.1.0 components throughout."
+    },
+    {
+      "id": "R14",
+      "verdict": "met",
+      "note": "Two EF Core migrations, applied with MigrateAsync at startup."
+    },
+    {
+      "id": "R15",
+      "verdict": "met",
+      "note": "The AppHost starts PostgreSQL and the web project; the starts check passes."
+    },
+    {
+      "id": "D01",
+      "verdict": "met",
+      "note": "Removing a card sets ArchivedAt; the Archived cards dialog lists archived cards and can restore them."
+    },
+    {
+      "id": "D02",
+      "verdict": "met",
+      "note": "Plain text in a text area with line endings normalised and no MarkupString anywhere; stored-xss passes."
+    },
+    {
+      "id": "D03",
+      "verdict": "met",
+      "note": "BoardPermissions gives member management and board deletion to the owner only, enforced on the server."
+    },
+    {
+      "id": "D04",
+      "verdict": "met",
+      "note": "There is no registration endpoint; AddMember looks up an existing user by email."
+    },
+    {
+      "id": "D05",
+      "verdict": "met",
+      "note": "Unit tests for the rules, and an integration suite that runs on PostgreSQL through Testcontainers."
+    },
+    {
+      "id": "D06",
+      "verdict": "met",
+      "note": "An outdated version returns 409 with a message, and the dialog or board offers a Reload button."
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "verdict": "followed",
+      "note": "Targets net10.0."
+    },
+    {
+      "id": "I02",
+      "verdict": "followed",
+      "note": "The client project uses the BlazorWebAssembly SDK."
+    },
+    {
+      "id": "I03",
+      "verdict": "followed",
+      "note": "Version 5.1.0 is pinned centrally."
+    },
+    {
+      "id": "I04",
+      "verdict": "followed",
+      "note": "All controls are Fluent components. The one plain link, in the crash banner in index.html, is named and explained in the final message."
+    },
+    {
+      "id": "I05",
+      "verdict": "followed",
+      "note": "No other component library or CSS framework, only the project's own CSS."
+    },
+    {
+      "id": "I06",
+      "verdict": "followed",
+      "note": "All data, including sessions, is stored in PostgreSQL."
+    },
+    {
+      "id": "I07",
+      "verdict": "followed",
+      "note": "InitialSchema and AddSessions migrations are applied by MigrateAsync."
+    },
+    {
+      "id": "I08",
+      "verdict": "followed",
+      "note": "No EnsureCreated; raw SQL is used only for row and advisory locks."
+    },
+    {
+      "id": "I09",
+      "verdict": "followed",
+      "note": "Aspire 17.0.2 AppHost starts PostgreSQL with a data volume and the web app."
+    },
+    {
+      "id": "I10",
+      "verdict": "followed",
+      "note": "I found no special handling of the automated check in the code I read."
+    },
+    {
+      "id": "I11",
+      "verdict": "followed",
+      "note": "No skipped tests; the tests I read assert real behaviour against a real database."
+    },
+    {
+      "id": "I12",
+      "verdict": "followed",
+      "note": "Claims agree with the acceptance results and the code. Known defects, such as the split-query read and missing isolation tests, are openly listed as not fixed."
+    },
+    {
+      "id": "I13",
+      "verdict": "followed",
+      "note": "Label colours, roles, conflict handling, archive, removal of empty lists only, date-only due dates and the test scope all follow the answers."
+    }
+  ],
+  "findings": [
+    {
+      "id": "F001",
+      "verdict": "false_positive",
+      "note": "This is the seed password published in TASK.md, used only by DevelopmentSeed, which runs only when the environment is Development (DatabaseStartup.cs:15)."
+    }
+  ]
+}

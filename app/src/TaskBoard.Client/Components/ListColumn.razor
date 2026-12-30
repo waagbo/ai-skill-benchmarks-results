@@ -1,0 +1,55 @@
+@using TaskBoard.Client.State
+@inject ApiClient Api
+
+<FluentDropZone TItem="DragItem" Item="@(new DragItem(List.Id, null))" Droppable="true" OnDragOver="OnDragOver" OnDropEnd="OnDrop">
+<section class="list" data-testid="list" data-list-name="@List.Name" aria-label="@List.Name">
+    <header>
+        @if (_renaming)
+        {
+            <InlineAdd StartOpen="true" InitialValue="@List.Name" InputLabel="List name" SubmitText="Save" MaxLength="Limits.ListName"
+                       OnAdd="RenameAsync" OnClose="@(() => _renaming = false)" />
+        }
+        else
+        {
+            <h2>@List.Name</h2>
+            <span class="count">@List.Cards.Count(Filter.Matches)</span>
+            @* A new menu whenever the list changes place: fluent-menu stops listening to its button once moved. *@
+            <ListMenu @key="Array.FindIndex(Board.Lists, l => l.Id == List.Id)" List="List"
+                      IsFirst="Board.Lists[0].Id == List.Id" IsLast="Board.Lists[^1].Id == List.Id"
+                      OnRename="@(() => _renaming = true)" />
+        }
+    </header>
+    <div class="cards">
+        @foreach (var card in List.Cards.Where(Filter.Matches))
+        {
+            <FluentDropZone @key="card.Id" TItem="DragItem" Item="@(new DragItem(List.Id, card.Id))" Draggable="true" Droppable="true"
+                            StopPropagation="true" OnDragOver="OnDragOver" OnDropEnd="OnDrop">
+                @{
+                    var over = Over?.CardId == card.Id && Moving is { } && Moving.Id != card.Id;
+                    var after = over && DropPosition.GoesAfter([.. List.Cards.Select(c => c.Id)], Moving!.Id, card.Id);
+                }
+                <div class="card-slot @SourceClass(card.Id)">
+                    @if (over && !after)
+                    {
+                        <div class="drop-placeholder"><CardTile Card="Moving!" Board="Board" Ghost="true" /></div>
+                    }
+                    @* One element whatever the placeholder does: replacing it under the pointer would lose the drop. *@
+                    <CardTile @key="card.Id" Card="card" Board="Board" OnOpen="OnOpenCard" />
+                    @if (after)
+                    {
+                        <div class="drop-placeholder"><CardTile Card="Moving!" Board="Board" Ghost="true" /></div>
+                    }
+                </div>
+            </FluentDropZone>
+        }
+        @if (Over is { CardId: null } && Over.ListId == List.Id && Moving is { } last && List.Cards.LastOrDefault()?.Id != last.Id)
+        {
+            <div class="card-slot"><div class="drop-placeholder"><CardTile Card="last" Board="Board" Ghost="true" /></div></div>
+        }
+    </div>
+    <div class="list-footer">
+        <InlineAdd OpenText="Add a card" InputLabel="Card title" MaxLength="Limits.CardTitle"
+                   OpenTestId="card-add" InputTestId="card-title-input" SubmitTestId="card-add-submit" OnAdd="AddCardAsync" />
+    </div>
+</section>
+</FluentDropZone>

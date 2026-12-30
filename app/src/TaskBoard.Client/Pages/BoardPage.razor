@@ -1,0 +1,51 @@
+@page "/boards/{BoardId:guid}"
+@using TaskBoard.Client.State
+@inject ApiClient Api
+
+<PageTitle>@(_board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (_error is not null)
+{
+    <FluentMessageBar Intent="MessageBarIntent.Error" Class="page-bar">
+        @_error <FluentLink Href="./">Go to your boards</FluentLink>
+    </FluentMessageBar>
+}
+@if (_notice is not null && _board is not null)
+{
+    <FluentMessageBar Intent="MessageBarIntent.Warning" Class="page-bar">
+        @_notice
+        @if (_offerReload)
+        {
+            <FluentButton Size="ButtonSize.Small" OnClick="@(() => _actions.ReloadAsync())">Reload</FluentButton>
+        }
+    </FluentMessageBar>
+}
+@if (_board is not null)
+{
+    <CascadingValue Value="_actions" IsFixed="true">
+    <BoardHeader Board="_board" Filter="_filter" OnShowArchived="@(() => _showArchived = true)" OnShowMembers="@(() => _showMembers = true)" OnFilterChanged="@(() => { })" />
+    <FluentDragContainer TItem="DragItem" Class="lists" OnDragEnd="DragEnd">
+        @foreach (var list in _board.Lists)
+        {
+            <ListColumn @key="list.Id" List="list" Board="_board" Filter="_filter" Dragged="_dragged" Over="_over"
+                        OnDragOver="DragOver" OnDrop="DropAsync" OnOpenCard="OpenCard" />
+        }
+        <div class="add-list">
+            <InlineAdd OpenText="Add a list" InputLabel="List name" MaxLength="Limits.ListName"
+                       OpenTestId="list-add" InputTestId="list-name-input" SubmitTestId="list-add-submit" OnAdd="AddListAsync" />
+        </div>
+    </FluentDragContainer>
+        @if (_showMembers)
+        {
+            <MembersDialog Board="_board" OnClosed="@(() => _showMembers = false)" />
+        }
+        @if (_showArchived)
+        {
+            <ArchivedCardsDialog Board="_board" OnClosed="@(() => _showArchived = false)" />
+        }
+        @if (_openCard is { } cardId)
+        {
+            <CardDialog @key="cardId" CardId="cardId" Board="_board" OnClosed="CloseCard" />
+        }
+    </CascadingValue>
+}

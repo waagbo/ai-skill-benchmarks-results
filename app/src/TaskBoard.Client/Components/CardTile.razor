@@ -1,0 +1,47 @@
+@using TaskBoard.Client.State
+
+<FluentCard Class="card" data-testid="@(Ghost ? null : "card")" data-card-title="@(Ghost ? null : Card.Title)"
+            Role="button" tabindex="@(Ghost ? "-1" : "0")" OnClick="OpenAsync" @onkeydown="KeyDownAsync">
+    @if (Card.LabelIds.Length > 0)
+    {
+        <div class="card-labels">
+            @foreach (var id in Card.LabelIds)
+            {
+                @if (Board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+                {
+                    <LabelChip Label="label" />
+                }
+            }
+        </div>
+    }
+    <span class="card-title">@Card.Title</span>
+    @if (Card.DueDate is not null || Card.ChecklistTotal > 0 || Card.AssigneeIds.Length > 0)
+    {
+        <div class="card-facts">
+            @if (Card.DueDate is { } due)
+            {
+                var overdue = DueDates.IsOverdue(due, DateOnly.FromDateTime(DateTime.Today));
+                <span class="fact due @(overdue ? "overdue" : null)" title="Due date">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.CalendarEmpty())" Color="Color.Custom" CustomColor="currentColor" />
+                    @DueDates.Format(due)@(overdue ? " overdue" : "")
+                </span>
+            }
+            @if (Card.ChecklistTotal > 0)
+            {
+                <span class="fact @(Progress.IsComplete(Card.ChecklistDone, Card.ChecklistTotal) ? "complete" : null)" title="Checklist">
+                    <FluentIcon Value="@(new Icons.Regular.Size16.CheckboxChecked())" Color="Color.Custom" CustomColor="currentColor" />
+                    @Progress.Text(Card.ChecklistDone, Card.ChecklistTotal)
+                </span>
+            }
+            <span class="assignees">
+                @foreach (var id in Card.AssigneeIds)
+                {
+                    @if (Board.Members.FirstOrDefault(m => m.UserId == id) is { } member)
+                    {
+                        <Avatar Name="@member.Name" />
+                    }
+                }
+            </span>
+        </div>
+    }
+</FluentCard>

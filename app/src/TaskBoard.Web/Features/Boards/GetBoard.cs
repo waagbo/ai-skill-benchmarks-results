@@ -1,0 +1,55 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
+using TaskBoard.Contracts;
+using TaskBoard.Web.Data;
+
+namespace TaskBoard.Web.Features.Boards;
+
+internal static class GetBoard
+{
+    public static async Task<Results<Ok<BoardDetail>, NotFound>> HandleAsync(
+        Guid boardId, ClaimsPrincipal user, BoardDbContext db, CancellationToken ct)
+    {
+        var userId = user.UserId();
+        var board = await db.Boards
+            .VisibleTo(userId)
+            .Where(b => b.Id == boardId)
+            .Include(b => b.Members).ThenInclude(m => m.User)
+            .Include(b => b.Labels)
+            .Include(b => b.Lists.Where(l => l.RemovedAt == null)).ThenInclude(l => l.Cards.Where(c => c.ArchivedAt == null)).ThenInclude(c => c.Labels)
+            .Include(b => b.Lists.Where(l => l.RemovedAt == null)).ThenInclude(l => l.Cards.Where(c => c.ArchivedAt == null)).ThenInclude(c => c.Assignees)
+            .Include(b => b.Lists.Where(l => l.RemovedAt == null)).ThenInclude(l => l.Cards.Where(c => c.ArchivedAt == null)).ThenInclude(c => c.Checklist)
+            .AsSplitQuery()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(ct);
+        // The parts are read one after another: membership may have ended in between.
+        if (board?.Members.SingleOrDefault(m => m.UserId == userId) is not { } me)
+        {
+            return TypedResults.NotFound();
+        }
+
+        return TypedResults.Ok(new BoardDetail(
+            board.Id,
+            board.Name,
+            me.Role,
+            [.. board.Members.OrderBy(m => m.Role).ThenBy(m => m.User.DisplayName)
+                .Select(m => new MemberDto(m.UserId, m.User.DisplayName, m.User.Email!, m.Role))],
+            [.. board.Labels.OrderBy(l => l.NormalizedName).Select(l => new LabelDto(l.Id, l.Name, l.Color))],
+            [.. board.Lists.OrderBy(l => l.Position).Select(l => new ListDto(
+                l.Id,
+                l.Name,
+                [.. l.Cards.OrderBy(c => c.Position).Select(Summary)]))]));
+    }
+
+    private static CardSummary Summary(Card card) => new(
+        card.Id,
+        card.Title,
+        card.Description,
+        card.DueDate,
+        card.Version,
+        [.. card.Labels.OrderBy(l => l.Position).Select(l => l.LabelId)],
+        [.. card.Assignees.OrderBy(a => a.Position).Select(a => a.UserId)],
+        card.Checklist.Count(i => i.Done),
+        card.Checklist.Count);
+}

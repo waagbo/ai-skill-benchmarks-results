@@ -1,0 +1,54 @@
+@using TaskBoard.Client.State
+@inject ApiClient Api
+
+<section class="picker" aria-label="Labels">
+    <h3>Labels</h3>
+    <div class="chips">
+        @foreach (var id in Edit.LabelIds)
+        {
+            @if (Board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+            {
+                <LabelChip Label="label" />
+            }
+        }
+    </div>
+    <FluentButton Id="add-label" Class="add-open" Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size16.Add())"
+                  OnClick="@(() => _open = !_open)">Add a label</FluentButton>
+    <FluentPopover AnchorId="add-label" @bind-Opened="_open" Width="260px">
+        <div class="popover-body" @onkeydown="OnKeyDown" @onkeydown:stopPropagation>
+            @if (_error is not null)
+            {
+                <p class="field-error" role="alert">@_error</p>
+            }
+            <ul>
+                @foreach (var label in Board.Labels)
+                {
+                    <li @key="label.Id">
+                        @if (_renaming == label.Id)
+                        {
+                            <FluentTextInput @bind-Value="_newName" Immediate="true" ImmediateDelay="0" AriaLabel="@($"New name for {label.Name}")"
+                                             MaxLength="Limits.LabelName" Width="100%" />
+                            <FluentButton Size="ButtonSize.Small" OnClick="@(() => RenameAsync(label))">Rename</FluentButton>
+                        }
+                        else
+                        {
+                            <FluentCheckbox Value="Edit.LabelIds.Contains(label.Id)" ValueChanged="@(on => Edit.SetLabel(label.Id, on))"
+                                            AriaLabel="@label.Name" />
+                            <LabelChip Label="label" />
+                            <FluentButton Class="rename" Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" IconOnly="true"
+                                          IconStart="@(new Icons.Regular.Size16.Edit())" Title="@($"Rename {label.Name}")" OnClick="@(() => StartRename(label))"
+                                          AdditionalAttributes="@(new Dictionary<string, object> { ["aria-label"] = $"Rename {label.Name}" })" />
+                        }
+                    </li>
+                }
+            </ul>
+            <div class="new-label">
+                <FluentTextInput @bind-Value="_name" Immediate="true" ImmediateDelay="0" Label="New label" Placeholder="Name"
+                                 MaxLength="Limits.LabelName" Width="100%" />
+                <FluentSelect TOption="LabelColor" TValue="LabelColor" Label="Colour" Items="Enum.GetValues<LabelColor>()"
+                              OptionValue="@(c => c)" OptionText="@(c => c.ToString())" @bind-Value="_color" Width="100%" />
+                <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@(string.IsNullOrWhiteSpace(_name))" OnClick="CreateAsync">Create label</FluentButton>
+            </div>
+        </div>
+    </FluentPopover>
+</section>
