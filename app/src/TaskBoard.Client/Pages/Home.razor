@@ -1,0 +1,147 @@
+﻿@page "/"
+@inject TaskBoardApi Api
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Your boards · Task board</PageTitle>
+
+<div class="page-content">
+    <div class="overview-header">
+        <h1>Your boards</h1>
+        <FluentButton Appearance="ButtonAppearance.Primary"
+                      data-testid="board-create"
+                      OnClick="ToggleCreateForm">
+            + Create a board
+        </FluentButton>
+    </div>
+
+    @if (showCreateForm)
+    {
+        <form class="create-board-form" @onsubmit="CreateBoard" @onsubmit:preventDefault>
+            <div class="form-grow">
+                <FluentTextInput @bind-Value="newBoardName"
+                                 Immediate="true"
+                                 Placeholder="Board name"
+                                 aria-label="Board name"
+                                 data-testid="board-name-input"
+                                 Required="true" />
+            </div>
+            <FluentButton Type="ButtonType.Submit"
+                          Appearance="ButtonAppearance.Primary"
+                          Disabled="@busy"
+                          data-testid="board-create-submit">
+                Create board
+            </FluentButton>
+            <FluentButton Type="ButtonType.Button" Appearance="ButtonAppearance.Transparent" OnClick="ToggleCreateForm">Cancel</FluentButton>
+        </form>
+    }
+
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <div class="error-message" role="alert">@error</div>
+    }
+
+    @if (boards is null)
+    {
+        <div class="loading-state" role="status">Loading your boards...</div>
+    }
+    else if (boards.Count == 0)
+    {
+        <div class="empty-state">
+            <h2>No boards yet</h2>
+            <p>Create a board to start organising work with your team.</p>
+        </div>
+    }
+    else
+    {
+        <div class="board-grid">
+            @foreach (var board in boards)
+            {
+                <FluentButton @key="board.Id"
+                              Appearance="ButtonAppearance.Transparent"
+                              Class="board-tile"
+                              data-testid="board-tile"
+                              OnClick="() => OpenBoard(board.Id)">
+                    <span class="tile-name">@board.Name</span>
+                    <span class="tile-meta">@board.CardCount cards · @board.MemberCount members</span>
+                    <span class="tile-meta">Owner: @board.OwnerName</span>
+                </FluentButton>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private List<BoardSummaryDto>? boards;
+    private bool showCreateForm;
+    private string newBoardName = string.Empty;
+    private string? error;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync() => await LoadBoards();
+
+    private async Task LoadBoards()
+    {
+        try
+        {
+            boards = await Api.GetBoardsAsync();
+        }
+        catch (Exception exception)
+        {
+            HandleError(exception);
+        }
+    }
+
+    private void ToggleCreateForm()
+    {
+        showCreateForm = !showCreateForm;
+        error = null;
+        if (!showCreateForm)
+        {
+            newBoardName = string.Empty;
+        }
+    }
+
+    private async Task CreateBoard()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            var created = await Api.CreateBoardAsync(newBoardName);
+            boards ??= [];
+            boards.Add(created);
+            boards = boards.OrderBy(board => board.Name).ToList();
+            newBoardName = string.Empty;
+            showCreateForm = false;
+        }
+        catch (Exception exception)
+        {
+            HandleError(exception);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void OpenBoard(Guid boardId) => Navigation.NavigateTo($"/boards/{boardId}");
+
+    private void HandleError(Exception exception)
+    {
+        if (exception is ApiException { StatusCode: System.Net.HttpStatusCode.Unauthorized })
+        {
+            Auth.HandleUnauthorized();
+            return;
+        }
+
+        error = exception is ApiException apiException
+            ? apiException.Message
+            : "The server did not answer. Try again.";
+    }
+}

@@ -1,0 +1,95 @@
+@page "/login"
+@inject AuthState Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<div class="login-page">
+    <section class="login-panel" aria-labelledby="login-title">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span>Task board</span>
+        </div>
+        <h1 id="login-title">Sign in</h1>
+        <p class="subtitle">Organise your team's work.</p>
+
+        <form @onsubmit="SignIn" @onsubmit:preventDefault>
+            <label class="login-field">
+                <span>Email</span>
+                <FluentTextInput @bind-Value="email"
+                                 TextInputType="TextInputType.Email"
+                                 Immediate="true"
+                                 Autocomplete="email"
+                                 Placeholder="you@example.com"
+                                 data-testid="login-email"
+                                 Required="true" />
+            </label>
+            <label class="login-field">
+                <span>Password</span>
+                <FluentTextInput @bind-Value="password"
+                                 TextInputType="TextInputType.Password"
+                                 Immediate="true"
+                                 Autocomplete="current-password"
+                                 Placeholder="Your password"
+                                 data-testid="login-password"
+                                 Required="true" />
+            </label>
+
+            @if (!string.IsNullOrEmpty(error))
+            {
+                <div class="error-message" role="alert">@error</div>
+            }
+
+            <FluentButton Type="ButtonType.Submit"
+                          Appearance="ButtonAppearance.Primary"
+                          Class="login-submit"
+                          Disabled="@busy"
+                          data-testid="login-submit">
+                @(busy ? "Signing in..." : "Sign in")
+            </FluentButton>
+        </form>
+    </section>
+</div>
+
+@code {
+    private string email = string.Empty;
+    private string password = string.Empty;
+    private string? error;
+    private bool busy;
+
+    protected override void OnInitialized()
+    {
+        if (Auth.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/");
+        }
+    }
+
+    private async Task SignIn()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            await Auth.LoginAsync(email, password);
+            Navigation.NavigateTo("/");
+        }
+        catch (ApiException exception)
+        {
+            error = exception.Message;
+        }
+        catch (HttpRequestException)
+        {
+            error = "The server did not answer. Try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

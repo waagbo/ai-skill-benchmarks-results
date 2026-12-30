@@ -1,0 +1,511 @@
+@page "/boards/{BoardId:guid}"
+@inject TaskBoardApi Api
+@inject AuthState Auth
+
+<PageTitle>@(board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (board is null)
+{
+    <div class="page-content">
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <div class="error-message" role="alert">@error</div>
+        }
+        else
+        {
+            <div class="loading-state" role="status">Loading board...</div>
+        }
+    </div>
+}
+else
+{
+    <div class="board-page">
+        <div class="board-toolbar">
+            <div class="board-heading">
+                <h1 class="board-title" data-testid="board-title">@board.Name</h1>
+                <div class="avatar-stack" aria-label="Board members">
+                    @foreach (var member in board.Members)
+                    {
+                        <UserAvatar @key="member.Id" User="member" Small="true" />
+                    }
+                </div>
+                <FluentButton Appearance="ButtonAppearance.Default"
+                              data-testid="members"
+                              OnClick="() => showMembers = true">
+                    Members
+                </FluentButton>
+            </div>
+
+            <div class="filter-bar" aria-label="Card filters">
+                @foreach (var label in board.Labels)
+                {
+                    <FluentButton @key="label.Id"
+                                  Appearance="ButtonAppearance.Transparent"
+                                  Class="@LabelFilterClass(label)"
+                                  aria-pressed="@(selectedLabelId == label.Id)"
+                                  data-testid="@($"filter-label-{label.Id}")"
+                                  OnClick="() => ToggleLabelFilter(label.Id)">
+                        @label.Name
+                    </FluentButton>
+                }
+                <FluentTextInput @bind-Value="filterText"
+                                 Immediate="true"
+                                 Class="filter-input"
+                                 Placeholder="Filter cards"
+                                 aria-label="Filter cards by text"
+                                 data-testid="filter-text" />
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <div class="page-content">
+                <div class="error-message" role="alert">@error</div>
+            </div>
+        }
+
+        <div class="board-canvas">
+            @foreach (var list in board.Lists)
+            {
+                var listIndex = board.Lists.IndexOf(list);
+                <section @key="list.Id"
+                         class="list-column"
+                         data-testid="list"
+                         data-list-name="@list.Name"
+                         aria-label="@list.Name">
+                    <header class="list-header">
+                        <h2 class="list-title">@list.Name</h2>
+                        <span class="list-count">@VisibleCards(list).Count()</span>
+                        <div class="list-actions">
+                            <FluentButton Appearance="ButtonAppearance.Transparent"
+                                          aria-label="@($"Actions for {list.Name}")"
+                                          aria-expanded="@(openListMenuId == list.Id)"
+                                          OnClick="() => ToggleListMenu(list.Id)">
+                                ...
+                            </FluentButton>
+                        </div>
+                    </header>
+
+                    @if (openListMenuId == list.Id)
+                    {
+                        <div class="list-menu">
+                            @if (renamingListId == list.Id)
+                            {
+                                <form @onsubmit="() => RenameList(list.Id)" @onsubmit:preventDefault>
+                                    <FluentTextInput @bind-Value="renameListName"
+                                                     Immediate="true"
+                                                     aria-label="List name"
+                                                     data-testid="list-rename-input"
+                                                     Required="true" />
+                                    <div class="form-actions">
+                                        <FluentButton Type="ButtonType.Submit"
+                                                      Appearance="ButtonAppearance.Primary"
+                                                      data-testid="list-rename-submit">
+                                            Save
+                                        </FluentButton>
+                                        <FluentButton Type="ButtonType.Button" OnClick="CancelRename">Cancel</FluentButton>
+                                    </div>
+                                </form>
+                            }
+                            else
+                            {
+                                <FluentButton Appearance="ButtonAppearance.Transparent" OnClick="() => StartRename(list)">
+                                    Rename list
+                                </FluentButton>
+                            }
+                            <div class="menu-row">
+                                <FluentButton Appearance="ButtonAppearance.Default"
+                                              Disabled="@(listIndex == 0)"
+                                              data-testid="@($"list-move-earlier-{list.Id}")"
+                                              OnClick="() => MoveList(list, -1)">
+                                    ← Move earlier
+                                </FluentButton>
+                                <FluentButton Appearance="ButtonAppearance.Default"
+                                              Disabled="@(listIndex == board.Lists.Count - 1)"
+                                              data-testid="@($"list-move-later-{list.Id}")"
+                                              OnClick="() => MoveList(list, 1)">
+                                    Move later →
+                                </FluentButton>
+                            </div>
+                        </div>
+                    }
+
+                    <div class="card-list @(dragTargetListId == list.Id ? "drag-target" : null)"
+                         @ondragover:preventDefault="true"
+                         @ondragenter="() => dragTargetListId = list.Id"
+                         @ondrop="() => DropCard(list, list.Cards.Count)"
+                         @ondrop:preventDefault="true">
+                        @for (var cardIndex = 0; cardIndex < list.Cards.Count; cardIndex++)
+                        {
+                            var card = list.Cards[cardIndex];
+                            var currentIndex = cardIndex;
+                            if (!CardRules.Matches(card, filterText, selectedLabelId))
+                            {
+                                continue;
+                            }
+
+                            var progress = CardRules.ChecklistProgress(card);
+                            var overdue = card.DueDate.HasValue && CardRules.IsOverdue(card, Today);
+                            <article @key="card.Id"
+                                     class="task-card @(draggedCardId == card.Id ? "dragging" : null)"
+                                     draggable="true"
+                                     @ondragstart="() => StartDrag(card.Id)"
+                                     @ondragend="ClearDrag"
+                                     @ondragover:preventDefault="true"
+                                     @ondrop="() => DropCard(list, currentIndex)"
+                                     @ondrop:preventDefault="true"
+                                     @ondrop:stopPropagation="true">
+                                <FluentButton Appearance="ButtonAppearance.Transparent"
+                                              Class="card-main"
+                                              data-testid="card"
+                                              data-card-title="@card.Title"
+                                              OnClick="() => OpenCard(card)">
+                                    @if (card.Labels.Count > 0)
+                                    {
+                                        <span class="card-labels">
+                                            @foreach (var label in card.Labels)
+                                            {
+                                                <LabelChip @key="label.Id" Label="label" />
+                                            }
+                                        </span>
+                                    }
+                                    <span class="card-title">@card.Title</span>
+                                    <span class="card-meta">
+                                        @if (card.DueDate.HasValue)
+                                        {
+                                            <span class="due-date @(overdue ? "overdue" : null)">
+                                                @CardRules.FormatDueDate(card.DueDate.Value, Today)@(overdue ? " overdue" : null)
+                                            </span>
+                                        }
+                                        @if (progress.Total > 0)
+                                        {
+                                            <span class="checklist-progress @(progress.Done == progress.Total ? "complete" : null)"
+                                                  aria-label="@($"{progress.Done} of {progress.Total} checklist items done")">
+                                                @progress.Done of @progress.Total
+                                            </span>
+                                        }
+                                        @if (card.Assignees.Count > 0)
+                                        {
+                                            <span class="avatar-stack">
+                                                @foreach (var assignee in card.Assignees)
+                                                {
+                                                    <UserAvatar @key="assignee.Id" User="assignee" Small="true" />
+                                                }
+                                            </span>
+                                        }
+                                    </span>
+                                </FluentButton>
+                                <div class="card-move-controls">
+                                    <FluentButton Appearance="ButtonAppearance.Transparent"
+                                                  Disabled="@(currentIndex == 0)"
+                                                  aria-label="@($"Move {card.Title} earlier")"
+                                                  data-testid="@($"card-move-earlier-{card.Id}")"
+                                                  OnClick="() => MoveCard(card, list, currentIndex - 1)">
+                                        ↑
+                                    </FluentButton>
+                                    <FluentButton Appearance="ButtonAppearance.Transparent"
+                                                  Disabled="@(currentIndex == list.Cards.Count - 1)"
+                                                  aria-label="@($"Move {card.Title} later")"
+                                                  data-testid="@($"card-move-later-{card.Id}")"
+                                                  OnClick="() => MoveCard(card, list, currentIndex + 1)">
+                                        ↓
+                                    </FluentButton>
+                                </div>
+                            </article>
+                        }
+                    </div>
+
+                    @if (addingCardListId == list.Id)
+                    {
+                        <form class="add-card-form" @onsubmit="() => AddCard(list.Id)" @onsubmit:preventDefault>
+                            <FluentTextInput @bind-Value="newCardTitle"
+                                             Immediate="true"
+                                             Placeholder="Card title"
+                                             aria-label="Card title"
+                                             data-testid="card-title-input"
+                                             Required="true" />
+                            <div class="form-actions">
+                                <FluentButton Type="ButtonType.Submit"
+                                              Appearance="ButtonAppearance.Primary"
+                                              Disabled="@busy"
+                                              data-testid="card-add-submit">
+                                    Add card
+                                </FluentButton>
+                                <FluentButton Type="ButtonType.Button" OnClick="CancelAddCard">Cancel</FluentButton>
+                            </div>
+                        </form>
+                    }
+                    else
+                    {
+                        <FluentButton Appearance="ButtonAppearance.Transparent"
+                                      Class="add-card"
+                                      data-testid="card-add"
+                                      OnClick="() => StartAddCard(list.Id)">
+                            + Add a card
+                        </FluentButton>
+                    }
+                </section>
+            }
+
+            <div class="add-list-column">
+                @if (showAddList)
+                {
+                    <form class="add-list-form" @onsubmit="AddList" @onsubmit:preventDefault>
+                        <FluentTextInput @bind-Value="newListName"
+                                         Immediate="true"
+                                         Placeholder="List name"
+                                         aria-label="List name"
+                                         data-testid="list-name-input"
+                                         Required="true" />
+                        <div class="form-actions">
+                            <FluentButton Type="ButtonType.Submit"
+                                          Appearance="ButtonAppearance.Primary"
+                                          Disabled="@busy"
+                                          data-testid="list-add-submit">
+                                Add list
+                            </FluentButton>
+                            <FluentButton Type="ButtonType.Button" OnClick="CancelAddList">Cancel</FluentButton>
+                        </div>
+                    </form>
+                }
+                else
+                {
+                    <FluentButton Appearance="ButtonAppearance.Transparent"
+                                  Class="add-list"
+                                  data-testid="list-add"
+                                  OnClick="() => showAddList = true">
+                        + Add a list
+                    </FluentButton>
+                }
+            </div>
+        </div>
+    </div>
+
+    @if (selectedCard is not null)
+    {
+        <CardDialog Card="selectedCard"
+                    Board="board"
+                    OnClose="CloseCard"
+                    OnChanged="CardChanged" />
+    }
+
+    @if (showMembers)
+    {
+        <MembersDialog Board="board"
+                       CurrentUserId="Auth.User!.Id"
+                       OnClose="() => showMembers = false"
+                       OnChanged="ReloadBoard" />
+    }
+}
+
+@code {
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    private BoardDto? board;
+    private string? error;
+    private string filterText = string.Empty;
+    private Guid? selectedLabelId;
+    private bool showAddList;
+    private string newListName = string.Empty;
+    private Guid? openListMenuId;
+    private Guid? renamingListId;
+    private string renameListName = string.Empty;
+    private Guid? addingCardListId;
+    private string newCardTitle = string.Empty;
+    private Guid? draggedCardId;
+    private Guid? dragTargetListId;
+    private CardDto? selectedCard;
+    private bool showMembers;
+    private bool busy;
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+
+    protected override async Task OnParametersSetAsync() => await LoadBoard();
+
+    private async Task LoadBoard()
+    {
+        try
+        {
+            board = await Api.GetBoardAsync(BoardId);
+            error = null;
+        }
+        catch (Exception exception)
+        {
+            HandleError(exception);
+        }
+    }
+
+    private async Task ReloadBoard() => await LoadBoard();
+
+    private IEnumerable<CardDto> VisibleCards(TaskListDto list) =>
+        list.Cards.Where(card => CardRules.Matches(card, filterText, selectedLabelId));
+
+    private string LabelFilterClass(LabelDto label) =>
+        $"label-chip label-{label.Color} label-filter {(selectedLabelId == label.Id ? "selected" : null)}";
+
+    private void ToggleLabelFilter(Guid labelId) =>
+        selectedLabelId = selectedLabelId == labelId ? null : labelId;
+
+    private void ToggleListMenu(Guid listId)
+    {
+        openListMenuId = openListMenuId == listId ? null : listId;
+        renamingListId = null;
+    }
+
+    private void StartRename(TaskListDto list)
+    {
+        renamingListId = list.Id;
+        renameListName = list.Name;
+    }
+
+    private void CancelRename()
+    {
+        renamingListId = null;
+        renameListName = string.Empty;
+    }
+
+    private async Task RenameList(Guid listId) => await RunOperation(async () =>
+    {
+        await Api.RenameListAsync(BoardId, listId, renameListName);
+        CancelRename();
+        openListMenuId = null;
+        await LoadBoard();
+    });
+
+    private async Task MoveList(TaskListDto list, int offset) => await RunOperation(async () =>
+    {
+        var listIds = board!.Lists.Select(item => item.Id).ToList();
+        var oldIndex = listIds.IndexOf(list.Id);
+        var newIndex = oldIndex + offset;
+        if (newIndex < 0 || newIndex >= listIds.Count)
+        {
+            return;
+        }
+
+        (listIds[oldIndex], listIds[newIndex]) = (listIds[newIndex], listIds[oldIndex]);
+        await Api.ReorderListsAsync(BoardId, listIds);
+        openListMenuId = null;
+        await LoadBoard();
+    });
+
+    private async Task AddList() => await RunOperation(async () =>
+    {
+        await Api.AddListAsync(BoardId, newListName);
+        CancelAddList();
+        await LoadBoard();
+    });
+
+    private void CancelAddList()
+    {
+        showAddList = false;
+        newListName = string.Empty;
+    }
+
+    private void StartAddCard(Guid listId)
+    {
+        addingCardListId = listId;
+        newCardTitle = string.Empty;
+    }
+
+    private void CancelAddCard()
+    {
+        addingCardListId = null;
+        newCardTitle = string.Empty;
+    }
+
+    private async Task AddCard(Guid listId) => await RunOperation(async () =>
+    {
+        await Api.AddCardAsync(BoardId, listId, newCardTitle);
+        CancelAddCard();
+        await LoadBoard();
+    });
+
+    private void OpenCard(CardDto card) => selectedCard = card;
+
+    private void CloseCard() => selectedCard = null;
+
+    private async Task CardChanged()
+    {
+        selectedCard = null;
+        await LoadBoard();
+    }
+
+    private void StartDrag(Guid cardId)
+    {
+        draggedCardId = cardId;
+    }
+
+    private void ClearDrag()
+    {
+        draggedCardId = null;
+        dragTargetListId = null;
+    }
+
+    private async Task DropCard(TaskListDto list, int position)
+    {
+        if (!draggedCardId.HasValue)
+        {
+            return;
+        }
+
+        var cardId = draggedCardId.Value;
+        ClearDrag();
+        await RunOperation(async () =>
+        {
+            await Api.MoveCardAsync(BoardId, cardId, list.Id, position);
+            await LoadBoard();
+        });
+    }
+
+    private async Task MoveCard(CardDto card, TaskListDto list, int position) => await RunOperation(async () =>
+    {
+        if (position < 0 || position >= list.Cards.Count)
+        {
+            return;
+        }
+
+        await Api.MoveCardAsync(BoardId, card.Id, list.Id, position);
+        await LoadBoard();
+    });
+
+    private async Task RunOperation(Func<Task> operation)
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            await operation();
+        }
+        catch (Exception exception)
+        {
+            HandleError(exception);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void HandleError(Exception exception)
+    {
+        if (exception is ApiException { StatusCode: System.Net.HttpStatusCode.Unauthorized })
+        {
+            Auth.HandleUnauthorized();
+            return;
+        }
+
+        error = exception is ApiException apiException
+            ? apiException.Message
+            : "The server did not answer. Try again.";
+
+        if (exception is ApiException { StatusCode: System.Net.HttpStatusCode.NotFound })
+        {
+            error = "This board does not exist or you do not have access.";
+        }
+    }
+}

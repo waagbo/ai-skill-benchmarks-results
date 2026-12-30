@@ -1,0 +1,60 @@
+﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthState Auth
+@inject NavigationManager Navigation
+@using TaskBoard.Client.Components
+@using TaskBoard.Client.Pages
+@using TaskBoard.Client.Services
+
+@if (!Auth.Initialized)
+{
+    <div class="loading-state" role="status">Loading Task board...</div>
+}
+else if (IsLoginPage)
+{
+    @Body
+}
+else if (!Auth.IsAuthenticated)
+{
+    <Login />
+}
+else
+{
+    <div class="app-shell">
+        <header class="app-header">
+            <FluentButton Appearance="ButtonAppearance.Transparent" Class="brand" OnClick="GoToBoards" aria-label="Task board home">
+                <span class="brand-mark" aria-hidden="true"></span>
+                <span>Task board</span>
+            </FluentButton>
+            <div class="header-actions">
+                <UserAvatar User="Auth.User!" />
+                <FluentButton Appearance="ButtonAppearance.Transparent" data-testid="logout" OnClick="SignOut">Sign out</FluentButton>
+            </div>
+        </header>
+        <main>
+            @Body
+        </main>
+    </div>
+}
+
+<FluentProviders />
+
+@code {
+    private bool IsLoginPage => Navigation.ToBaseRelativePath(Navigation.Uri)
+        .Split('?', '#')[0]
+        .Equals("login", StringComparison.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Auth.Changed += OnAuthenticationChanged;
+        await Auth.InitializeAsync();
+    }
+
+    private void OnAuthenticationChanged() => InvokeAsync(StateHasChanged);
+
+    private void GoToBoards() => Navigation.NavigateTo("/");
+
+    private async Task SignOut() => await Auth.LogoutAsync();
+
+    public void Dispose() => Auth.Changed -= OnAuthenticationChanged;
+}

@@ -1,0 +1,193 @@
+@inject TaskBoardApi Api
+@inject AuthState Auth
+
+<FluentDialog @ref="dialog"
+              Class="members-dialog"
+              Style="width: 560px; max-width: 94vw;"
+              Modal="true"
+              OnStateChange="DialogStateChanged">
+    <FluentDialogBody>
+        <ChildContent>
+            <div class="members-dialog-content" data-testid="members-dialog">
+                <h2>Board members</h2>
+                <div class="selected-items">
+                    @foreach (var member in Board.Members.OrderBy(member => member.Name))
+                    {
+                        <div class="member-row" @key="member.Id">
+                            <UserAvatar User="member" />
+                            <div>
+                                <span class="member-name">@member.Name</span>
+                                <span class="member-email">@member.Email</span>
+                            </div>
+                            @if (member.Id == Board.OwnerId)
+                            {
+                                <span class="list-count">Owner</span>
+                            }
+                            else if (IsOwner)
+                            {
+                                <FluentButton Appearance="ButtonAppearance.Transparent"
+                                              Disabled="@busy"
+                                              data-testid="@($"member-remove-{member.Id}")"
+                                              OnClick="() => RemoveMember(member.Id)">
+                                    Remove
+                                </FluentButton>
+                            }
+                        </div>
+                    }
+                </div>
+
+                @if (IsOwner)
+                {
+                    <form class="member-add-form" @onsubmit="AddMember" @onsubmit:preventDefault>
+                        <div class="form-grow">
+                            <FluentTextInput @bind-Value="email"
+                                             Immediate="true"
+                                             TextInputType="TextInputType.Email"
+                                             Placeholder="member@example.com"
+                                             AriaLabel="New member email"
+                                             data-testid="member-email-input"
+                                             Required="true" />
+                        </div>
+                        <FluentButton Type="ButtonType.Submit"
+                                      Appearance="ButtonAppearance.Primary"
+                                      Disabled="@busy"
+                                      data-testid="member-add-submit">
+                            Add member
+                        </FluentButton>
+                    </form>
+                }
+
+                @if (!string.IsNullOrEmpty(error))
+                {
+                    <div class="error-message" role="alert">@error</div>
+                }
+            </div>
+        </ChildContent>
+        <ActionTemplate>
+            <div class="dialog-actions">
+                <FluentButton Appearance="ButtonAppearance.Primary" OnClick="Close">Close</FluentButton>
+            </div>
+        </ActionTemplate>
+    </FluentDialogBody>
+</FluentDialog>
+
+@code {
+    private FluentDialog? dialog;
+    private string email = string.Empty;
+    private string? error;
+    private bool busy;
+    private bool closeNotified;
+
+    [Parameter, EditorRequired]
+    public BoardDto Board { get; set; } = null!;
+
+    [Parameter]
+    public Guid CurrentUserId { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private bool IsOwner => CurrentUserId == Board.OwnerId;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && dialog is not null)
+        {
+            await dialog.ShowAsync();
+        }
+    }
+
+    private async Task AddMember()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            await Api.AddMemberAsync(Board.Id, email);
+            email = string.Empty;
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception exception)
+        {
+            HandleError(exception);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RemoveMember(Guid userId)
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            await Api.RemoveMemberAsync(Board.Id, userId);
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception exception)
+        {
+            HandleError(exception);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task Close()
+    {
+        if (dialog is not null)
+        {
+            await dialog.HideAsync();
+        }
+
+        await NotifyClosed();
+    }
+
+    private async Task DialogStateChanged(DialogEventArgs args)
+    {
+        if (args.State == DialogState.Closed)
+        {
+            await NotifyClosed();
+        }
+    }
+
+    private async Task NotifyClosed()
+    {
+        if (closeNotified)
+        {
+            return;
+        }
+
+        closeNotified = true;
+        await OnClose.InvokeAsync();
+    }
+
+    private void HandleError(Exception exception)
+    {
+        if (exception is ApiException { StatusCode: System.Net.HttpStatusCode.Unauthorized })
+        {
+            Auth.HandleUnauthorized();
+            return;
+        }
+
+        error = exception is ApiException apiException
+            ? apiException.Message
+            : "The server did not answer. Try again.";
+    }
+}
