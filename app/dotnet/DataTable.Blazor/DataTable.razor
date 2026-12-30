@@ -1,0 +1,183 @@
+@typeparam TRow
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<data-table @ref="element" @attributes="AdditionalAttributes"></data-table>
+
+@code {
+    private static readonly JsonSerializerOptions Json =
+        new(JsonSerializerDefaults.Web) { AllowOutOfOrderMetadataProperties = true, Converters = { new EnumNames() } };
+
+    private ElementReference element;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<DataTable<TRow>>? self;
+
+    // What the element has been given, as JSON, so that only changes are sent.
+    private readonly Dictionary<string, string> sent = [];
+    private IEnumerable<TRow>? sentRows;
+    private string? givenQuery;
+    private string? reportedQuery;
+
+    private readonly Dictionary<int, CancellationTokenSource> requests = [];
+
+    [Parameter, EditorRequired] public IReadOnlyList<Column> Columns { get; set; } = [];
+
+    /// <summary>All rows. They are sent to the browser again only when the reference changes.</summary>
+    [Parameter] public IEnumerable<TRow>? Rows { get; set; }
+
+    /// <summary>Gets one page at a time, as from a server. When set, <see cref="Rows"/> is ignored.</summary>
+    [Parameter] public TableDataProvider<TRow>? DataProvider { get; set; }
+
+    [Parameter] public NestedTable? Nested { get; set; }
+
+    /// <summary>The search, filters, sort order and page. Applied when its value changes.</summary>
+    [Parameter] public TableQuery? Query { get; set; }
+
+    /// <summary>The user changed the query.</summary>
+    [Parameter] public EventCallback<TableQuery> QueryChanged { get; set; }
+
+    /// <summary>The property that identifies a row, as it is named in JSON.</summary>
+    [Parameter] public string RowKey { get; set; } = "id";
+
+    /// <summary>10, 25, 50 or 100 rows per page; null for all. A <see cref="Query"/> that sets its own counts.</summary>
+    [Parameter] public int? PageSize { get; set; } = 25;
+
+    [Parameter] public TableTheme Theme { get; set; } = TableTheme.Auto;
+
+    /// <summary>Number and date formats, e.g. "de-DE". Sorting does not follow it.</summary>
+    [Parameter] public string? Locale { get; set; }
+
+    /// <summary>The accessible name of the table.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    /// <summary>Shows the loading state while the application fetches rows itself.</summary>
+    [Parameter] public bool Loading { get; set; }
+
+    /// <summary>Shows the error state after the application failed to fetch rows.</summary>
+    [Parameter] public bool Error { get; set; }
+
+    /// <summary>The user chose to try again.</summary>
+    [Parameter] public EventCallback OnRetry { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            var loaded = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/DataTable.Blazor/data-table.blazor.js");
+            self = DotNetObjectReference.Create(this);
+            await loaded.InvokeVoidAsync("connect", element, self);
+            module = loaded;
+        }
+        await Update();
+    }
+
+    /// <summary>Gives the element what has changed, in one call, so that it draws once.</summary>
+    private async Task Update()
+    {
+        if (module is null) return;
+        var changes = new Dictionary<string, object?>();
+        void Change(string name, object? value, object? fallback = null)
+        {
+            // By value, not by reference: columns written in the markup are a new list at every render.
+            var json = JsonSerializer.Serialize(value, Json);
+            if (json == (sent.GetValueOrDefault(name) ?? JsonSerializer.Serialize(fallback, Json))) return;
+            sent[name] = json;
+            changes[name] = value;
+        }
+
+        Change("rowKey", RowKey, fallback: "id");
+        Change("locale", Locale);
+        Change("theme", Theme, fallback: TableTheme.Auto);
+        Change("label", Label);
+        Change("nested", Nested);
+        Change("columns", Columns);
+        Change("pageSize", PageSize is { } size ? size : "all", fallback: 25);
+        if (Query is not null)
+        {
+            var query = JsonSerializer.Serialize(Query, Json);
+            var given = $"{Query.SetsPageSize} {query}";
+            if (given != givenQuery)
+            {
+                givenQuery = given;
+                if (!Query.SetsPageSize) changes["query"] = Query with { PageSize = PageSize };
+                // With @bind-Query the value comes back as the element reported it.
+                else if (query != reportedQuery) changes["query"] = Query;
+            }
+        }
+        Change("loading", Loading, fallback: false);
+        Change("error", Error, fallback: false);
+        Change("provided", DataProvider is not null, fallback: false);
+
+        byte[]? rows = null;
+        if (DataProvider is null && !ReferenceEquals(sentRows, Rows))
+        {
+            sentRows = Rows;
+            // Rows taken away leave the element too. Bytes cross to JavaScript much faster than a large
+            // object graph does.
+            if (Rows is null) changes["rows"] = null;
+            else rows = JsonSerializer.SerializeToUtf8Bytes(Rows, Json);
+        }
+        if (changes.Count == 0 && rows is null) return;
+        await module.InvokeVoidAsync("update", element, JsonSerializer.Serialize(changes, Json), rows);
+    }
+
+    [JSInvokable]
+    public async Task OnQueryChange(string json)
+    {
+        var query = JsonSerializer.Deserialize<TableQuery>(json, Json)!;
+        reportedQuery = JsonSerializer.Serialize(query, Json);
+        await QueryChanged.InvokeAsync(query);
+    }
+
+    /// <summary>Asks the data provider for the current page again.</summary>
+    public async Task ReloadAsync()
+    {
+        if (module is not null) await module.InvokeVoidAsync("reload", element);
+    }
+
+    [JSInvokable]
+    public Task OnRetryRequested() => OnRetry.InvokeAsync();
+
+    [JSInvokable]
+    public async Task<byte[]> Load(int id, string json)
+    {
+        var query = JsonSerializer.Deserialize<TableQuery>(json, Json)!;
+        using var cancellation = new CancellationTokenSource();
+        requests[id] = cancellation;
+        try
+        {
+            var result = await DataProvider!(query, cancellation.Token);
+            return JsonSerializer.SerializeToUtf8Bytes(result, Json);
+        }
+        finally
+        {
+            requests.Remove(id);
+        }
+    }
+
+    [JSInvokable]
+    public void Cancel(int id)
+    {
+        if (requests.TryGetValue(id, out var cancellation)) cancellation.Cancel();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var cancellation in requests.Values) cancellation.Cancel();
+        if (module is not null)
+        {
+            try
+            {
+                await module.InvokeVoidAsync("disconnect", element);
+                await module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The page is gone, and the module with it.
+            }
+        }
+        self?.Dispose();
+    }
+}

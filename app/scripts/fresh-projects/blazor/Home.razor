@@ -1,0 +1,68 @@
+@page "/"
+@using DataTable.Blazor
+
+<button id="search" @onclick='() => query = query with { Search = "C2", Page = 1 }'>Search</button>
+<button id="all" @onclick="() => pageSize = null">All</button>
+<button id="reload" @onclick="() => served!.ReloadAsync()">Reload</button>
+<button id="drop" @onclick="() => dropped = true">Drop rows</button>
+<button id="restore" @onclick="() => typed = new() { PageSize = 25 }">Restore</button>
+<button id="later" @onclick='() => typed = new() { Filters = [new RangeFilter("at", new DateTime(2026, 3, 2, 20, 0, 0), null)] }'>Later</button>
+<p id="log">loads=@loads retries=@retries page=@query.Page sorted=@query.Sort.Count</p>
+
+@* The columns are a new list at every render, as when they are written in the markup. *@
+<DataTable TRow="Item" Columns="[.. columns]" Nested="nested" Rows="dropped ? null : items" RowKey="code" PageSize="pageSize"
+           @bind-Query="query" Theme="TableTheme.Dark" Locale="de-DE" Label="Things" class="mine" />
+<DataTable @ref="served" TRow="Item" Columns="columns" DataProvider="Load" Label="Served" />
+<DataTable TRow="Item" Columns="columns" Rows="items" Label="Host states" Error="error" Loading="loading"
+           OnRetry="Retry" />
+@* A bound query that says nothing about the page size leaves it to PageSize. *@
+<DataTable TRow="Visit" Columns="visitColumns" Rows="visits" RowKey="code" PageSize="10" @bind-Query="typed" Label="Typed" />
+
+@code {
+    private sealed record Part(string Code);
+
+    private enum Stage { New, Sent }
+
+    private sealed record Visit(string Code, DateTime At, Stage Stage);
+
+    private sealed record Item(string Code, double Amount, IReadOnlyList<Part> Parts);
+
+    private static readonly List<Item> items =
+        [.. Enumerable.Range(0, 30).Select(i => new Item($"C{i}", 1234.5 + i, [new Part($"P{i}")]))];
+
+    private static readonly Column[] columns =
+        [new("code", "Code"), new("amount", "Amount") { Type = ColumnType.Number, Decimals = 1 }];
+
+    private static readonly NestedTable nested = new("parts", "Parts", [new("code", "Code")]);
+
+    private static readonly List<Visit> visits = [.. Enumerable.Range(0, 30).Select(i =>
+        new Visit($"V{i}", new DateTime(2026, 3, 1 + i % 2, 14, 30, 0), (Stage)(i % 2)))];
+
+    private static readonly Column[] visitColumns =
+    [
+        new("code", "Code"),
+        new("at", "At") { Type = ColumnType.Date },
+        new("stage", "Stage") { Type = ColumnType.Status, Choices = [new("New"), new("Sent")] },
+    ];
+
+    private TableQuery typed = new();
+    private TableQuery query = new() { PageSize = 10 };
+    private int? pageSize = 10;
+    private DataTable<Item>? served;
+    private bool error = true;
+    private bool loading;
+    private bool dropped;
+    private int loads;
+    private int retries;
+
+    private Task<TableResult<Item>> Load(TableQuery asked, CancellationToken cancellationToken)
+    {
+        loads++;
+        StateHasChanged();
+        var size = asked.PageSize ?? items.Count;
+        return Task.FromResult(new TableResult<Item>(
+            [.. items.Skip((asked.Page - 1) * size).Take(size)], items.Count));
+    }
+
+    private void Retry() => (error, loading, retries) = (false, true, retries + 1);
+}

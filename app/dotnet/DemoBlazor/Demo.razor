@@ -1,0 +1,58 @@
+@using System.Text.Json
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<h1>Orders</h1>
+<DataTable TRow="Order"
+           Columns="OrderTable.Columns"
+           Nested="OrderTable.Nested"
+           Rows="orders"
+           DataProvider="provider"
+           @bind-Query="query"
+           Loading="loading"
+           Error="error"
+           OnRetry="Load"
+           Label="Orders" />
+
+@code {
+    private IReadOnlyList<Order>? orders;
+    private TableDataProvider<Order>? provider;
+    private TableQuery query = new();
+    private bool loading;
+    private bool error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (new Uri(Navigation.Uri).Query.Contains("source=server"))
+        {
+            // The table asks for what it needs, and handles loading, errors and trying again itself.
+            provider = QueryOrders;
+            return;
+        }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        // With a data provider, the table loads and tries again itself.
+        if (provider is not null) return;
+        (loading, error) = (true, false);
+        try
+        {
+            orders = await Http.GetFromJsonAsync<List<Order>>("/orders.json");
+        }
+        // Unreachable, unreadable, or no reply in time.
+        catch (Exception failure) when (failure is HttpRequestException or JsonException or TaskCanceledException)
+        {
+            error = true;
+        }
+        loading = false;
+    }
+
+    private async Task<TableResult<Order>> QueryOrders(TableQuery asked, CancellationToken cancellationToken)
+    {
+        var response = await Http.PostAsJsonAsync("/api/orders/query", asked, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<TableResult<Order>>(cancellationToken))!;
+    }
+}
