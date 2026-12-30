@@ -1,0 +1,52 @@
+@using System.Net.Http.Json
+@using DataTable.Blazor
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<h1>Orders</h1>
+
+@if (FromServer)
+{
+    <DataTable TRow="Order" Label="Orders" Columns="Orders.Columns" Nested="Orders.Nested" LoadRows="LoadPage" />
+}
+else
+{
+    <DataTable TRow="Order" Label="Orders" Columns="Orders.Columns" Nested="Orders.Nested" Rows="_orders"
+               Loading="_orders is null && !_failed" Error="_failed" OnRetry="FetchAll" />
+}
+
+@code {
+    private IReadOnlyList<Order>? _orders;
+    private bool _failed;
+
+    private bool FromServer => new Uri(Navigation.Uri).Query.Contains("source=server", StringComparison.Ordinal);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!FromServer) await FetchAll();
+    }
+
+    // All orders in the browser: the application fetches them and says how that goes.
+    private async Task FetchAll()
+    {
+        _failed = false;
+        try
+        {
+            // The same 10 seconds that the table gives a server page.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            _orders = await Http.GetFromJsonAsync<List<Order>>("api/orders", timeout.Token);
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            _failed = true;
+        }
+    }
+
+    // One page from the server, with the table saying which.
+    private async Task<DataTablePage<Order>> LoadPage(DataTableView view, CancellationToken cancel)
+    {
+        using var response = await Http.PostAsJsonAsync("api/orders/query", view, cancel);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<DataTablePage<Order>>(cancel))!;
+    }
+}
