@@ -1,0 +1,52 @@
+@* The Cards of one List, which can be dragged, and below them whatever ends the List. *@
+
+<div class="cards">
+    <FluentDragContainer TItem="CardSlot" Group="Drag.Group" OnDragStart="e => Drag.Start(e.Source.Item!)"
+                         OnDragOver="e => Drag.Over(e.Target.Item!)" OnDropEnd="e => Drag.DropAsync(e.Target.Item!)"
+                         OnDragEnd="_ => Drag.End()">
+        @foreach (var card in Cards)
+        {
+            var slot = new CardSlot(List.Id, card.Id);
+            <FluentDropZone @key="card.Id" TItem="CardSlot" Item="slot" Draggable="true" Droppable="true">
+                @if (Drag.IsLandingAt(slot))
+                {
+                    <div class="landing" data-landing></div>
+                }
+                <div class="@(Drag.IsDragged(card.Id) ? "slot dragged" : "slot")" data-drag-card>
+                    <CardFace Board="Board" Card="card" Today="Today" />
+                </div>
+            </FluentDropZone>
+        }
+        @{
+            var end = new CardSlot(List.Id, null);
+        }
+        <FluentDropZone @key="List.Id" TItem="CardSlot" Item="end" Draggable="false" Droppable="true">
+            @if (Drag.IsLandingAt(end))
+            {
+                <div class="landing" data-landing></div>
+            }
+            @ChildContent
+        </FluentDropZone>
+    </FluentDragContainer>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public BoardDetails Board { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ListDto List { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public DateOnly Today { get; set; }
+
+    /// <summary>The Cards to draw: those of the List that are shown, in order.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<CardDto> Cards { get; set; } = null!;
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [CascadingParameter]
+    private CardDrag Drag { get; set; } = null!;
+}

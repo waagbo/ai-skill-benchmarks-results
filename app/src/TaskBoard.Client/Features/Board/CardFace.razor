@@ -1,0 +1,89 @@
+@using System.Globalization
+@using TaskBoard.Client.Features.Cards
+@inject IDialogService Dialogs
+
+<article class="card" data-testid="card" data-card-title="@Card.Title" role="button" tabindex="0" @ref="_element"
+         @onclick="OpenAsync" @onkeydown="OnKeyDownAsync">
+    @if (Card.LabelIds.Count > 0)
+    {
+        <div class="labels">
+            @* In the order the server gives them. *@
+            @foreach (var label in Card.LabelIds.Select(id => Board.Labels.Single(l => l.Id == id)))
+            {
+                <LabelChip @key="label.Id" Label="label" />
+            }
+        </div>
+    }
+    <h3>@Card.Title</h3>
+    @if (Card.DueDate is not null || _progress.Total > 0 || Card.AssigneeIds.Count > 0)
+    {
+        <div class="meta">
+            @if (Card.DueDate is { } due)
+            {
+                var overdue = DueDates.IsOverdue(due, Today);
+                <span class="due @(overdue ? "overdue" : null)" title="@($"Due {Format(due, "d MMMM yyyy")}")">
+                    <FluentIcon Value="new Icons.Regular.Size16.CalendarLtr()" Color="Color.Custom" CustomColor="currentColor" />
+                    @Format(due, "d MMM")@(overdue ? " overdue" : null)
+                </span>
+            }
+            @if (_progress.Total > 0)
+            {
+                var state = _progress.IsComplete ? "Checklist complete" : "Checklist";
+                <span class="checklist @(_progress.IsComplete ? "complete" : null)" title="@state">
+                    <FluentIcon Value="new Icons.Regular.Size16.CheckboxChecked()" Color="Color.Custom" CustomColor="currentColor" />
+                    @($"{_progress.Done} of {_progress.Total}")
+                </span>
+            }
+            <span class="assignees">
+                @foreach (var member in Board.Members.Where(m => Card.AssigneeIds.Contains(m.UserId)))
+                {
+                    <UserAvatar @key="member.UserId" Name="@member.Name" Size="AvatarSize.Size20" />
+                }
+            </span>
+        </div>
+    }
+</article>
+
+@code {
+    private ChecklistProgress _progress;
+    private ElementReference _element;
+
+    [Parameter, EditorRequired]
+    public BoardDetails Board { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public CardDto Card { get; set; } = null!;
+
+    /// <summary>The viewer's date, which decides whether the Card is Overdue.</summary>
+    [Parameter, EditorRequired]
+    public DateOnly Today { get; set; }
+
+    [CascadingParameter]
+    private BoardContext Context { get; set; } = null!;
+
+    private Task OnKeyDownAsync(KeyboardEventArgs key) =>
+        key.Key is "Enter" or " " && !key.Repeat ? OpenAsync() : Task.CompletedTask;
+
+    private async Task OpenAsync()
+    {
+        await CardDialog.ShowAsync(Dialogs, Board.Id, Card.Id);
+        // Saving redraws the Card, possibly in another List; keep the keyboard user's place.
+        Context.CardToFocus = Card.Id;
+        // Also after Cancel: the dialog may have found the Board changed.
+        await Context.ReloadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Context.CardToFocus == Card.Id)
+        {
+            Context.CardToFocus = null;
+            await _element.FocusAsync();
+        }
+    }
+
+    protected override void OnParametersSet() => _progress = ChecklistProgress.Of(Card.Checklist.Select(i => i.IsDone));
+
+    // The interface is in English whatever the browser's language.
+    private static string Format(DateOnly date, string format) => date.ToString(format, CultureInfo.InvariantCulture);
+}

@@ -1,0 +1,47 @@
+@* The Card's Labels, each removable, and "Add a label" offering the Board's other Labels. *@
+
+<div class="labels-field" role="group" aria-labelledby="card-labels-heading">
+    <h3 id="card-labels-heading">Labels</h3>
+    @if (Draft.LabelIds.Count > 0)
+    {
+        <ul>
+            @foreach (var label in Ordered.Where(l => Draft.LabelIds.Contains(l.Id)))
+            {
+                <li @key="label.Id">
+                    <LabelChip Label="label" />
+                    <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small" IconOnly="true"
+                                  IconStart="new Icons.Regular.Size12.Dismiss()" aria-label="@($"Remove label {label.Name}")"
+                                  Title="@($"Remove label {label.Name}")" OnClick="() => Draft.LabelIds.Remove(label.Id)" />
+                </li>
+            }
+        </ul>
+    }
+    @if (Ordered.Any(l => !Draft.LabelIds.Contains(l.Id)))
+    {
+        <FluentButton Id="card-label-add" Class="add" Appearance="ButtonAppearance.Transparent"
+                      IconStart="new Icons.Regular.Size16.Add()" data-testid="card-dialog-label-add">
+            Add a label
+        </FluentButton>
+        <FluentMenu Trigger="card-label-add">
+            <FluentMenuList>
+                @foreach (var label in Labels.Where(l => !Draft.LabelIds.Contains(l.Id)))
+                {
+                    <FluentMenuItem @key="label.Id" OnClick="() => Draft.LabelIds.Add(label.Id)">
+                        <LabelChip Label="label" />
+                    </FluentMenuItem>
+                }
+            </FluentMenuList>
+        </FluentMenu>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public CardDraft Draft { get; set; } = null!;
+
+    /// <summary>The Board's Labels.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<LabelDto> Labels { get; set; } = null!;
+
+    private IEnumerable<LabelDto> Ordered => Labels.InCardOrder(l => l.Colour, l => l.Name);
+}

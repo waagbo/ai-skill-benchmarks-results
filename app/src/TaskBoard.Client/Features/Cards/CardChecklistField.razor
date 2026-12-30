@@ -1,0 +1,59 @@
+@* The Card's Checklist: its progress and its items. Like every field, it changes only the draft until Save. *@
+
+<section class="checklist-field" aria-label="Checklist">
+    <div class="heading">
+        <h4>Checklist</h4>
+        @if (Progress.Total > 0)
+        {
+            <span class="count">@($"{Progress.Done} of {Progress.Total}")</span>
+        }
+    </div>
+    @if (Progress.Total > 0)
+    {
+        <FluentProgressBar Min="0" Max="Progress.Total" Value="Progress.Done" aria-label="Checklist progress" />
+    }
+    @if (Draft.Checklist.Items.Count > 0)
+    {
+        <ul>
+            @foreach (var item in Draft.Checklist.Items)
+            {
+                var name = string.IsNullOrWhiteSpace(item.Text) ? "new item" : item.Text;
+                <li @key="item" class="@(item.IsDone ? "done" : null)">
+                    <FluentCheckbox @bind-Value="item.IsDone" aria-label="@($"Done: {name}")" />
+                    <div class="text">
+                        <FluentTextInput @bind-Value="item.Text" aria-label="Checklist item" Placeholder="Text of the item" MaxLength="Limits.ChecklistItemText"
+                                         AutoFocus="@(item == _added)" Style="width: 100%" />
+                    </div>
+                    <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" IconStart="new Icons.Regular.Size16.Dismiss()"
+                                  aria-label="@($"Remove item: {name}")" Title="Remove item" OnClick="() => RemoveAsync(item)" />
+                </li>
+            }
+        </ul>
+    }
+    <FluentButton @ref="_addButton" Id="checklist-add-item" Class="add-item" Appearance="ButtonAppearance.Subtle" IconStart="new Icons.Regular.Size16.Add()" OnClick="Add">
+        Add an item
+    </FluentButton>
+</section>
+
+@code {
+    private ChecklistDraft.Item? _added;
+    private FluentButton _addButton = null!;
+
+    [Parameter, EditorRequired]
+    public CardDraft Draft { get; set; } = null!;
+
+    private ChecklistProgress Progress => Draft.Checklist.Progress;
+
+    private void Add()
+    {
+        _added = new();
+        Draft.Checklist.Items.Add(_added);
+    }
+
+    private async Task RemoveAsync(ChecklistDraft.Item item)
+    {
+        Draft.Checklist.Items.Remove(item);
+        // The button that had the focus goes with the item; keep the keyboard user inside the Checklist.
+        await _addButton.FocusAsync(false);
+    }
+}

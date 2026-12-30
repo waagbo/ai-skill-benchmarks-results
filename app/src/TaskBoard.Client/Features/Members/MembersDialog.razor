@@ -1,0 +1,145 @@
+@* Who is on the Board, for every Member. The Owner also adds and removes Members here; those changes apply at once. *@
+@using System.Net
+@using System.Text.Json
+@inject ApiClient Api
+@inject IDialogService Dialogs
+
+<FluentDialogBody>
+    <TitleTemplate>Members</TitleTemplate>
+    <ChildContent>
+        <div class="members-dialog">
+            @if (_board is not null)
+            {
+                <ul aria-label="Members of @_board.Name">
+                    @foreach (var member in _board.Members)
+                    {
+                        <li @key="member.UserId">
+                            <UserAvatar Name="@member.Name" />
+                            <span class="name">@member.Name</span>
+                            @if (member.Role == BoardRole.Owner)
+                            {
+                                <span class="role">Owner</span>
+                            }
+                            else if (_board.Role == BoardRole.Owner)
+                            {
+                                <FluentButton Appearance="ButtonAppearance.Subtle" Disabled="_busy" OnClick="() => RemoveAsync(member)"
+                                              aria-label="@($"Remove {member.Name}")">
+                                    Remove
+                                </FluentButton>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (_board.Role == BoardRole.Owner)
+                {
+                    <form @onsubmit="AddAsync" @onsubmit:preventDefault>
+                        <FluentTextInput @bind-Value="_email" TextInputType="TextInputType.Email" Label="Add a member by email address"
+                                         Style="flex: 1" />
+                        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy">Add</FluentButton>
+                    </form>
+                }
+                @if (_message is not null)
+                {
+                    <p class="refused" role="alert">@_message</p>
+                }
+            }
+            else if (_missing)
+            {
+                <p role="alert">This board is no longer available to you.</p>
+            }
+            else
+            {
+                <FluentSpinner />
+            }
+        </div>
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="() => Dialog.CloseAsync()" Style="flex: none; margin-left: auto">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private BoardDetails? _board;
+    private bool _missing;
+    private bool _busy;
+    private string? _email;
+    private string? _message;
+
+    [CascadingParameter]
+    private IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    /// <summary>Returns when the dialog has closed.</summary>
+    public static Task ShowAsync(IDialogService dialogs, Guid boardId) =>
+        dialogs.ShowDialogAsync<MembersDialog>(options =>
+        {
+            options.Width = "480px";
+            options.Parameters[nameof(BoardId)] = boardId;
+        });
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _board = await Api.FindAsync<BoardDetails>($"api/boards/{BoardId}");
+        _missing = _board is null;
+    }
+
+    private Task AddAsync() => ChangeAsync(async () =>
+    {
+        using var response = await Api.SendAsync(HttpMethod.Post, $"api/boards/{BoardId}/members", new AddMemberRequest(_email));
+        if (response.StatusCode == HttpStatusCode.BadRequest)
+        {
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            _message = problem.TryGetProperty("errors", out var errors) && errors.TryGetProperty("email", out var email)
+                ? email[0].GetString()
+                : "The member was not added. Try again.";
+            return;
+        }
+
+        ApiClient.EnsureSuccessOrNotFound(response); // Board gone: reading again shows that.
+        _email = null;
+    });
+
+    private async Task RemoveAsync(MemberDto member)
+    {
+        var answer = await Dialogs.ShowConfirmationAsync(
+            $"Remove {member.Name} from this board? They lose access to it and are unassigned from its cards.",
+            "Remove member",
+            "Remove",
+            "Cancel");
+        if (answer.Cancelled)
+        {
+            return;
+        }
+
+        await ChangeAsync(async () =>
+        {
+            using var response = await Api.SendAsync(HttpMethod.Delete, $"api/boards/{BoardId}/members/{member.UserId}");
+            ApiClient.EnsureSuccessOrNotFound(response);
+        });
+    }
+
+    private async Task ChangeAsync(Func<Task> change)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _message = null;
+        try
+        {
+            await change();
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+}

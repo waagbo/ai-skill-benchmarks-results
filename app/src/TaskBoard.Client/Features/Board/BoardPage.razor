@@ -1,0 +1,70 @@
+@page "/boards/{BoardId:guid}"
+@inject ApiClient Api
+
+<PageTitle>@(_board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (_board is not null)
+{
+    @* The viewer's date: in WebAssembly, DateTime.Today follows the browser's time zone. *@
+    var today = DateOnly.FromDateTime(DateTime.Today);
+
+    <CascadingValue Value="_context" IsFixed="true">
+        <div class="board">
+            <BoardHeader Board="_board">
+                <BoardFilter Labels="_board.Labels" Filter="_filter" FilterChanged="SetFilter" />
+            </BoardHeader>
+            <CardDragArea BoardId="BoardId">
+                <div class="lists">
+                    @foreach (var (index, list) in _board.Lists.Index())
+                    {
+                        <ListSection @key="list.Id" Board="_board" List="list" Index="index" Today="today"
+                                    Cards="Shown(list)" />
+                    }
+                    <AddList BoardId="_board.Id" />
+                </div>
+            </CardDragArea>
+        </div>
+    </CascadingValue>
+}
+else if (_missing)
+{
+    <div class="missing">
+        <p>This board does not exist.</p>
+        <FluentLink Href="/">Back to your boards</FluentLink>
+    </div>
+}
+else
+{
+    <FluentSpinner />
+}
+
+@code {
+    private BoardDetails? _board;
+    private bool _missing;
+    private CardFilter _filter = CardFilter.None; // Kept here only: reloading the page clears it.
+    private BoardContext _context = null!;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    protected override void OnInitialized() => _context = new BoardContext(LoadAsync);
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private IReadOnlyList<CardDto> Shown(ListDto list) =>
+        [.. list.Cards.Where(card => _filter.Matches(card.Title, card.Description, card.LabelIds))];
+
+    private void SetFilter(CardFilter filter)
+    {
+        _filter = filter;
+        // A Card hidden while waiting for focus must not take it from the filter when it shows again.
+        _context.CardToFocus = null;
+    }
+
+    private async Task LoadAsync()
+    {
+        _board = await Api.FindAsync<BoardDetails>($"api/boards/{BoardId}");
+        _missing = _board is null;
+        StateHasChanged();
+    }
+}

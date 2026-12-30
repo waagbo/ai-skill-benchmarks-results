@@ -1,0 +1,52 @@
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+@if (!_open)
+{
+    <FluentButton Appearance="ButtonAppearance.Primary" IconStart="new Icons.Regular.Size20.Add()" OnClick="() => _open = true" data-testid="board-create">
+        New board
+    </FluentButton>
+}
+else
+{
+    <form class="new-board" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+        <FluentTextInput @bind-Value="_name" Label="Board name" MaxLength="Limits.BoardName" AutoFocus="true" data-testid="board-name-input" />
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="board-create-submit">
+            Create
+        </FluentButton>
+        <FluentButton OnClick="Close">Cancel</FluentButton>
+    </form>
+    @if (_nameMissing)
+    {
+        <p class="error" role="alert">Enter a name for the board.</p>
+    }
+}
+
+@code {
+    private bool _open;
+    private bool _busy;
+    private bool _nameMissing;
+    private string? _name;
+
+    private void Close()
+    {
+        _open = false;
+        _nameMissing = false;
+        _name = null;
+    }
+
+    private async Task CreateAsync()
+    {
+        _nameMissing = !Names.TryNormalize(_name, Limits.BoardName, out var name);
+        if (_nameMissing || _busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        using var response = await Api.SendAsync(HttpMethod.Post, "api/boards", new CreateBoardRequest(name));
+        response.EnsureSuccessStatusCode();
+        var board = (await response.Content.ReadFromJsonAsync<BoardSummary>())!;
+        Navigation.NavigateTo($"boards/{board.Id}");
+    }
+}

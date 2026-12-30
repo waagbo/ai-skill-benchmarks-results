@@ -1,0 +1,110 @@
+@* The Board's Labels: each can be renamed, and new ones added. None can be removed. *@
+@inject ApiClient Api
+
+<FluentDialogBody>
+    <TitleTemplate>Labels</TitleTemplate>
+    <ChildContent>
+        @if (_board is not null)
+        {
+            <div class="labels">
+                <ul aria-label="Labels on this board">
+                    @foreach (var label in _board.Labels)
+                    {
+                        <LabelRow @key="label.Id" BoardId="BoardId" Label="label" OnRenamed="LoadAsync" />
+                    }
+                </ul>
+                <form @onsubmit="AddAsync" @onsubmit:preventDefault>
+                    <FluentTextInput @bind-Value="_name" Label="New label" Placeholder="Label name" MaxLength="Limits.LabelName" />
+                    <FluentSelect TOption="LabelColour" TValue="LabelColour" @bind-Value="_colour" Label="Colour"
+                                  Items="Enum.GetValues<LabelColour>()" OptionValue="c => c" OptionText="c => c.ToString()" />
+                    @* What the chosen colour looks like. *@
+                    <div class="swatch"><LabelChip Label="new LabelDto(Guid.Empty, _colour.ToString(), _colour)" /></div>
+                    <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy">
+                        Add label
+                    </FluentButton>
+                </form>
+                @if (_error is not null)
+                {
+                    <p class="error" role="alert">@_error</p>
+                }
+            </div>
+        }
+        else
+        {
+            <FluentSpinner />
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="() => Dialog.CloseAsync()" Style="flex: none; margin-left: auto">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private BoardDetails? _board;
+    private string? _name;
+    private LabelColour _colour;
+    private string? _error;
+    private bool _busy;
+
+    [CascadingParameter]
+    private IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    /// <summary>Returns when the dialog has closed.</summary>
+    public static Task ShowAsync(IDialogService dialogs, Guid boardId) =>
+        dialogs.ShowDialogAsync<LabelsDialog>(options =>
+        {
+            options.Width = "480px";
+            options.Parameters[nameof(BoardId)] = boardId;
+        });
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _board = await Api.FindAsync<BoardDetails>($"api/boards/{BoardId}");
+        if (_board is null)
+        {
+            // The User is no longer a Member, or the Board is gone: the page behind shows that.
+            await Dialog.CloseAsync();
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        if (!Names.TryNormalize(_name, Limits.LabelName, out var name))
+        {
+            _error = "Enter a name for the label.";
+            return;
+        }
+
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _error = null;
+            using var response = await Api.SendAsync(HttpMethod.Post, $"api/boards/{BoardId}/labels", new AddLabelRequest(name, _colour));
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                _error = await response.ReadDetailAsync();
+            }
+            else
+            {
+                ApiClient.EnsureSuccessOrNotFound(response); // Board gone: reading again closes the dialog.
+                _name = null;
+            }
+
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

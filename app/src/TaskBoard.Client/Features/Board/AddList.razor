@@ -1,0 +1,105 @@
+@* The place after the last List where a new one is added. *@
+@inject ApiClient Api
+
+<div class="add-list">
+    @if (!_open)
+    {
+        <FluentButton @ref="_button" Id="list-add-button" Appearance="ButtonAppearance.Transparent" IconStart="new Icons.Regular.Size20.Add()" Style="width: 100%"
+                      OnClick="() => _open = true" data-testid="list-add">
+            Add a list
+        </FluentButton>
+    }
+    else
+    {
+        <form @onsubmit="AddAsync" @onsubmit:preventDefault @onkeydown="CancelOnEscape">
+            <FluentTextInput @bind-Value="_name" AriaLabel="List name" Placeholder="List name" MaxLength="Limits.ListName"
+                             AutoFocus="true" data-testid="list-name-input" />
+            <div class="buttons">
+                <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="list-add-submit">
+                    Add list
+                </FluentButton>
+                <FluentButton OnClick="Close">Cancel</FluentButton>
+            </div>
+            @if (_error is not null)
+            {
+                <p class="error" role="alert">@_error</p>
+            }
+        </form>
+    }
+</div>
+
+@code {
+    private FluentButton? _button;
+    private bool _open;
+    private bool _focusButton;
+    private bool _busy;
+    private string? _name;
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    [CascadingParameter]
+    private BoardContext Context { get; set; } = null!;
+
+    private void Close()
+    {
+        _open = false;
+        _name = null;
+        _error = null;
+        _focusButton = true;
+    }
+
+    // Closing the form removes whatever had the keyboard focus.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusButton && !_open && _button is not null)
+        {
+            _focusButton = false;
+            await _button.FocusAsync();
+        }
+    }
+
+    private void CancelOnEscape(KeyboardEventArgs key)
+    {
+        if (key.Key == "Escape")
+        {
+            Close();
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        if (!Names.TryNormalize(_name, Limits.ListName, out var name))
+        {
+            _error = "Enter a name for the list.";
+            return;
+        }
+
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            using var response = await Api.SendAsync(HttpMethod.Post, $"api/boards/{BoardId}/lists", new ListNameRequest(name));
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                _error = await response.ReadDetailAsync();
+            }
+            else
+            {
+                ApiClient.EnsureSuccessOrNotFound(response); // Board gone: reading again shows that.
+                Close();
+            }
+
+            await Context.ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

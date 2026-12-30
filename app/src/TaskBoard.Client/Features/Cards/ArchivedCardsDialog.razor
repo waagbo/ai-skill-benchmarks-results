@@ -1,0 +1,96 @@
+@* The Board's Archived Cards. Restoring one takes effect at once. *@
+@using System.Net
+@inject ApiClient Api
+
+<FluentDialogBody>
+    <TitleTemplate>Archived cards</TitleTemplate>
+    <ChildContent>
+        @if (_message is not null)
+        {
+            <p class="refused" role="alert">@_message</p>
+        }
+        @if (_cards is null || _board is null)
+        {
+            <FluentSpinner />
+        }
+        else if (_cards.Count == 0)
+        {
+            <p>No cards have been removed from this board.</p>
+        }
+        else
+        {
+            <ul aria-label="Archived cards">
+                @foreach (var card in _cards)
+                {
+                    <ArchivedCardRow @key="card.Id" Card="card" Lists="_board.Lists" Busy="_busy"
+                                     OnRestore="listId => RestoreAsync(card, listId)" />
+                }
+            </ul>
+        }
+    </ChildContent>
+    <ActionTemplate>
+        <FluentButton OnClick="() => Dialog.CloseAsync()">Close</FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private BoardDetails? _board;
+    private List<ArchivedCardDto>? _cards;
+    private string? _message;
+    private bool _busy;
+
+    [CascadingParameter]
+    private IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    /// <summary>Returns when the dialog has closed.</summary>
+    public static Task ShowAsync(IDialogService dialogs, Guid boardId) =>
+        dialogs.ShowDialogAsync<ArchivedCardsDialog>(options =>
+        {
+            options.Width = "560px";
+            options.Parameters[nameof(BoardId)] = boardId;
+        });
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _board = await Api.FindAsync<BoardDetails>($"api/boards/{BoardId}");
+        _cards = _board is null ? null : await Api.FindAsync<List<ArchivedCardDto>>($"api/boards/{BoardId}/archived-cards");
+        if (_cards is null)
+        {
+            // The User is no longer a Member, or the Board is gone: the page behind shows that.
+            await Dialog.CloseAsync();
+        }
+    }
+
+    private async Task RestoreAsync(ArchivedCardDto card, Guid? listId)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            using var response = await Api.SendAsync(
+                HttpMethod.Post, $"api/boards/{BoardId}/cards/{card.Id}/restore", new RestoreCardRequest(listId));
+            // A refusal means a List was removed since this was read; reading again shows the choice there is now.
+            _message = response.StatusCode switch
+            {
+                HttpStatusCode.Conflict => await response.ReadDetailAsync(),
+                HttpStatusCode.BadRequest => "That list is no longer on the board. Choose another one.",
+                _ when response.IsSuccessStatusCode => null,
+                _ => "The card was not restored. Try again.",
+            };
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

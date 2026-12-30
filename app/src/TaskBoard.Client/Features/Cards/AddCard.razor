@@ -1,0 +1,73 @@
+@* "Add a card" at the foot of a List. *@
+@using TaskBoard.Client.Features.Board
+@inject ApiClient Api
+
+@if (!_open)
+{
+    <FluentButton Appearance="ButtonAppearance.Subtle" IconStart="new Icons.Regular.Size16.Add()" OnClick="() => _open = true" data-testid="card-add">
+        Add a card
+    </FluentButton>
+}
+else
+{
+    <form @onsubmit="AddAsync" @onsubmit:preventDefault>
+        <FluentTextInput @bind-Value="_title" aria-label="Card title" Placeholder="Title of the card" MaxLength="Limits.CardTitle"
+                         AutoFocus="true" Style="width: 100%" data-testid="card-title-input" />
+        @if (_titleMissing)
+        {
+            <p role="alert">Enter a title for the card.</p>
+        }
+        <div class="actions">
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="card-add-submit">
+                Add
+            </FluentButton>
+            <FluentButton OnClick="Close">Cancel</FluentButton>
+        </div>
+    </form>
+}
+
+@code {
+    private bool _open;
+    private bool _busy;
+    private bool _titleMissing;
+    private string? _title;
+
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    [Parameter, EditorRequired]
+    public Guid ListId { get; set; }
+
+    [CascadingParameter]
+    private BoardContext Context { get; set; } = null!;
+
+    private void Close()
+    {
+        _open = false;
+        _titleMissing = false;
+        _title = null;
+    }
+
+    private async Task AddAsync()
+    {
+        _titleMissing = !Names.TryNormalize(_title, Limits.CardTitle, out var title);
+        if (_titleMissing || _busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            using var response = await Api.SendAsync(HttpMethod.Post, $"api/boards/{BoardId}/lists/{ListId}/cards", new AddCardRequest(title));
+            ApiClient.EnsureSuccessOrNotFound(response);
+
+            Close();
+            await Context.ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

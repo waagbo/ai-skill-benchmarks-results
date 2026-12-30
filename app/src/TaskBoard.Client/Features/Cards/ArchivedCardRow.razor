@@ -1,0 +1,48 @@
+@* One Archived Card. If its List has been removed, the Member picks another before restoring. *@
+
+<li>
+    <div class="about">
+        <span class="title">@Card.Title</span>
+        <span class="from">@(Card.ListRemoved ? $"Was in {Card.ListName}, which has been removed" : $"List: {Card.ListName}")</span>
+    </div>
+    @if (Card.ListRemoved && Lists.Count > 0)
+    {
+        <FluentSelect TOption="ListDto" TValue="Guid?" Items="Lists" OptionValue="@(l => l?.Id)" OptionText="@(l => l?.Name)"
+                      @bind-Value="_listId" AriaLabel="@($"List to restore {Card.Title} to")" Placeholder="Choose a list"
+                      Style="width: 170px; min-width: 0" />
+    }
+    else if (Card.ListRemoved)
+    {
+        <span class="from">Add a list first.</span>
+    }
+    <FluentButton Disabled="@(Busy || (Card.ListRemoved && _listId is null))" OnClick="() => OnRestore.InvokeAsync(_listId)"
+                  aria-label="@($"Restore {Card.Title}")">
+        Restore
+    </FluentButton>
+</li>
+
+@code {
+    private Guid? _listId;
+
+    [Parameter, EditorRequired]
+    public ArchivedCardDto Card { get; set; } = null!;
+
+    /// <summary>The Lists on the Board.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ListDto> Lists { get; set; } = null!;
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid?> OnRestore { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        // The chosen List may have been removed since.
+        if (Lists.All(l => l.Id != _listId))
+        {
+            _listId = null;
+        }
+    }
+}

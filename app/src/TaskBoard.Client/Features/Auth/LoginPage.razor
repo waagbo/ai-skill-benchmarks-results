@@ -1,0 +1,62 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject ApiClient Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Task board</PageTitle>
+
+<main class="login">
+    <form class="login-form" @onsubmit="SignInAsync" @onsubmit:preventDefault>
+        <h1>Sign in to Task board</h1>
+        @if (_failed)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
+                Sign-in failed. Check your email and password. After several failed attempts, sign-in is locked for a few minutes.
+            </FluentMessageBar>
+        }
+        <FluentTextInput @bind-Value="_email" Label="Email" TextInputType="TextInputType.Email" data-testid="login-email" />
+        <FluentTextInput @bind-Value="_password" Label="Password" TextInputType="TextInputType.Password" data-testid="login-password" />
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy" data-testid="login-submit">
+            Sign in
+        </FluentButton>
+    </form>
+</main>
+
+@code {
+    private string? _email;
+    private string? _password;
+    private bool _failed;
+    private bool _busy;
+
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if ((await Session.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true)
+        {
+            GoOn();
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        _busy = true;
+        _failed = false;
+        using var response = await Api.SendAsync(HttpMethod.Post, "api/auth/login", new LoginRequest(_email, _password));
+        _busy = false;
+        if (response.IsSuccessStatusCode)
+        {
+            Session.Refresh();
+            GoOn();
+        }
+        else
+        {
+            _failed = true;
+        }
+    }
+
+    // The "./" keeps a crafted returnUrl on this site.
+    private void GoOn() => Navigation.NavigateTo("./" + ReturnUrl?.TrimStart('/', '\\'), replace: true);
+}

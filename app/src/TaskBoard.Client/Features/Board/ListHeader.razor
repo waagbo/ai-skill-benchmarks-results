@@ -1,0 +1,145 @@
+@* A List's name, Card count and actions. *@
+@inject ApiClient Api
+
+@if (_renaming)
+{
+    <form @onsubmit="RenameAsync" @onsubmit:preventDefault @onkeydown="CancelOnEscape">
+        <FluentTextInput @bind-Value="_name" AriaLabel="List name" MaxLength="Limits.ListName" AutoFocus="true" />
+        <div class="buttons">
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy">Save</FluentButton>
+            <FluentButton OnClick="CloseRename">Cancel</FluentButton>
+        </div>
+    </form>
+}
+else
+{
+    <header>
+        <h2>@List.Name</h2>
+        <span class="count" title="Number of cards">@List.Cards.Count</span>
+        @* Fluent's menu stops opening once its elements are moved, so a List in a new place gets a new one. *@
+        <ListMenu @key="Index" @ref="_menu" List="List" Index="Index" Count="Count"
+                  OnRename="OpenRename" OnMove="MoveAsync" OnRemove="RemoveAsync" />
+    </header>
+}
+@if (_error is not null)
+{
+    <div class="error" role="alert">
+        <span>@_error</span>
+        <FluentButton Appearance="ButtonAppearance.Transparent" IconOnly="true" aria-label="Dismiss"
+                      IconStart="new Icons.Regular.Size16.Dismiss()" OnClick="() => _error = null" />
+    </div>
+}
+
+@code {
+    private ListMenu? _menu;
+    private bool _renaming;
+    private bool _busy;
+    private bool _focusMenu;
+    private string? _name;
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    [Parameter, EditorRequired]
+    public ListDto List { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public int Index { get; set; }
+
+    [Parameter, EditorRequired]
+    public int Count { get; set; }
+
+    [CascadingParameter]
+    private BoardContext Context { get; set; } = null!;
+
+    private string Url => $"api/boards/{BoardId}/lists/{List.Id}";
+
+    // Moving a List moves its elements, and renaming replaces them; either way the keyboard focus is lost.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusMenu && _menu is not null)
+        {
+            _focusMenu = false;
+            await _menu.FocusAsync();
+        }
+    }
+
+    private void OpenRename()
+    {
+        _name = List.Name;
+        _error = null;
+        _renaming = true;
+    }
+
+    private void CloseRename()
+    {
+        _renaming = false;
+        _error = null;
+        _focusMenu = true;
+    }
+
+    private void CancelOnEscape(KeyboardEventArgs key)
+    {
+        if (key.Key == "Escape")
+        {
+            CloseRename();
+        }
+    }
+
+    private async Task RenameAsync()
+    {
+        if (!Names.TryNormalize(_name, Limits.ListName, out var name))
+        {
+            _error = "Enter a name for the list.";
+            return;
+        }
+
+        if (await WriteAsync(HttpMethod.Put, Url, new ListNameRequest(name)))
+        {
+            CloseRename();
+        }
+    }
+
+    private async Task MoveAsync(ListDirection direction)
+    {
+        if (await WriteAsync(HttpMethod.Post, $"{Url}/move", new MoveListRequest(direction)))
+        {
+            _focusMenu = true;
+        }
+    }
+
+    private Task RemoveAsync() => WriteAsync(HttpMethod.Delete, Url);
+
+    /// <summary>Sends a change and reads the Board again. False if it was refused, with the reason shown.</summary>
+    private async Task<bool> WriteAsync(HttpMethod method, string url, object? body = null)
+    {
+        if (_busy)
+        {
+            return false;
+        }
+
+        _busy = true;
+        try
+        {
+            _error = null;
+            using var response = await Api.SendAsync(method, url, body);
+            var refused = response.StatusCode == HttpStatusCode.Conflict;
+            if (refused)
+            {
+                _error = await response.ReadDetailAsync();
+            }
+            else
+            {
+                ApiClient.EnsureSuccessOrNotFound(response);
+            }
+
+            await Context.ReloadAsync();
+            return !refused;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

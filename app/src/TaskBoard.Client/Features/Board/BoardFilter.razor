@@ -1,0 +1,52 @@
+@* Narrows the Cards shown on the Board, by Label and by text. *@
+
+<div class="filter" role="group" aria-label="Filter">
+    @foreach (var label in Labels)
+    {
+        var selected = Filter.LabelIds.Contains(label.Id);
+        <FluentButton @key="label.Id" Class="@(selected ? "toggle selected" : "toggle")" Appearance="ButtonAppearance.Transparent"
+                      aria-pressed="@(selected ? "true" : "false")" OnClick="() => ToggleAsync(label.Id)">
+            <LabelChip Label="label">
+                @if (selected)
+                {
+                    <FluentIcon Value="new Icons.Regular.Size12.Checkmark()" Color="Color.Custom" CustomColor="currentColor" />
+                }
+            </LabelChip>
+        </FluentButton>
+    }
+    @* Together, so that "Clear filter" does not wrap onto a row of its own. *@
+    <div class="search">
+        <FluentTextInput Value="@Filter.Text" ValueChanged="SetTextAsync" Immediate="true" AriaLabel="Filter cards" Placeholder="Filter cards"
+                         data-testid="filter-text">
+            <StartTemplate>
+                <FluentIcon Value="new Icons.Regular.Size16.Search()" />
+            </StartTemplate>
+        </FluentTextInput>
+        @if (Filter.IsActive)
+        {
+            <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="() => FilterChanged.InvokeAsync(CardFilter.None)">
+                Clear filter
+            </FluentButton>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<LabelDto> Labels { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public CardFilter Filter { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback<CardFilter> FilterChanged { get; set; }
+
+    private Task SetTextAsync(string? text) => FilterChanged.InvokeAsync(Filter with { Text = text ?? "" });
+
+    private Task ToggleAsync(Guid labelId) => FilterChanged.InvokeAsync(Filter with
+    {
+        LabelIds = Filter.LabelIds.Contains(labelId)
+            ? [.. Filter.LabelIds.Where(id => id != labelId)]
+            : [.. Filter.LabelIds, labelId],
+    });
+}

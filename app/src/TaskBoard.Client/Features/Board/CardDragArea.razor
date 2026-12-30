@@ -1,0 +1,64 @@
+@* Dragging Cards: holds the drag shared by the Lists inside, sends the move, and says when it failed. *@
+@implements IHandleEvent
+@inject ApiClient Api
+
+@if (_failure is not null)
+{
+    <div role="alert">
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_failure</FluentMessageBar>
+    </div>
+}
+
+<CascadingValue Value="_drag" IsFixed="true">
+    <div style="display: contents" @ondragover="_drag.OverBoard">
+        @ChildContent
+    </div>
+</CascadingValue>
+
+@code {
+    private CardDrag _drag = null!;
+    private string? _failure;
+
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    [Parameter, EditorRequired]
+    public RenderFragment ChildContent { get; set; } = null!;
+
+    [CascadingParameter]
+    private BoardContext Context { get; set; } = null!;
+
+    protected override void OnInitialized() => _drag = new CardDrag(StateHasChanged, MoveAsync);
+
+    // Drag-over fires many times a second: redraw only when something asks to.
+    Task IHandleEvent.HandleEventAsync(EventCallbackWorkItem item, object? arg) => item.InvokeAsync(arg);
+
+    private async Task MoveAsync(Guid cardId, CardSlot target)
+    {
+        _failure = null;
+        var moved = false;
+        try
+        {
+            using var response = await Api.SendAsync(HttpMethod.Post, $"api/boards/{BoardId}/cards/{cardId}/move",
+                new MoveCardRequest(target.ListId, target.CardId));
+            moved = response.IsSuccessStatusCode;
+        }
+        catch (HttpRequestException)
+        {
+            // The server could not be reached; reported below like a refusal.
+        }
+
+        try
+        {
+            // Either way, show the Board as the server has it.
+            await Context.ReloadAsync();
+            _failure = moved ? null : "The card could not be moved. The board is shown as it is now.";
+        }
+        catch (HttpRequestException)
+        {
+            _failure = "The board could not be reloaded, so it may not be up to date. Reload the page.";
+        }
+
+        StateHasChanged();
+    }
+}

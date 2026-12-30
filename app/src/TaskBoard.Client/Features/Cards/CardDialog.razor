@@ -1,0 +1,165 @@
+@* The Card dialog. It reads the Board itself when opened, so that Save is checked against what was shown.
+   Each field is its own component, editing the shared CardDraft. *@
+@using System.Net
+@inject ApiClient Api
+
+<FluentDialogBody data-testid="card-dialog">
+    <ChildContent>
+        <div data-dialog-name="@(_draft is null ? "Card" : $"Card: {_draft.Title}")">
+            @if (_message is not null)
+            {
+                <div class="refused" role="alert">
+                    <span>@_message</span>
+                    @if (_canReload)
+                    {
+                        <FluentButton OnClick="ReloadAsync">Reload card</FluentButton>
+                    }
+                </div>
+            }
+            @if (_board is not null && _draft is not null)
+            {
+                @* Keyed so that a reload starts every field afresh. *@
+                <div class="columns" @key="_draft">
+                    <div class="main">
+                        <CardTitleField Draft="_draft" />
+                        <CardDescriptionField Draft="_draft" />
+                        <CardChecklistField Draft="_draft" />
+                    </div>
+                    <div class="side">
+                        <CardListField Draft="_draft" Lists="_board.Lists" />
+                        <CardDueDateField Draft="_draft" />
+                        <CardLabelsField Draft="_draft" Labels="_board.Labels" />
+                        <CardAssigneesField Draft="_draft" Members="_board.Members" />
+                    </div>
+                </div>
+            }
+            else if (_message is null)
+            {
+                <FluentSpinner />
+            }
+        </div>
+    </ChildContent>
+    <ActionTemplate>
+        @* Archives at once: nothing is lost, so there is nothing to confirm. *@
+        <FluentButton Class="card-remove" Appearance="ButtonAppearance.Subtle" Style="margin-right: auto; color: #b10e1c"
+                      Disabled="@(_busy || _draft is null)" OnClick="RemoveAsync" data-testid="card-dialog-remove">
+            Remove card
+        </FluentButton>
+        <FluentButton OnClick="() => Dialog.CancelAsync()">Cancel</FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@(_busy || _draft is null || _canReload)" OnClick="SaveAsync"
+                      data-testid="card-dialog-save">
+            Save
+        </FluentButton>
+    </ActionTemplate>
+</FluentDialogBody>
+
+@code {
+    private BoardDetails? _board;
+    private CardDraft? _draft;
+    private string? _message;
+    private bool _canReload;
+    private bool _busy;
+
+    [CascadingParameter]
+    private IDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter]
+    public Guid BoardId { get; set; }
+
+    [Parameter]
+    public Guid CardId { get; set; }
+
+    /// <summary>Returns when the dialog has closed, whether or not anything was saved.</summary>
+    public static Task ShowAsync(IDialogService dialogs, Guid boardId, Guid cardId) =>
+        dialogs.ShowDialogAsync<CardDialog>(options =>
+        {
+            options.Width = "780px";
+            options.Parameters[nameof(BoardId)] = boardId;
+            options.Parameters[nameof(CardId)] = cardId;
+        });
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        var board = await Api.FindAsync<BoardDetails>($"api/boards/{BoardId}");
+        var list = board?.Lists.FirstOrDefault(l => l.Cards.Any(c => c.Id == CardId));
+        _board = board;
+        _draft = list is null ? null : CardDraft.From(list, list.Cards.Single(c => c.Id == CardId));
+        _message = list is null ? "This card is no longer on the board." : null;
+        _canReload = false;
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            using var response = await Api.SendAsync(HttpMethod.Delete, $"api/boards/{BoardId}/cards/{CardId}");
+            // Not found: the Board is gone, and the Card with it.
+            if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotFound)
+            {
+                await Dialog.CloseAsync();
+                return;
+            }
+
+            _message = "The card was not removed. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy || _draft is null)
+        {
+            return;
+        }
+
+        if (!Names.TryNormalize(_draft.Title, Limits.CardTitle, out _))
+        {
+            _message = "Enter a title for the card.";
+            return;
+        }
+
+        if (!_draft.Checklist.IsValid)
+        {
+            _message = "Enter a text for every checklist item, or remove it.";
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            using var response = await Api.SendAsync(HttpMethod.Put, $"api/boards/{BoardId}/cards/{CardId}", _draft.ToRequest());
+            if (response.IsSuccessStatusCode)
+            {
+                await Dialog.CloseAsync();
+                return;
+            }
+
+            // Every refusal leaves what was typed in place until the User chooses to reload.
+            _message = response.StatusCode switch
+            {
+                HttpStatusCode.Conflict =>
+                    "Your changes were not saved: someone else has changed or moved this card since you opened it. " +
+                    "Reload the card to see it as it is now, then make your change again.",
+                HttpStatusCode.NotFound => "Your changes were not saved: this card is no longer on the board.",
+                HttpStatusCode.BadRequest => "Your changes were not saved: the board has changed, or a field is not valid.",
+                _ => "Your changes were not saved. Try again.",
+            };
+            _canReload = response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound or HttpStatusCode.BadRequest;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

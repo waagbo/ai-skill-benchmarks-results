@@ -1,0 +1,32 @@
+@inject ApiClient Api
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
+
+<FluentButton Appearance="ButtonAppearance.Subtle" IconStart="new Icons.Regular.Size20.Delete()" OnClick="DeleteAsync" Disabled="_busy" IconOnly="true"
+              aria-label="Delete board" Title="Delete board" />
+
+@code {
+    private bool _busy;
+
+    [Parameter, EditorRequired]
+    public BoardDetails Board { get; set; } = null!;
+
+    private async Task DeleteAsync()
+    {
+        var answer = await Dialogs.ShowConfirmationAsync(
+            $"Delete the board \"{Board.Name}\"? Every member loses access to it, and it cannot be restored.",
+            "Delete board",
+            "Delete",
+            "Cancel");
+        if (answer.Cancelled)
+        {
+            return;
+        }
+
+        _busy = true;
+        using var response = await Api.SendAsync(HttpMethod.Delete, $"api/boards/{Board.Id}");
+        ApiClient.EnsureSuccessOrNotFound(response);
+
+        Navigation.NavigateTo("");
+    }
+}

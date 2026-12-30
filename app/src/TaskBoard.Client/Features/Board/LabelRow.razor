@@ -1,0 +1,104 @@
+@* One Label in the Labels dialog, with renaming in place. *@
+@inject ApiClient Api
+
+<li>
+    @if (_renaming)
+    {
+        <form @onsubmit="RenameAsync" @onsubmit:preventDefault>
+            <FluentTextInput @bind-Value="_name" AriaLabel="@($"New name for label {Label.Name}")" MaxLength="Limits.LabelName"
+                             AutoFocus="true" />
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="_busy">Save</FluentButton>
+            <FluentButton OnClick="Close">Cancel</FluentButton>
+        </form>
+    }
+    else
+    {
+        <div class="row">
+            <LabelChip Label="Label" />
+            <FluentButton @ref="_button" Id="@($"label-rename-{Label.Id}")" Appearance="ButtonAppearance.Transparent" aria-label="@($"Rename label {Label.Name}")"
+                          OnClick="Open">
+                Rename
+            </FluentButton>
+        </div>
+    }
+    @if (_error is not null)
+    {
+        <p class="error" role="alert">@_error</p>
+    }
+</li>
+
+@code {
+    private FluentButton? _button;
+    private bool _renaming;
+    private bool _focusButton;
+    private bool _busy;
+    private string? _name;
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public Guid BoardId { get; set; }
+
+    [Parameter, EditorRequired]
+    public LabelDto Label { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback OnRenamed { get; set; }
+
+    private void Open()
+    {
+        _name = Label.Name;
+        _renaming = true;
+    }
+
+    private void Close()
+    {
+        _renaming = false;
+        _error = null;
+        _focusButton = true;
+    }
+
+    // Closing the form removes whatever had the keyboard focus.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusButton && !_renaming && _button is not null)
+        {
+            _focusButton = false;
+            await _button.FocusAsync();
+        }
+    }
+
+    private async Task RenameAsync()
+    {
+        if (!Names.TryNormalize(_name, Limits.LabelName, out var name))
+        {
+            _error = "Enter a name for the label.";
+            return;
+        }
+
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _error = null;
+            using var response = await Api.SendAsync(HttpMethod.Put, $"api/boards/{BoardId}/labels/{Label.Id}", new RenameLabelRequest(name));
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                _error = await response.ReadDetailAsync();
+                return;
+            }
+
+            ApiClient.EnsureSuccessOrNotFound(response); // Board gone: reading again closes the dialog.
+
+            await OnRenamed.InvokeAsync();
+            Close();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
