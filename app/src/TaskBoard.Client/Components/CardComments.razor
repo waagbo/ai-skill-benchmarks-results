@@ -1,0 +1,54 @@
+@using TaskBoard.Client.State
+@inject ApiClient Api
+
+<section class="comments" aria-label="Comments">
+    <h3>Comments</h3>
+    @if (_comments is { Length: > 0 })
+    {
+        <ul>
+            @foreach (var comment in _comments)
+            {
+                <li @key="comment.Id" data-testid="comment">
+                    <Avatar Name="@comment.AuthorName" Class="avatar-large" />
+                    <div class="body">
+                        <div><strong>@comment.AuthorName</strong> <time>@CommentDates.Format(comment.CreatedAt, TimeZoneInfo.Local)</time></div>
+                        <p>@comment.Text</p>
+                        @if (comment.CanDelete && Board.CanEdit())
+                        {
+                            @if (_confirming == comment.Id)
+                            {
+                                <div class="confirm" role="alert">
+                                    Delete this comment?
+                                    <FluentButton Size="ButtonSize.Small" Appearance="ButtonAppearance.Primary" Class="danger" Disabled="_busy" OnClick="@(() => DeleteAsync(comment.Id))">Delete</FluentButton>
+                                    <FluentButton Size="ButtonSize.Small" OnClick="@(() => _confirming = null)">Keep</FluentButton>
+                                </div>
+                            }
+                            else
+                            {
+                                <FluentButton Class="delete" Size="ButtonSize.Small" Appearance="ButtonAppearance.Transparent" OnClick="@(() => _confirming = comment.Id)"
+                                              AdditionalAttributes="@(new Dictionary<string, object> { ["aria-label"] = $"Delete comment by {comment.AuthorName}" })">Delete</FluentButton>
+                            }
+                        }
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+    else if (_comments is not null && !Board.CanEdit())
+    {
+        <p class="none">No comments.</p>
+    }
+    @if (_error is not null)
+    {
+        <p class="field-error" role="alert">@_error</p>
+    }
+    @if (Board.CanEdit())
+    {
+        <div class="new-comment">
+            <FluentTextArea @key="_round" data-testid="comment-input" AriaLabel="New comment" Placeholder="Write a comment"
+                            @bind-Value="_text" Immediate="true" ImmediateDelay="0" ReadOnly="_busy" MaxLength="Limits.Comment"
+                            Width="100%" Height="60px" Resize="TextAreaResize.Vertical" />
+            <FluentButton data-testid="comment-submit" Disabled="@(_busy || string.IsNullOrWhiteSpace(_text))" OnClick="SubmitAsync">Add comment</FluentButton>
+        </div>
+    }
+</section>

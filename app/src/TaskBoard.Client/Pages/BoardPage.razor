@@ -1,0 +1,64 @@
+@page "/boards/{BoardId:guid}"
+@using TaskBoard.Client.State
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>@(_board?.Name ?? "Board") · Task board</PageTitle>
+
+@if (_error is not null)
+{
+    <FluentMessageBar Intent="MessageBarIntent.Error" Class="page-bar">
+        @_error <FluentLink Href="./">Go to your boards</FluentLink>
+    </FluentMessageBar>
+}
+@if (_notice is not null && _board is not null)
+{
+    <FluentMessageBar Intent="MessageBarIntent.Warning" Class="page-bar">
+        @_notice
+        @if (_offerReload)
+        {
+            <FluentButton Size="ButtonSize.Small" OnClick="@(() => _actions.ReloadAsync())">Reload</FluentButton>
+        }
+    </FluentMessageBar>
+}
+<UnsentText Class="page-unsent" Texts="_unsent" Reason="@_unsentWhy" OnClose="DismissUnsent" />
+<CascadingValue Name="SignedOut" Value="_signedOut">
+<CascadingValue Value="_followers" IsFixed="true">
+<CascadingValue Value="_drafts" IsFixed="true">
+<CascadingValue Value="_actions" IsFixed="true">
+    @if (_board is not null)
+    {
+        <SignedOutNotice Class="page-bar" />
+        <BoardHeader Board="_board" Filter="_filter" OnShowArchived="@(() => _showArchived = true)" OnShowMembers="@(() => _showMembers = true)" OnFilterChanged="@(() => { })" />
+        <FluentDragContainer TItem="DragItem" Class="lists" OnDragStart="DragStart" OnDragEnd="DragEnd">
+            @foreach (var list in _board.Lists)
+            {
+                <ListColumn @key="list.Id" List="list" Board="_board" Filter="_filter" Dragged="_dragged" Over="_over"
+                            OnDragOver="DragOver" OnDrop="DropAsync" OnOpenCard="OpenCard" />
+            }
+            @if (_board.CanEdit())
+            {
+                <div class="add-list">
+                    <InlineAdd OpenText="Add a list" InputLabel="List name" DraftLabel="New list" MaxLength="Limits.ListName"
+                               OpenTestId="list-add" InputTestId="list-name-input" SubmitTestId="list-add-submit" OnAdd="AddListAsync" />
+                </div>
+            }
+        </FluentDragContainer>
+        @if (_showMembers)
+        {
+            <MembersDialog Board="_board" OnClosed="@(() => _showMembers = false)" />
+        }
+        @if (_showArchived)
+        {
+            <ArchivedCardsDialog Board="_board" OnClosed="@(() => _showArchived = false)" />
+        }
+    }
+    @* Outside the board: an open card stays, with what was typed in it, when the board is lost. *@
+    @if (_openCard is { } cardId && (_board ?? _lastBoard) is { } known)
+    {
+        <CardDialog @key="cardId" CardId="cardId" Board="known" Lost="@(_gone ? ErrorMessages.Gone : null)" OnClosed="CloseCard" />
+    }
+</CascadingValue>
+</CascadingValue>
+</CascadingValue>
+</CascadingValue>

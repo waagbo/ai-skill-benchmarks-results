@@ -1,0 +1,95 @@
+@using System.Globalization
+@using TaskBoard.Client.State
+
+@* A card as a viewer sees it: the values as text, and nothing to change them with. *@
+<div class="card-view" data-testid="card-dialog">
+    <SignedOutNotice Class="dialog-message" />
+    @ChildContent
+    <div class="main">
+        <h2>@Card.Title</h2>
+        <h3>Description</h3>
+        @if (Card.Description.Length > 0)
+        {
+            <p class="description">@Card.Description</p>
+        }
+        else
+        {
+            <p class="none">No description.</p>
+        }
+        @if (Card.Checklist.Length > 0)
+        {
+            var done = Card.Checklist.Count(i => i.Done);
+            <section aria-label="Checklist">
+                <div class="checklist-head">
+                    <h3>Checklist</h3>
+                    <span class="none">@Progress.Text(done, Card.Checklist.Length)</span>
+                </div>
+                <FluentProgressBar Min="0" Max="Card.Checklist.Length" Value="done" Thickness="ProgressThickness.Large" />
+                <ul class="items">
+                    @foreach (var item in Card.Checklist)
+                    {
+                        <li class="@(item.Done ? "done" : null)">
+                            <span role="img" aria-label="@(item.Done ? "Done" : "Not done")">
+                                <FluentIcon Value="@(item.Done ? new Icons.Regular.Size16.CheckboxChecked() : (Icon)new Icons.Regular.Size16.CheckboxUnchecked())"
+                                            Color="Color.Custom" CustomColor="currentColor" />
+                            </span>
+                            <span>@item.Text</span>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+    </div>
+    <aside class="side">
+        <section class="picker">
+            <h3>List</h3>
+            <span>@Board.Lists.FirstOrDefault(l => l.Id == Card.ListId)?.Name</span>
+        </section>
+        <section class="picker">
+            <h3>Due date</h3>
+            <span>@(Card.DueDate?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? "None")</span>
+        </section>
+        <section class="picker">
+            <h3>Labels</h3>
+            <div class="chips">
+                @foreach (var id in Card.LabelIds)
+                {
+                    @if (Board.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+                    {
+                        <LabelChip Label="label" />
+                    }
+                }
+            </div>
+        </section>
+        <section class="picker">
+            <h3>Assigned to</h3>
+            <ul class="assigned">
+                @foreach (var id in Card.AssigneeIds)
+                {
+                    @if (Board.Members.FirstOrDefault(m => m.UserId == id) is { } member)
+                    {
+                        <li @key="id"><Avatar Name="@member.Name" Class="avatar-large" /> @member.Name</li>
+                    }
+                }
+            </ul>
+        </section>
+    </aside>
+    <footer>
+        <FluentButton OnClick="OnClose">Close</FluentButton>
+    </footer>
+    <CardComments CardId="Card.Id" Board="Board" />
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public CardDetail Card { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public BoardDetail Board { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

@@ -1,0 +1,67 @@
+@using TaskBoard.Client.State
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<FluentDialog @ref="_dialog" Modal="true" Class="side-window" OnStateChange="OnStateChangeAsync">
+    <div class="window-body">
+        <h2>Members</h2>
+        <SignedOutNotice />
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false">@_error</FluentMessageBar>
+        }
+        <ul class="entries">
+            @foreach (var member in Board.Members)
+            {
+                <li @key="member.UserId" data-member="@member.Email">
+                    <span class="who">
+                        <Avatar Name="@member.Name" Class="avatar-large" />
+                        <span>
+                            <div class="entry-title">@member.Name</div>
+                            <div class="entry-detail">@(IsOwner && member.Role != BoardRole.Owner ? member.Email : $"{member.Email} · {member.Role}")</div>
+                        </span>
+                    </span>
+                    @if (IsOwner && member.Role != BoardRole.Owner)
+                    {
+                        <span class="controls">
+                        <FluentSelect @key="(member.UserId, member.Role, _refused)" TOption="BoardRole" TValue="BoardRole" Items="Assignable"
+                                      OptionValue="@(r => r)" OptionText="@(r => r.ToString())" Value="member.Role"
+                                      ValueChanged="@(role => ChangeAsync(member, role))" AriaLabel="@($"Role of {member.Name}")" Width="160px" />
+                        <FluentButton OnClick="@(() => RemoveAsync(member))"
+                                      AdditionalAttributes="@(new Dictionary<string, object> { ["aria-label"] = $"Remove {member.Name}" })">Remove</FluentButton>
+                        </span>
+                    }
+                </li>
+            }
+        </ul>
+        @if (IsOwner)
+        {
+            <div class="add-member">
+                <FluentTextInput @key="_round" @bind-Value="_email" Immediate="true" ImmediateDelay="0" Label="Add a member" Placeholder="Email address"
+                                 TextInputType="TextInputType.Email" Width="100%" @onkeydown="OnEmailKeyDownAsync" />
+                <FluentSelect TOption="BoardRole" TValue="BoardRole" Items="Assignable" OptionValue="@(r => r)"
+                              OptionText="@(r => r.ToString())" @bind-Value="_role" Label="Role" Width="160px" />
+                <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@string.IsNullOrWhiteSpace(_email)" OnClick="AddAsync">Add</FluentButton>
+            </div>
+        }
+        @if (_confirming)
+        {
+            <p class="confirm" role="alert">Delete “@Board.Name”? It disappears for everyone on it.</p>
+        }
+        <div class="window-actions">
+            @if (_confirming)
+            {
+                <FluentButton Appearance="ButtonAppearance.Primary" Class="danger" OnClick="DeleteBoardAsync">Delete</FluentButton>
+                <FluentButton OnClick="@(() => _confirming = false)">Keep the board</FluentButton>
+            }
+            else
+            {
+                @if (IsOwner)
+                {
+                    <FluentButton Class="delete-board" Appearance="ButtonAppearance.Transparent" OnClick="@(() => _confirming = true)">Delete board</FluentButton>
+                }
+                <FluentButton OnClick="CloseAsync">Close</FluentButton>
+            }
+        </div>
+    </div>
+</FluentDialog>
